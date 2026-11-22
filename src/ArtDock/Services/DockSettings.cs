@@ -408,15 +408,112 @@ public sealed class DockSettings
     public double BarOpacity { get; set; } = BarPalette.DefaultOpacity;
 
     /// <summary>
-    /// The bar's fill colour as <c>#RRGGBB</c>. Alpha comes from <see cref="BarOpacity"/>,
-    /// so the two settings stay independent — picking a colour must not silently reset how
-    /// see-through the bar is.
+    /// The bar's fill colour as <c>#RRGGBB</c> — or anything <see cref="BarPalette.Parse"/> reads,
+    /// CSS's <c>oklch()</c> among them. Alpha comes from <see cref="BarOpacity"/>, so the two
+    /// settings stay independent — picking a colour must not silently reset how see-through the
+    /// bar is.
     /// </summary>
+    /// <remarks>
+    /// Still written as hex, beside the exact colour in <see cref="BarColorOklch"/>: the settings
+    /// file is shared by every copy of the dock on a machine, and one from before OKLCH reads an
+    /// <c>oklch()</c> here as its stock colour — then, saving, writes the stock colour back over
+    /// the one chosen.
+    /// </remarks>
     public string BarColor { get; set; } = DefaultBarColor;
+
+    /// <summary>
+    /// The bar's colour exactly as it was chosen, as CSS writes OKLCH —
+    /// <c>oklch(87.415% 0.06312 279.118)</c> — or null where there is none: a file from before
+    /// it, or a colour written by hand into <see cref="BarColor"/>.
+    /// </summary>
+    /// <remarks>
+    /// Unrounded (<see cref="BarPalette.ToOklch"/>), so the colour chosen is the colour kept —
+    /// finer than eight bits a channel, and reaching past sRGB where the sliders were taken past
+    /// it. Read through <see cref="ExactBarColor"/>, which trusts it only while it is still the
+    /// colour in <see cref="BarColor"/>: a dock older than it changes that and leaves this behind.
+    /// </remarks>
+    public string? BarColorOklch { get; set; }
+
+    /// <summary>The bar's colour as exactly as it is known — see <see cref="BarColorOklch"/>.</summary>
+    [JsonIgnore]
+    public string ExactBarColor => Exact(BarColor, BarColorOklch);
+
+    /// <summary>
+    /// The exact colour, while it still rounds to the colour beside it; otherwise that colour,
+    /// which a dock that knows nothing of the exact one has changed since.
+    /// </summary>
+    private static string Exact(string color, string? oklch) =>
+        BarPalette.TryParseOklch(oklch, out _) && BarPalette.Parse(oklch) == BarPalette.Parse(color)
+            ? oklch!
+            : color;
 
     /// <summary>The stock bar colour, and the fallback for anything unparseable.</summary>
     /// <remarks>The same colour as <see cref="BarPalette.Default"/>, which a test holds it to.</remarks>
     public const string DefaultBarColor = "#CCD2FF";
+
+    /// <summary>
+    /// Whether the bar fades from <see cref="BarColor"/> to <see cref="BarGradientColor"/>,
+    /// along <see cref="BarGradientDirection"/>, rather than being one colour.
+    /// </summary>
+    /// <remarks>
+    /// Both colours at <see cref="BarOpacity"/>, and both set aside, with the colour, while the
+    /// bar matches the taskbar. Off by default: a new dock is one colour, as it always was.
+    /// </remarks>
+    public bool BarGradient { get; set; }
+
+    /// <summary>
+    /// The colour the gradient ends in, written as <see cref="BarColor"/> is; it starts in that.
+    /// </summary>
+    public string BarGradientColor { get; set; } = DefaultBarGradientColor;
+
+    /// <summary>The gradient's end exactly, as <see cref="BarColorOklch"/> is the bar's colour.</summary>
+    public string? BarGradientColorOklch { get; set; }
+
+    /// <summary>The gradient's end as exactly as it is known — see <see cref="BarColorOklch"/>.</summary>
+    [JsonIgnore]
+    public string ExactBarGradientColor => Exact(BarGradientColor, BarGradientColorOklch);
+
+    /// <summary>The stock end of the gradient: a pale violet, beside the stock pale blue.</summary>
+    public const string DefaultBarGradientColor = "#F0C8FF";
+
+    /// <summary>
+    /// Which way the gradient runs, by <see cref="BarPalette.GradientDirection"/>'s name —
+    /// stored as a name, as <see cref="Edge"/> is, so the file stays legible. Anything else
+    /// reads as <see cref="BarPalette.GradientDirection.Horizontal"/>.
+    /// </summary>
+    public string BarGradientDirection { get; set; } = nameof(BarPalette.GradientDirection.Horizontal);
+
+    /// <summary>
+    /// How opaque the gradient's end is, 0 to 1 — its start is <see cref="BarOpacity"/> — or null
+    /// for the same as the start, as every file from before it reads. Read through
+    /// <see cref="GradientOpacity"/>.
+    /// </summary>
+    /// <remarks>Asked for on 2026-11-22: an opacity for each of the gradient's colours.</remarks>
+    public double? BarGradientOpacity { get; set; }
+
+    /// <summary>
+    /// Where along the bar the gradient's colours meet half and half, 0 to 1 from its start —
+    /// or null for halfway, an even fade, as every file from before it reads. Read through
+    /// <see cref="GradientMidpoint"/>.
+    /// </summary>
+    /// <remarks>Asked for on 2026-11-22: a slider for where the colours mix.</remarks>
+    public double? BarGradientMidpoint { get; set; }
+
+    /// <summary>Where the gradient's colours meet, kept within <see cref="BarPalette.MidpointMin"/> and its max.</summary>
+    [JsonIgnore]
+    public double GradientMidpoint => BarPalette.Midpoint(BarGradientMidpoint);
+
+    /// <summary>How opaque the gradient's end is, as stored: its own, or the start's.</summary>
+    [JsonIgnore]
+    public double GradientOpacity => Math.Clamp(BarGradientOpacity ?? BarOpacity, 0, 1);
+
+    /// <summary>The gradient's direction, read from <see cref="BarGradientDirection"/>.</summary>
+    [JsonIgnore]
+    public BarPalette.GradientDirection GradientDirection =>
+        Enum.TryParse<BarPalette.GradientDirection>(BarGradientDirection, ignoreCase: true, out var direction)
+        && Enum.IsDefined(direction)
+            ? direction
+            : BarPalette.GradientDirection.Horizontal;
 
     /// <summary>The stock bar colour of format 1, which no dock on it ever painted.</summary>
     private const string FormerBarColor = "#EEF1FF";
@@ -518,16 +615,56 @@ public sealed class DockSettings
             : (BarPalette.ToHex(material.Tint), material.LuminosityOpacity);
 
     /// <summary>
-    /// Colours the user has kept, in the order they were saved.
+    /// Colours the user has kept, in the order they were saved — written now as the colours of
+    /// <see cref="AppearancePresets"/>, for a dock older than them.
     /// </summary>
     /// <remarks>
     /// Their own list rather than a setting with a right answer, so — like the pinned items —
-    /// no reset throws it away. Stored as <c>#RRGGBB</c>, the same as everything else here.
+    /// no reset throws it away. Stored as <c>#RRGGBB</c>. Read only where there are no presets:
+    /// a file from before them, or one a dock older than them has written, which keeps this and
+    /// drops what it does not know.
     /// </remarks>
     public List<string> CustomColors { get; set; } = [];
 
     /// <summary>
-    /// The most colours the dialog will keep.
+    /// The looks the user has kept, newest first — each a colour, a gradient, an opacity and a
+    /// blur to put back with one click (<see cref="AppearancePreset"/>). Null in a file from
+    /// before them; read through <see cref="Presets"/>.
+    /// </summary>
+    /// <remarks>
+    /// Kept by no reset, like <see cref="CustomColors"/> before them, and as many as it held.
+    /// Asked for on 2026-11-22, to save the whole look rather than the colour alone.
+    /// </remarks>
+    public List<AppearancePreset>? AppearancePresets { get; set; }
+
+    /// <summary>
+    /// The looks kept: <see cref="AppearancePresets"/>, or — in a file without them — each of
+    /// <see cref="CustomColors"/> as a preset of its colour alone.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<AppearancePreset> Presets =>
+        AppearancePresets ?? [.. CustomColors.Select(AppearancePreset.OfColor)];
+
+    /// <summary>
+    /// Keeps <paramref name="presets"/> as the looks kept, and their colours, in order and once
+    /// each, as the saved colours an older dock shows.
+    /// </summary>
+    public void KeepPresets(IEnumerable<AppearancePreset> presets)
+    {
+        AppearancePresets = [.. presets.Select(preset => preset.Copy())];
+        CustomColors = ColorsOf(AppearancePresets);
+    }
+
+    /// <summary>The presets' colours as hex, in order and once each — what an older dock shows.</summary>
+    public static List<string> ColorsOf(IEnumerable<AppearancePreset> presets) =>
+    [
+        .. presets
+            .Select(preset => BarPalette.ToHex(BarPalette.Parse(preset.Color)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+    ];
+
+    /// <summary>
+    /// The most colours — now presets — the dialog will keep.
     /// </summary>
     /// <remarks>
     /// Eight, matching the stock row above it, so the two read as one palette of the same
@@ -1039,6 +1176,13 @@ public sealed class DockSettings
     public double BarAlpha => SolidBar ? 1 : BarOpacity;
 
     /// <summary>
+    /// The opacity the gradient's end is painted at, as <see cref="BarAlpha"/> is its start's:
+    /// <see cref="GradientOpacity"/>, or solid under <see cref="SolidBar"/>.
+    /// </summary>
+    [JsonIgnore]
+    public double GradientAlpha => SolidBar ? 1 : GradientOpacity;
+
+    /// <summary>
     /// The colour the bar is painted, given the colour in force — <see cref="BarColor"/>, or
     /// the taskbar's: that colour, or under <see cref="SolidBar"/> what it looks like at
     /// <see cref="BarOpacity"/> over grey (<see cref="BarPalette.Underlay"/>), as
@@ -1050,8 +1194,14 @@ public sealed class DockSettings
     /// the desktop did. Painted in the stored colour alone, a bar set up translucent was
     /// lighter solid than it had ever been seen.
     /// </remarks>
-    public string BarPaint(string color) => SolidBar
-        ? BarPalette.ToHex(BarPalette.Over(BarPalette.Parse(color), BarOpacity, BarPalette.Underlay))
+    public string BarPaint(string color) => BarPaint(color, BarOpacity);
+
+    /// <summary>
+    /// As <see cref="BarPaint(string)"/>, for a colour of the bar at an opacity of its own — the
+    /// gradient's end, at <see cref="GradientOpacity"/>.
+    /// </summary>
+    public string BarPaint(string color, double opacity) => SolidBar
+        ? BarPalette.ToHex(BarPalette.Over(BarPalette.Parse(color), opacity, BarPalette.Underlay))
         : color;
 
     /// <summary>
@@ -1290,8 +1440,16 @@ public sealed class DockSettings
         GapRatio = GapRatio,
         BarOpacity = BarOpacity,
         BarColor = BarColor,
+        BarColorOklch = BarColorOklch,
+        BarGradient = BarGradient,
+        BarGradientColor = BarGradientColor,
+        BarGradientColorOklch = BarGradientColorOklch,
+        BarGradientOpacity = BarGradientOpacity,
+        BarGradientMidpoint = BarGradientMidpoint,
+        BarGradientDirection = BarGradientDirection,
         UseTaskbarColor = UseTaskbarColor,
         CustomColors = [.. CustomColors],
+        AppearancePresets = AppearancePresets?.Select(preset => preset.Copy()).ToList(),
         BarRoundness = BarRoundness,
         BlurBackground = BlurBackground,
         IconShadows = IconShadows,

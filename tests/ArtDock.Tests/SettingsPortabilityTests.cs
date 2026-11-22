@@ -312,6 +312,18 @@ public class SettingsPortabilityTests : IDisposable
             return new List<PinnedAppSetting> { pin };
         }
 
+        if (type == typeof(bool?))
+        {
+            return !(current as bool? ?? false);
+        }
+
+        if (type == typeof(List<AppearancePreset>))
+        {
+            var preset = new AppearancePreset();
+            FillStoredProperties(preset);
+            return new List<AppearancePreset> { preset };
+        }
+
         throw new InvalidOperationException(
             $"No sample for a setting of type {type.Name}: teach {nameof(SampleUnlike)} one.");
     }

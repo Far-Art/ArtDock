@@ -79,6 +79,61 @@
             </Style.Triggers>
         </Style>
 
+        <!-- The header of a section that opens and closes: its name, and a chevron that turns
+             over when it is open. What it shows is the next element, shown while it is
+             checked (ShowWhenOpen). Flat, so it reads as part of the card it sits in. -->
+        <Style x:Key="Disclosure" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Grid MinHeight="32" Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="Chevron"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                FontFamily="{DynamicResource SymbolThemeFontFamily}"
+                                FontSize="12"
+                                RenderTransformOrigin="0.5,0.5"
+                                Text="&#xE70D;" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chevron" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <RotateTransform Angle="180" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <BooleanToVisibilityConverter x:Key="ShowWhenOpen" />
+
+        <!-- A part of a card that is greyed on its own: a rule above it rather than a box round
+             it, so a card of sections does not read as cards inside a card. Dims as a card does. -->
+        <Style x:Key="Section" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="0,12,0,0" />
+            <Setter Property="Margin" Value="0,12,0,0" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- Each page ends with its own reset. Deliberately on the page rather than in the
              window's button row: a reset button is only unambiguous when what it covers is
              the thing it is sitting at the foot of. -->
@@ -574,9 +629,9 @@
                             Text="{DynamicResource Settings.Appearance.TransparencyOff.Note}"
                             Visibility="Collapsed" />
 
-                        <!-- First on the page, and a card of its own: it sets aside the opacity,
-                             the colour and the blur below it, each of which is greyed while it
-                             is on. It used to sit inside the colour's card, when the colour was
+                        <!-- First on the page, and a card of its own: it sets aside the blur,
+                             the presets, the opacity, the colour and the gradient below it, each
+                             of which is greyed while it is on. It used to sit inside the colour's card, when the colour was
                              all it took from the taskbar. -->
                         <Border Style="{StaticResource Card}">
                             <Grid>
@@ -599,94 +654,7 @@
                             </Grid>
                         </Border>
 
-                        <Border x:Name="OpacityCard" Style="{StaticResource Card}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="220" />
-                                    <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.Opacity}" />
-                                <Slider
-                                    x:Name="OpacitySlider"
-                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.Opacity}"
-                                    Grid.Column="1"
-                                    Style="{StaticResource RowSlider}"
-                                    Maximum="1"
-                                    Minimum="0.2"
-                                    TickFrequency="0.02" />
-                                <TextBlock
-                                    Grid.Column="2"
-                                    Style="{StaticResource RowValue}"
-                                    loc:Localized.Key="Settings.Appearance.Opacity.Value"
-                                    loc:Localized.Value="{Binding ElementName=OpacitySlider, Path=Value}" />
-                            </Grid>
-                        </Border>
-
-                        <!-- Greyed as a whole while the bar matches the taskbar, as the
-                             opacity's card is: its label and swatch with its controls. -->
-                        <Border x:Name="ColorCard" Style="{StaticResource Card}">
-                            <StackPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.Colour}" />
-                                    <TextBox
-                                        x:Name="BarColorBox"
-                                        AutomationProperties.Name="{DynamicResource Settings.Appearance.Colour}"
-                                        Grid.Column="1"
-                                        Margin="12,0,12,0"
-                                        VerticalAlignment="Center" />
-                                    <Border
-                                        Grid.Column="2"
-                                        Width="52"
-                                        Height="28"
-                                        VerticalAlignment="Center"
-                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="4">
-                                        <Border.Background>
-                                            <SolidColorBrush x:Name="BarColorPreview" />
-                                        </Border.Background>
-                                    </Border>
-                                </Grid>
-
-                                <Grid x:Name="ManualColorPanel" Margin="0,16,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <!-- The wheel is added in code: it is a drawn control, not a template. -->
-                                    <ContentControl x:Name="WheelHost" VerticalAlignment="Top" />
-
-                                    <StackPanel Grid.Column="1" Margin="20,0,0,0">
-                                        <TextBlock Style="{StaticResource Hint}" Text="{DynamicResource Settings.Appearance.Swatches}" />
-                                        <WrapPanel x:Name="SwatchPanel" Margin="0,8,0,0" />
-
-                                        <TextBlock
-                                            Margin="0,10,0,0"
-                                            Style="{StaticResource Hint}"
-                                            Text="{DynamicResource Settings.Appearance.SavedColours}" />
-                                        <WrapPanel x:Name="CustomSwatchPanel" Margin="0,8,0,0" />
-                                        <TextBlock
-                                            x:Name="NoSavedColorsHint"
-                                            Style="{StaticResource Hint}"
-                                            Text="{DynamicResource Settings.Appearance.NoSavedColours}" />
-                                        <Button
-                                            x:Name="SaveColorButton"
-                                            Margin="0,8,0,0"
-                                            HorizontalAlignment="Left"
-                                            MinWidth="132"
-                                            Content="{DynamicResource Settings.Appearance.SaveColour}" />
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
+                        <!-- Under the taskbar's card, as the other choice of material. -->
                         <Border x:Name="BlurCard" Style="{StaticResource Card}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -706,6 +674,247 @@
                                     Grid.Column="1"
                                     VerticalAlignment="Center" />
                             </Grid>
+                        </Border>
+
+                        <!-- Colours ready to pick: the stock ones and the looks saved here. Open
+                             when the dialog opens, and greyed while the bar matches the taskbar,
+                             which sets aside everything they set. -->
+                        <Border x:Name="PresetsCard" Style="{StaticResource Card}">
+                            <StackPanel>
+                                <ToggleButton
+                                    x:Name="PresetsToggle"
+                                    IsChecked="True"
+                                    Style="{StaticResource Disclosure}"
+                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.Presets}"
+                                    Content="{DynamicResource Settings.Appearance.Presets}" />
+                                <StackPanel
+                                    x:Name="ManualColorPanel"
+                                    Margin="0,8,0,4"
+                                    Visibility="{Binding IsChecked, ElementName=PresetsToggle, Converter={StaticResource ShowWhenOpen}}">
+                                    <TextBlock Style="{StaticResource Hint}" Text="{DynamicResource Settings.Appearance.Swatches}" />
+                                    <WrapPanel x:Name="SwatchPanel" Margin="0,8,0,0" />
+
+                                    <TextBlock
+                                        Margin="0,10,0,0"
+                                        Style="{StaticResource Hint}"
+                                        Text="{DynamicResource Settings.Appearance.SavedColours}" />
+                                    <WrapPanel x:Name="CustomSwatchPanel" Margin="0,8,0,0" />
+                                    <TextBlock
+                                        x:Name="NoSavedColorsHint"
+                                        Style="{StaticResource Hint}"
+                                        Text="{DynamicResource Settings.Appearance.NoSavedColours}" />
+                                    <Button
+                                        x:Name="SaveColorButton"
+                                        Margin="0,8,0,0"
+                                        HorizontalAlignment="Left"
+                                        MinWidth="132"
+                                        Content="{DynamicResource Settings.Appearance.SaveColour}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Customization: the bar's own look — opacity, colour and gradient.
+                             Open when the dialog opens, as asked for; closed by hand, it opens
+                             again by itself when matching the taskbar is turned off, which is
+                             when it is wanted. Each section greys on its own while the bar
+                             matches the taskbar. -->
+                        <Border x:Name="CustomizationCard" Style="{StaticResource Card}">
+                            <StackPanel>
+                                <ToggleButton
+                                    x:Name="CustomizationToggle"
+                                    IsChecked="True"
+                                    Style="{StaticResource Disclosure}"
+                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.Customization}"
+                                    Content="{DynamicResource Settings.Appearance.Customization}" />
+                                <StackPanel
+                                    x:Name="CustomizationPanel"
+                                    Visibility="{Binding IsChecked, ElementName=CustomizationToggle, Converter={StaticResource ShowWhenOpen}}">
+                                <Border x:Name="OpacityCard" Style="{StaticResource Section}" Margin="0,8,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="220" />
+                                            <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.Opacity}" />
+                                        <Slider
+                                            x:Name="OpacitySlider"
+                                            AutomationProperties.Name="{DynamicResource Settings.Appearance.Opacity}"
+                                            Grid.Column="1"
+                                            Style="{StaticResource RowSlider}"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            TickFrequency="0.02" />
+                                        <TextBlock
+                                            Grid.Column="2"
+                                            Style="{StaticResource RowValue}"
+                                            loc:Localized.Key="Settings.Appearance.Opacity.Value"
+                                            loc:Localized.Value="{Binding ElementName=OpacitySlider, Path=Value}" />
+                                    </Grid>
+                                </Border>
+
+                                <!-- Greyed as a whole while the bar matches the taskbar, as the
+                                     opacity's card is: its label and swatch with its controls. -->
+                                <Border x:Name="ColorCard" Style="{StaticResource Section}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.Colour}" />
+                                            <TextBox
+                                                x:Name="BarColorBox"
+                                                AutomationProperties.Name="{DynamicResource Settings.Appearance.Colour}"
+                                                Grid.Column="1"
+                                                Margin="12,0,12,0"
+                                                VerticalAlignment="Center" />
+                                            <Border
+                                                Grid.Column="2"
+                                                Width="52"
+                                                Height="28"
+                                                VerticalAlignment="Center"
+                                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="4">
+                                                <Border.Background>
+                                                    <SolidColorBrush x:Name="BarColorPreview" />
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+
+                                        <!-- The colour on a square of lightness against how vivid, beside
+                                             three sliders in the model chosen above them: OKLCH, HSL or RGB.
+                                             It replaced an HSV wheel, which could show a dark or muted
+                                             colour only as its brightest, and whose hue was not OKLCH's. -->
+                                        <controls:ColorChannels x:Name="BarChannels" Margin="0,16,0,0" />
+
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- The gradient fades the colour above into a second one. Greyed with
+                                     the colour's card while the bar matches the taskbar; its own
+                                     controls only while the box is ticked. -->
+                                <Border x:Name="GradientCard" Style="{StaticResource Section}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{DynamicResource Settings.Appearance.Gradient}" />
+                                                <TextBlock
+                                                    Style="{StaticResource CardHint}"
+                                                    Text="{DynamicResource Settings.Appearance.Gradient.Hint}" />
+                                            </StackPanel>
+                                            <CheckBox
+                                                x:Name="GradientCheck"
+                                                AutomationProperties.Name="{DynamicResource Settings.Appearance.Gradient}"
+                                                AutomationProperties.HelpText="{DynamicResource Settings.Appearance.Gradient.Hint}"
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <StackPanel x:Name="GradientPanel" Margin="0,16,0,0">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientColour}" />
+                                                <TextBox
+                                                    x:Name="GradientColorBox"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientColour}"
+                                                    Grid.Column="1"
+                                                    Margin="12,0,12,0"
+                                                    VerticalAlignment="Center" />
+                                                <!-- The end colour itself, as the colour above has its own swatch; the whole fade is shown by a saved preset. -->
+                                                <Border
+                                                    Grid.Column="2"
+                                                    Width="52"
+                                                    Height="28"
+                                                    VerticalAlignment="Center"
+                                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4">
+                                                    <Border.Background>
+                                                        <SolidColorBrush x:Name="GradientEndPreview" />
+                                                    </Border.Background>
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- The end colour's own opacity; the colour above is at the
+                                                 Opacity at the top of this section. -->
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="220" />
+                                                    <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientOpacity}" />
+                                                <Slider
+                                                    x:Name="GradientOpacitySlider"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientOpacity}"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource RowSlider}"
+                                                    Maximum="1"
+                                                    Minimum="0"
+                                                    TickFrequency="0.02" />
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    Style="{StaticResource RowValue}"
+                                                    loc:Localized.Key="Settings.Appearance.Opacity.Value"
+                                                    loc:Localized.Value="{Binding ElementName=GradientOpacitySlider, Path=Value}" />
+                                            </Grid>
+
+                                            <!-- Where along the bar the colours meet half and half: the middle
+                                                 for an even fade, nearer an end to give the other colour more
+                                                 of the bar. -->
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="220" />
+                                                    <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientMidpoint}" />
+                                                <Slider
+                                                    x:Name="GradientMidpointSlider"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientMidpoint}"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource RowSlider}"
+                                                    Maximum="0.95"
+                                                    Minimum="0.05"
+                                                    TickFrequency="0.01" />
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    Style="{StaticResource RowValue}"
+                                                    loc:Localized.Key="Settings.Appearance.GradientMidpoint.Value"
+                                                    loc:Localized.Value="{Binding ElementName=GradientMidpointSlider, Path=Value}" />
+                                            </Grid>
+
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientDirection}" />
+                                                <ComboBox
+                                                    x:Name="GradientDirectionBox"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientDirection}"
+                                                    Grid.Column="1"
+                                                    MinWidth="180"
+                                                    VerticalAlignment="Center" />
+                                            </Grid>
+
+                                            <controls:ColorChannels x:Name="GradientChannels" Margin="0,16,0,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                </StackPanel>
+                            </StackPanel>
                         </Border>
 
                         <Button

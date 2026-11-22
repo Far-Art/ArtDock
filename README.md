@@ -673,8 +673,12 @@ lands; bring it back into the
   changes size — a new resolution, or a wake that brings it back small before it grows to its
   own — the dock is placed again within a quarter of a second, whether or not Windows said so.
 - **Configurable** live: dock size and the smallest the icons may be made to fit,
-  magnification, influence range, gap, bar opacity, bar colour (hex, a colour wheel, a stock
-  swatch, or one you have saved), corner
+  magnification, influence range, gap, bar opacity, bar colour (hex; a colour picker — a
+  square of lightness against how vivid, beside three sliders in OKLCH, HSL or RGB; or
+  presets: a ready-made colour, or a whole look you have saved, its colour, gradient,
+  opacity and blur together, put back with one click; kept in the settings file as CSS's
+  `oklch()`, unrounded, with hex beside it for older copies of the dock), a gradient from it into a second colour, each at an opacity of its own and meeting where you set along the bar, left to right or
+  top to bottom, corner
   roundness, the blurred backdrop, which display the dock
   lives on — remembered by the monitor itself, so it stays put when Windows renames its
   displays — and where along its edge, always-on-top, hide/reveal delays, how fast the dock
@@ -752,10 +756,11 @@ src/ArtDock/
                HandlePace (how often it reads what is behind it),
                DockFront (what the dock does about a fullscreen window, and when the
                handle shows)
-  Controls/    DockBar (the rendering surface), DockItemVisual, ColorWheel,
+  Controls/    DockBar (the rendering surface), DockItemVisual, ColorWheel (the item
+               editor's), ColorChannels and ColorPlane (the Appearance page's picker),
                AnimatedRowPanel
   Views/       DockWindow (the floating dock), BackdropWindow (the acrylic sheet, which
-               draws the bar while the blur is on),
+               draws the bar, blurred or not, except under No GPU),
                MenuHost (owner for the context menus), MenuIcons (their glyphs and
                images, and the same glyphs on the settings dialog's buttons),
                PopupShadows (room for the shadows under drop-down lists and tooltips),
@@ -852,7 +857,15 @@ Captured frame by frame, the blur's edge ran a frame or two ahead of the bar's w
 grew or shrank, and by no fixed amount, so no delay could have held them together; over a white
 window it showed, as a strip of blur past the bar's end or of bar with no blur under it. So with
 the blur on, the sheet draws the bar's fill, its rim and its shadow in the same batch as the
-blur, and the dock draws only the icons over them. The sheet is told of the bar's shape a frame
+blur, and the dock draws only the icons over them.
+
+**It draws the bar with the blur off too, for the colour's sake.** Since 2026-11-22 the sheet
+stays up with its blur hidden, drawing the bar alone, and the dock draws the bar itself only under
+*No GPU*. WPF draws in eight bits a channel, which can band a gentle gradient across a wide bar;
+the compositor blends it at the precision the display composes in — ten bits and more under
+Windows' advanced colour (HDR, or *Automatically manage color for apps*). Without the blur the
+shadow's middle is cut away under the bar, as under the taskbar's material, since nothing opaque
+lies over it then; a machine that cannot make that cut has the dock draw the bar, as before. The sheet is told of the bar's shape a frame
 after the dock has drawn it (`DockBar.RenderedBarRect`), so that it arrives with the icons that
 frame drew, which come the long way round.
 
@@ -876,9 +889,9 @@ it always did, and on that path the blur can still trail the bar.
 **The drawn shadow.** A real `DropShadowEffect` would blur again every frame the bar changes
 width, which is every frame of a wave. Two stacked passes of rounded rectangles (a tight contact
 shadow and a displaced key shadow, spaced on a power curve) cost nothing to redraw
-(`BarShadow`). With the blur off the dock draws them, clipping the bar out, because a shadow is
-not visible through the object casting it; with it on the sheet draws the same rings under the
-blur, which is opaque and hides them where the bar is.
+(`BarShadow`). Where the dock draws the bar it draws them, clipping the bar out, because a
+shadow is not visible through the object casting it; the sheet draws the same rings, under the
+blur, which is opaque and hides them where the bar is — or, without it, with the bar cut out.
 
 **The icons' shadow is a picture, worked out once.** An icon's shadow is made from its own
 outline the first time the icon is drawn with one — moved down, drawn in a little so that it
@@ -1019,7 +1032,18 @@ box left it a shadow's depth clear of the box when it opened over it. A tooltip 
 the pointer by rules WPF keeps to itself, so it is let open where WPF puts it, read back, and
 placed at that very spot with the room round it, all before its first frame is drawn.
 
-**The colour wheel is drawn, not templated.** WPF ships no colour picker, and the
+**The Appearance page's picker is a square and three sliders, not a wheel.** An HSV wheel
+shows its disc at full brightness, so a dark or muted bar colour appeared on it as its brightest
+self, and its hue is not OKLCH's, so the ring wandered as the OKLCH hue slider moved. Since
+2026-11-22 the page has `ColorPlane`: every colour at the slider's hue, lightness up the side and
+chroma across — saturation in HSL — drawn at the display's own pixels once per hue. In OKLCH the
+colours an sRGB screen cannot show are drawn dimmed past a line along the edge, so how vivid a
+hue can be at a lightness is there to see, and the chroma's axis is fixed, as its slider's is,
+so the ring stays put while only the hue moves. Beside it, `ColorChannels` holds the three
+sliders and keeps their numbers finer than the colour they make, which is what the settings
+file stores.
+
+**The item editor's colour wheel is drawn, not templated.** WPF ships no colour picker, and the
 alternative is a dependency for one control. `ColorWheel` generates the hue/saturation disc
 once as a premultiplied bitmap and dims it with a black wash as the brightness comes down.
 The wash is capped well short of opaque on purpose: an accurate one would be exact — HSV's
@@ -1451,7 +1475,7 @@ that open as a grid instead are built); and built-in translations beyond English
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand three hundred and eleven tests cover the cosine falloff (peak, range boundary,
+One thousand four hundred and thirty tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the

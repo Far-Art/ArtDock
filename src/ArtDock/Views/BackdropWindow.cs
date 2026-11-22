@@ -148,6 +148,14 @@ public sealed class BackdropWindow : IDisposable
     /// </summary>
     public bool HasNativeShadow => _acrylic && _composition is null;
 
+    /// <summary>
+    /// Shows the blur under the bar, or draws the bar without it — see
+    /// <see cref="CompositionBackdrop.ShowBlur"/>. False when this sheet cannot do what is asked:
+    /// the fallback only blurs, and cannot draw a bar without blurring under it.
+    /// </summary>
+    public bool ShowBlur(bool show) =>
+        _composition is { } composition ? composition.ShowBlur(show) : show;
+
     public bool IsVisible => _visible;
 
     public nint Hwnd => _hwnd;
@@ -278,7 +286,8 @@ public sealed class BackdropWindow : IDisposable
 
             // The taskbar's material is the sheet's to draw, and then nothing goes over it but
             // the rim: a fill there would be a second tint.
-            Paint(Clad(scale) ? Colors.Transparent : dock.BarFill, dock.BarRim);
+            var clad = Clad(scale);
+            Paint(clad ? Colors.Transparent : dock.BarFill, dock.BarRim, clad ? null : dock.BarGradient);
             Span(spanLeft, spanRight, width);
             Shape(topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, radius * scale, scale);
             return true;
@@ -523,20 +532,32 @@ public sealed class BackdropWindow : IDisposable
     }
 
     /// <summary>The colours last painted, so unchanged ones are not painted again.</summary>
-    private (Color Fill, Color Rim)? _paint;
+    private (Color Fill, Color Rim, (Color End, BarPalette.GradientDirection Direction, double Midpoint)? Gradient)? _paint;
 
-    private void Paint(Color fill, Color rim)
+    /// <summary>
+    /// Paints the bar's face: <paramref name="fill"/>, or a gradient from it to the end
+    /// <paramref name="gradient"/> gives, and its rim.
+    /// </summary>
+    private void Paint(
+        Color fill, Color rim, (Color End, BarPalette.GradientDirection Direction, double Midpoint)? gradient = null)
     {
-        if (_paint == (fill, rim))
+        if (_paint == (fill, rim, gradient))
         {
             return;
         }
 
-        _paint = (fill, rim);
+        _paint = (fill, rim, gradient);
         _composition?.SetColors(
-            Windows.UI.Color.FromArgb(fill.A, fill.R, fill.G, fill.B),
-            Windows.UI.Color.FromArgb(rim.A, rim.R, rim.G, rim.B));
+            ToComposition(fill),
+            gradient is { } fade ? ToComposition(fade.End) : null,
+            gradient?.Direction ?? BarPalette.GradientDirection.Horizontal,
+            ToComposition(rim),
+            gradient is { } meet ? ToComposition(BarPalette.Midway(fill, meet.End)) : null,
+            gradient?.Midpoint ?? BarPalette.DefaultMidpoint);
     }
+
+    private static Windows.UI.Color ToComposition(Color color) =>
+        Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B);
 
     /// <summary>Equal to well under a device pixel, which is all this geometry is measured in.</summary>
     private static bool Same(double a, double b) => Math.Abs(a - b) < 0.01;

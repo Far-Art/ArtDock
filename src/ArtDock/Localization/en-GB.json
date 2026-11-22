@@ -19,9 +19,10 @@
     "Settings.Appearance.Colour": "Colour",
     "Settings.Icons.GroupFit.Hint": "One, two or three items are centred, and a group of more than four shows how many more there are.",
     "Settings.Appearance.MatchTaskbar.Hint": "Paints the bar as Windows paints the taskbar, with the same blur, tint and edge, and keeps following it when the accent changes or the system switches between light and dark. The opacity, colour and blur set here are kept, and come back when this is turned off.",
-    "Settings.Appearance.SavedColours": "Your saved colours",
-    "Settings.Appearance.NoSavedColours": "None yet. Pick a colour, then Save it to keep it here.",
-    "Settings.Appearance.SaveColour": "Save this colour",
+    "Settings.Appearance.Gradient.Hint": "Fades the bar from the colour above into a second colour.",
+    "Settings.Appearance.Customization": "Customisation",
+    "Settings.Appearance.GradientColour": "End colour",
+    "Settings.Appearance.Picker.Model": "Colour model",
 
     "Settings.Appearance.NoGpu.Note": "No GPU, on the System page, is holding the bar solid and the blur off. Opacity now mixes the bar's colour with grey instead of letting the desktop show through; the blur keeps its setting, and comes back when No GPU is turned off.",
     "Settings.Appearance.TransparencyOff.Note": "Transparency effects are off in Windows (Settings › Personalisation › Colours), so the bar is solid with no blur behind it, like the taskbar. Opacity now mixes the bar's colour with grey instead of letting the desktop show through; the blur keeps its setting, and comes back when transparency effects are turned on.",

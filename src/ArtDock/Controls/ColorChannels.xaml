@@ -1,0 +1,90 @@
+<UserControl
+    x:Class="ArtDock.Controls.ColorChannels"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- A colour picked on three sliders, as editing tools have it: each track painted with the
+         colours its channel runs through while the other two stay where they are, and a box
+         beside it for an exact value. The model — OKLCH, HSL or RGB — is chosen above them. -->
+    <UserControl.Resources>
+        <Style x:Key="ChannelThumb" TargetType="Thumb">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <!-- A white ring with a dark one round it, so it shows on any colour. -->
+                        <Grid Width="18" Height="18" Background="Transparent">
+                            <Ellipse Stroke="#99000000" StrokeThickness="4" />
+                            <Ellipse Margin="1" Stroke="White" StrokeThickness="2" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ChannelSlider" TargetType="Slider">
+            <Setter Property="Focusable" Value="True" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="12,0,12,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="24" Background="Transparent">
+                            <!-- Inset by half the thumb, so its centre is over each end's colour. -->
+                            <Border
+                                Margin="9,0,9,0"
+                                Height="12"
+                                VerticalAlignment="Center"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6" />
+                            <Track x:Name="PART_Track">
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource ChannelThumb}" />
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <!-- The square beside the sliders, as editing tools lay them out: a press anywhere in it
+         picks the lightness and how vivid, at the hue on the hue slider. -->
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <ContentControl x:Name="PlaneHost" VerticalAlignment="Top" Margin="0,0,20,0" />
+
+    <Grid x:Name="Rows" Grid.Column="1" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" MinWidth="80" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="72" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock
+            VerticalAlignment="Center"
+            Text="{DynamicResource Settings.Appearance.Picker.Model}" />
+        <ComboBox
+            x:Name="ModelBox"
+            Grid.Column="1"
+            Grid.ColumnSpan="2"
+            Margin="12,0,0,0"
+            HorizontalAlignment="Left"
+            MinWidth="180"
+            AutomationProperties.Name="{DynamicResource Settings.Appearance.Picker.Model}" />
+    </Grid>
+    </Grid>
+</UserControl>

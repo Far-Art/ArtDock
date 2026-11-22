@@ -40,27 +40,14 @@ public sealed partial class SettingsWindow : Window
     /// <summary>The Exclusions page's list, as it stands in the dialog.</summary>
     private readonly ObservableCollection<NoRevealRow> _noReveal = [];
 
-    private readonly ColorWheel _wheel = new();
-
     /// <summary>
-    /// The colours the user has kept, as <c>#RRGGBB</c>.
+    /// The looks the user has kept, newest first (<see cref="DockSettings.AppearancePresets"/>).
     /// </summary>
     /// <remarks>
     /// Held here rather than read back off the buttons, so the row can be rebuilt from one
     /// list and Cancel puts back what was there without having to undo anything.
     /// </remarks>
-    private readonly List<string> _savedColors = [];
-
-    /// <summary>
-    /// Suppresses the wheel being re-aimed by the very text change it just caused.
-    /// </summary>
-    /// <remarks>
-    /// The hex box is the single source of truth, so the wheel writes to it and reads back
-    /// from it. Without this the round trip would re-derive hue and saturation from the RGB
-    /// on every drag frame, and near the centre of the wheel — where saturation rounds to
-    /// nothing in eight bits — that walks the marker away from the pointer.
-    /// </remarks>
-    private bool _syncingColor;
+    private readonly List<AppearancePreset> _presets = [];
 
     /// <summary>Suppresses save-on-change while the controls are being populated.</summary>
     private bool _loading = true;
@@ -242,13 +229,12 @@ public sealed partial class SettingsWindow : Window
         FillScreenBox();
         BuildHotkeyRows();
 
-        WheelHost.Content = _wheel;
-        _wheel.ColorPicked += (_, color) =>
-        {
-            _syncingColor = true;
-            BarColorBox.Text = BarPalette.ToHex(color);
-            _syncingColor = false;
-        };
+        // The pickers write to the hex box; the box puts the colour back on the picker, which
+        // keeps its own finer numbers for the colour it made (ColorChannels.Color) — so the box
+        // is the one source of truth without the picker walking away from the pointer.
+        BarChannels.ColorPicked += (_, color) => BarColorBox.Text = BarPalette.ToHex(color);
+        GradientChannels.ColorPicked += (_, color) => GradientColorBox.Text = BarPalette.ToHex(color);
+        FillGradientDirectionBox();
 
         LoadFrom(store.Current);
         WireEvents();
@@ -332,16 +318,21 @@ public sealed partial class SettingsWindow : Window
         GapSlider.Value = settings.GapFraction;
         OpacitySlider.Value = settings.BarOpacity;
         RoundnessSlider.Value = Math.Clamp(settings.BarRoundness, 0, 1);
-        BarColorBox.Text = BarPalette.ToHex(BarPalette.Parse(settings.BarColor));
+        ShowStoredColor(settings.ExactBarColor, BarColorBox, BarChannels);
         TaskbarColorCheck.IsChecked = settings.UseTaskbarColor;
+        GradientCheck.IsChecked = settings.BarGradient;
+        ShowStoredColor(settings.ExactBarGradientColor, GradientColorBox, GradientChannels);
+        GradientDirectionBox.SelectedIndex = GradientDirections.IndexOf(settings.GradientDirection);
+        GradientOpacitySlider.Value = settings.GradientOpacity;
+        GradientMidpointSlider.Value = settings.GradientMidpoint;
         BlurCheck.IsChecked = settings.BlurBackground;
         IconShadowsCheck.IsChecked = settings.IconShadows;
         GroupFitCheck.IsChecked = settings.GroupFitsContents;
         BuildIconSetList(settings.IconSet);
         LoadLabelFont(settings.LabelFontFamily, settings.LabelFontSize, settings.LabelFontStyle);
 
-        _savedColors.Clear();
-        _savedColors.AddRange(settings.CustomColors.Select(hex => BarPalette.ToHex(BarPalette.Parse(hex))));
+        _presets.Clear();
+        _presets.AddRange(settings.Presets.Select(preset => preset.Copy()));
         BuildSavedSwatches();
 
         RefreshColorPreview();
@@ -488,7 +479,22 @@ public sealed partial class SettingsWindow : Window
 
         TaskbarColorCheck.Checked += (_, _) => OnTaskbarColorToggled();
         TaskbarColorCheck.Unchecked += (_, _) => OnTaskbarColorToggled();
-        SaveColorButton.Click += (_, _) => SaveCurrentColor();
+
+        GradientCheck.Checked += (_, _) => OnGradientToggled();
+        GradientCheck.Unchecked += (_, _) => OnGradientToggled();
+        GradientColorBox.TextChanged += (_, _) =>
+        {
+            RefreshGradientPreview();
+            Preview();
+        };
+        GradientOpacitySlider.ValueChanged += (_, _) => Preview();
+        GradientMidpointSlider.ValueChanged += (_, _) => Preview();
+        GradientDirectionBox.SelectionChanged += (_, _) =>
+        {
+            RefreshGradientPreview();
+            Preview();
+        };
+        SaveColorButton.Click += (_, _) => SaveCurrentLook();
 
         // The button is the dropdown: WPF has no split button, and a menu opened from the
         // button is closer to what the dock's own right-click Add offers than a second
@@ -669,11 +675,23 @@ public sealed partial class SettingsWindow : Window
             GapRatio = GapSlider.Value,
             BarOpacity = OpacitySlider.Value,
 
-            // Normalised rather than stored as typed, so a half-finished hex string in the
-            // box never reaches the settings file.
-            BarColor = BarPalette.ToHex(BarPalette.Parse(BarColorBox.Text)),
+            // In OKLCH, as the sliders have it, unrounded — they follow the box, so a colour
+            // typed or picked anywhere is here too, and a half-finished hex string in the box
+            // never reaches the settings file — and as hex beside it, made from it, for a dock
+            // that knows no OKLCH (DockSettings.BarColorOklch).
+            BarColorOklch = StoredColor(BarChannels),
+            BarColor = BarPalette.ToHex(BarPalette.Parse(StoredColor(BarChannels))),
             UseTaskbarColor = TaskbarColorCheck.IsChecked == true,
-            CustomColors = [.. _savedColors],
+            BarGradient = GradientCheck.IsChecked == true,
+            BarGradientColorOklch = StoredColor(GradientChannels),
+            BarGradientColor = BarPalette.ToHex(BarPalette.Parse(StoredColor(GradientChannels))),
+            BarGradientDirection = SelectedGradientDirection.ToString(),
+            BarGradientOpacity = GradientOpacitySlider.Value,
+
+            // To the slider's step, as the edge offset is: its sum of hundredths carries residue.
+            BarGradientMidpoint = Math.Round(GradientMidpointSlider.Value, 2),
+            AppearancePresets = [.. _presets.Select(preset => preset.Copy())],
+            CustomColors = DockSettings.ColorsOf(_presets),
             BarRoundness = RoundnessSlider.Value,
             BlurBackground = BlurCheck.IsChecked == true,
             IconShadows = IconShadowsCheck.IsChecked == true,
@@ -951,12 +969,13 @@ public sealed partial class SettingsWindow : Window
     {
         foreach (var hex in BarPalette.Swatches)
         {
-            SwatchPanel.Children.Add(BuildSwatch(hex, saved: false));
+            SwatchPanel.Children.Add(BuildSwatch(hex));
         }
     }
 
     /// <summary>
-    /// One swatch button. A saved one can also be removed.
+    /// One swatch button: a ready-made colour, or — <paramref name="preset"/> given — a look the
+    /// user has kept, which puts back the whole look and can also be removed.
     /// </summary>
     /// <remarks>
     /// Removal is on the right-click menu rather than on a delete button beside every
@@ -964,18 +983,22 @@ public sealed partial class SettingsWindow : Window
     /// it to carry an affordance used once in a while would cost more than it gives. The
     /// tooltip says so, since a gesture nothing mentions is a gesture nobody finds.
     /// </remarks>
-    private Button BuildSwatch(string hex, bool saved)
+    private Button BuildSwatch(string hex, AppearancePreset? preset = null)
     {
-        var fill = new SolidColorBrush(BarPalette.Parse(hex));
+        var saved = preset is not null;
+        var fill = preset is null ? new SolidColorBrush(BarPalette.Parse(hex)) : PresetFill(preset);
         fill.Freeze();
+        var name = preset is null ? hex : Describe(preset);
 
         var swatch = new Button
         {
-            Width = 30,
-            Height = 22,
-            Margin = new Thickness(0, 0, 6, 6),
+            // Large enough to show a saved look's fade, its two opacities and where its colours
+            // meet; the ready-made colours share the size, so the two rows read as one palette.
+            Width = 60,
+            Height = 40,
+            Margin = new Thickness(0, 0, 8, 8),
             Padding = new Thickness(0),
-            ToolTip = saved ? Localizer.Format("Settings.Appearance.SavedSwatch.Tip", hex) : hex,
+            ToolTip = saved ? Localizer.Format("Settings.Appearance.SavedSwatch.Tip", name) : name,
 
             // The colour lives in a child rather than in the button's own Background,
             // which the default template repaints on hover. Sized explicitly because the
@@ -983,30 +1006,40 @@ public sealed partial class SettingsWindow : Window
             // nothing — which is exactly as visible as it sounds.
             Content = new Border
             {
-                Width = 22,
-                Height = 14,
+                Width = 50,
+                Height = 30,
                 Background = fill,
-                CornerRadius = new CornerRadius(3)
+                CornerRadius = new CornerRadius(5)
             }
         };
 
-        swatch.Click += (_, _) => BarColorBox.Text = hex;
+        swatch.Click += (_, _) =>
+        {
+            if (preset is null)
+            {
+                BarColorBox.Text = hex;
+            }
+            else
+            {
+                ApplyPreset(preset);
+            }
+        };
 
-        // A swatch shows nothing but its colour, so a screen reader has only this to say: the
-        // colour as the box beside it takes one, and for a saved colour how to remove it.
-        System.Windows.Automation.AutomationProperties.SetName(swatch, hex);
+        // A swatch shows nothing but its colours, so a screen reader has only this to say: the
+        // colour as the box beside it takes one, or the look, and for a saved one how to remove it.
+        System.Windows.Automation.AutomationProperties.SetName(swatch, name);
 
-        if (saved)
+        if (preset is not null)
         {
             System.Windows.Automation.AutomationProperties.SetHelpText(
-                swatch, Localizer.Format("Settings.Appearance.SavedSwatch.Tip", hex));
+                swatch, Localizer.Format("Settings.Appearance.SavedSwatch.Tip", name));
 
             var remove = new MenuItem
             {
                 Header = Localizer.Get("Common.Remove"),
                 Icon = MenuIcons.Glyph(MenuGlyph.Delete)
             };
-            remove.Click += (_, _) => RemoveSavedColor(hex);
+            remove.Click += (_, _) => RemovePreset(preset);
             swatch.ContextMenu = new ContextMenu { Items = { remove } };
         }
 
@@ -1476,17 +1509,93 @@ public sealed partial class SettingsWindow : Window
             ? TaskbarColour.Material().Solid
             : color;
 
-        if (!_syncingColor)
+        ShowColorOn(BarChannels, BarColorBox.Text, color);
+        RefreshGradientPreview();
+    }
+
+    /// <summary>
+    /// Puts a stored colour in its box, as hex, and on its sliders exactly — the sliders first,
+    /// so the box's rounded colour, coming after, finds them already there and leaves them.
+    /// </summary>
+    private static void ShowStoredColor(string stored, TextBox box, ColorChannels picker)
+    {
+        var (lightness, chroma, hue) = BarPalette.OklchOf(stored);
+        picker.SetOklch(lightness, chroma, hue);
+        box.Text = BarPalette.ToHex(BarPalette.Parse(stored));
+    }
+
+    /// <summary>
+    /// Follows a colour box with its sliders: exactly, for an <c>oklch()</c> typed or pasted in
+    /// it; otherwise by the colour, which leaves the sliders alone when it is the one they make.
+    /// </summary>
+    private static void ShowColorOn(ColorChannels picker, string text, Color color)
+    {
+        if (BarPalette.TryParseOklch(text, out var oklch))
         {
-            _wheel.Color = color;
+            picker.SetOklch(oklch.L, oklch.C, oklch.H);
         }
+        else
+        {
+            picker.Color = color;
+        }
+    }
+
+    /// <summary>What the settings file stores for a colour: its sliders' OKLCH, unrounded.</summary>
+    private static string StoredColor(ColorChannels picker)
+    {
+        var (lightness, chroma, hue) = picker.Oklch;
+        return BarPalette.ToOklch(lightness, chroma, hue);
+    }
+
+    // ---- the gradient --------------------------------------------------------
+
+    /// <summary>The directions the list offers, in the order it shows them.</summary>
+    private static readonly List<BarPalette.GradientDirection> GradientDirections =
+        [BarPalette.GradientDirection.Horizontal, BarPalette.GradientDirection.Vertical];
+
+    private BarPalette.GradientDirection SelectedGradientDirection =>
+        GradientDirections[Math.Clamp(GradientDirectionBox.SelectedIndex, 0, GradientDirections.Count - 1)];
+
+    /// <summary>Fills the direction list in the language in force, keeping its choice.</summary>
+    private void FillGradientDirectionBox()
+    {
+        var selected = Math.Max(0, GradientDirectionBox.SelectedIndex);
+
+        GradientDirectionBox.Items.Clear();
+        foreach (var direction in GradientDirections)
+        {
+            GradientDirectionBox.Items.Add(Localizer.Get(direction == BarPalette.GradientDirection.Vertical
+                ? "Settings.Appearance.GradientDirection.Vertical"
+                : "Settings.Appearance.GradientDirection.Horizontal"));
+        }
+
+        GradientDirectionBox.SelectedIndex = selected;
+    }
+
+    /// <summary>
+    /// Shows the end colour itself beside its box, as the colour's swatch shows the colour, and
+    /// aims the gradient's picker at it. The fade as a whole is a saved preset's swatch to show.
+    /// </summary>
+    private void RefreshGradientPreview()
+    {
+        var end = BarPalette.Parse(GradientColorBox.Text);
+
+        GradientEndPreview.Color = end;
+
+        ShowColorOn(GradientChannels, GradientColorBox.Text, end);
+    }
+
+    private void OnGradientToggled()
+    {
+        UpdateColorControls();
+        Preview();
     }
 
     /// <summary>
     /// Greys out everything the taskbar option overrides: the opacity, the colour and the blur.
     /// </summary>
     /// <remarks>
-    /// Rather than leaving the wheel and the swatches live and quietly ignored: a control
+    /// Rather than leaving the picker and the swatches live and quietly ignored: a control
     /// that responds but changes nothing is worse than one that says it is not in charge.
     /// Each keeps its value while it is greyed, and that is what is saved — the dock sets them
     /// aside (<see cref="DockSettings.UseTaskbarColor"/>), so unticking the box puts back the
@@ -1500,6 +1609,12 @@ public sealed partial class SettingsWindow : Window
         // Each card as a whole, so its label and the colour's swatch dim with its controls.
         OpacityCard.IsEnabled = manual;
         ColorCard.IsEnabled = manual;
+
+        // The gradient is the colour's, and set aside with it; its own controls show only
+        // while it is on.
+        GradientCard.IsEnabled = manual;
+        PresetsCard.IsEnabled = manual;
+        GradientPanel.Visibility = GradientCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         UpdateNoGpuControls();
     }
 
@@ -1508,37 +1623,44 @@ public sealed partial class SettingsWindow : Window
         // Read afresh: the accent may have changed since the dialog opened.
         TaskbarColour.Invalidate();
 
+        // Turned off by hand, it is the bar's own look that is wanted next: open its section.
+        if (!_loading && TaskbarColorCheck.IsChecked != true)
+        {
+            CustomizationToggle.IsChecked = true;
+        }
+
         UpdateColorControls();
         RefreshColorPreview();
         Preview();
     }
 
-    // ---- saved colours -------------------------------------------------------
+    // ---- presets -----------------------------------------------------------------
 
-    /// <summary>Keeps the colour that is currently chosen, so it can be picked again later.</summary>
-    private void SaveCurrentColor()
+    /// <summary>
+    /// Keeps the look the page has — the colour, the gradient, the opacity and the blur — so it
+    /// can be put back later with one click.
+    /// </summary>
+    private void SaveCurrentLook()
     {
-        var hex = BarPalette.ToHex(BarPalette.Parse(BarColorBox.Text));
+        var preset = AppearancePreset.Of(Compose());
 
-        // Moved to the front rather than added twice, so saving a colour you already have
-        // is a no-op you do not have to notice.
-        _savedColors.Remove(hex);
-        _savedColors.Insert(0, hex);
+        // Moved to the front rather than added twice, so saving a look you already have is a
+        // no-op you do not have to notice.
+        _presets.Remove(preset);
+        _presets.Insert(0, preset);
 
-        if (_savedColors.Count > DockSettings.MaxCustomColors)
+        if (_presets.Count > DockSettings.MaxCustomColors)
         {
-            _savedColors.RemoveRange(
-                DockSettings.MaxCustomColors,
-                _savedColors.Count - DockSettings.MaxCustomColors);
+            _presets.RemoveRange(DockSettings.MaxCustomColors, _presets.Count - DockSettings.MaxCustomColors);
         }
 
         BuildSavedSwatches();
         Preview();
     }
 
-    private void RemoveSavedColor(string hex)
+    private void RemovePreset(AppearancePreset preset)
     {
-        if (!_savedColors.Remove(hex))
+        if (!_presets.Remove(preset))
         {
             return;
         }
@@ -1547,19 +1669,117 @@ public sealed partial class SettingsWindow : Window
         Preview();
     }
 
-    /// <summary>Rebuilds the saved row from the list.</summary>
+    /// <summary>
+    /// Puts a kept look on the page, and so on the dock: each part the preset has, the rest as
+    /// they were — all of it, for a look saved whole; the colour alone, for one saved before.
+    /// </summary>
+    private void ApplyPreset(AppearancePreset preset)
+    {
+        var look = Compose();
+        preset.ApplyTo(look);
+
+        _loading = true;
+        ShowStoredColor(look.ExactBarColor, BarColorBox, BarChannels);
+        GradientCheck.IsChecked = look.BarGradient;
+        ShowStoredColor(look.ExactBarGradientColor, GradientColorBox, GradientChannels);
+        GradientDirectionBox.SelectedIndex = GradientDirections.IndexOf(look.GradientDirection);
+        OpacitySlider.Value = look.BarOpacity;
+        GradientOpacitySlider.Value = look.GradientOpacity;
+        GradientMidpointSlider.Value = look.GradientMidpoint;
+        BlurCheck.IsChecked = look.BlurBackground;
+        UpdateColorControls();
+        RefreshColorPreview();
+        _loading = false;
+
+        Preview();
+    }
+
+    /// <summary>
+    /// What a kept look's swatch is painted with: its colours, as it fades, each at its opacity —
+    /// kept from vanishing, so a swatch of a nearly clear bar can still be seen to be there.
+    /// </summary>
+    private static Brush PresetFill(AppearancePreset preset)
+    {
+        static Color At(string color, double? opacity)
+        {
+            var parsed = BarPalette.Parse(color);
+            var alpha = Math.Clamp(opacity ?? 1, 0.2, 1);
+            return Color.FromArgb((byte)Math.Round(alpha * 255), parsed.R, parsed.G, parsed.B);
+        }
+
+        var start = At(preset.Color, preset.Opacity);
+        if (preset is not { Gradient: true, GradientColor: { } end })
+        {
+            return new SolidColorBrush(start);
+        }
+
+        var last = At(end, preset.GradientOpacity ?? preset.Opacity);
+        return new LinearGradientBrush(
+            [
+                new GradientStop(start, 0),
+                new GradientStop(BarPalette.Midway(start, last), BarPalette.Midpoint(preset.GradientMidpoint)),
+                new GradientStop(last, 1)
+            ],
+            DirectionOf(preset));
+    }
+
+    /// <summary>The angle a swatch's fade runs at, as the bar's runs.</summary>
+    private static double DirectionOf(AppearancePreset preset) =>
+        string.Equals(preset.GradientDirection, nameof(BarPalette.GradientDirection.Vertical), StringComparison.OrdinalIgnoreCase)
+            ? 90
+            : 0;
+
+    /// <summary>
+    /// A kept look in words, for its tooltip and a screen reader: its colour, or the two it fades
+    /// between, then its opacity, and whether it blurs.
+    /// </summary>
+    private static string Describe(AppearancePreset preset)
+    {
+        var hex = BarPalette.ToHex(BarPalette.Parse(preset.Color));
+        var said = preset is { Gradient: true, GradientColor: { } end }
+            ? Localizer.Format("Settings.Appearance.Preset.Gradient", hex, BarPalette.ToHex(BarPalette.Parse(end)))
+            : hex;
+
+        if (preset.Opacity is { } opacity)
+        {
+            var opaque = Localizer.Format("Settings.Appearance.Opacity.Value", opacity);
+            if (preset is { Gradient: true, GradientOpacity: { } endOpacity } && Math.Abs(endOpacity - opacity) > 0.001)
+            {
+                opaque = Localizer.Format(
+                    "Settings.Appearance.Preset.Gradient", opaque, Localizer.Format("Settings.Appearance.Opacity.Value", endOpacity));
+            }
+
+            said = Localizer.Format("Settings.Appearance.Preset.Join", said, opaque);
+        }
+
+        if (preset is { Gradient: true, GradientMidpoint: { } midpoint }
+            && Math.Abs(midpoint - BarPalette.DefaultMidpoint) > 0.001)
+        {
+            said = Localizer.Format(
+                "Settings.Appearance.Preset.Join", said, Localizer.Format("Settings.Appearance.Preset.Midpoint", midpoint));
+        }
+
+        if (preset.Blur == true)
+        {
+            said = Localizer.Format("Settings.Appearance.Preset.Join", said, Localizer.Get("Settings.Appearance.Preset.Blurred"));
+        }
+
+        return said;
+    }
+
+    /// <summary>Rebuilds the row of kept looks from the list.</summary>
     private void BuildSavedSwatches()
     {
         CustomSwatchPanel.Children.Clear();
 
-        foreach (var hex in _savedColors)
+        foreach (var preset in _presets)
         {
-            CustomSwatchPanel.Children.Add(BuildSwatch(hex, saved: true));
+            CustomSwatchPanel.Children.Add(BuildSwatch(preset.Color, preset));
         }
 
         // The row is empty on a fresh install, and an empty strip of nothing does not
         // explain itself.
-        NoSavedColorsHint.Visibility = _savedColors.Count == 0
+        NoSavedColorsHint.Visibility = _presets.Count == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
     }
@@ -1998,7 +2218,8 @@ public sealed partial class SettingsWindow : Window
         var defaults = new DockSettings
         {
             PinnedApps = DockPresets.CreateDefaults(),
-            CustomColors = [.. _savedColors],
+            AppearancePresets = [.. _presets.Select(preset => preset.Copy())],
+            CustomColors = DockSettings.ColorsOf(_presets),
             NoRevealApps = [.. NoRevealPaths],
             SettingsPage = SelectedPage
         };
@@ -2048,8 +2269,13 @@ public sealed partial class SettingsWindow : Window
         _loading = true;
         OpacitySlider.Value = defaults.BarOpacity;
         RoundnessSlider.Value = Math.Clamp(defaults.BarRoundness, 0, 1);
-        BarColorBox.Text = BarPalette.ToHex(BarPalette.Parse(defaults.BarColor));
+        ShowStoredColor(defaults.BarColor, BarColorBox, BarChannels);
         TaskbarColorCheck.IsChecked = defaults.UseTaskbarColor;
+        GradientCheck.IsChecked = defaults.BarGradient;
+        ShowStoredColor(defaults.BarGradientColor, GradientColorBox, GradientChannels);
+        GradientDirectionBox.SelectedIndex = GradientDirections.IndexOf(defaults.GradientDirection);
+        GradientOpacitySlider.Value = defaults.GradientOpacity;
+        GradientMidpointSlider.Value = defaults.GradientMidpoint;
         BlurCheck.IsChecked = defaults.BlurBackground;
         UpdateColorControls();
         RefreshColorPreview();
@@ -3540,6 +3766,7 @@ public sealed partial class SettingsWindow : Window
             _relabelling = true;
 
             FillThemeBox();
+            FillGradientDirectionBox();
             FillScreenBox();
             BuildLanguageList(SelectedLanguage);
             BuildIconSetList(SelectedIconSet);

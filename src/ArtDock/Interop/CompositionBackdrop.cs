@@ -100,6 +100,16 @@ internal sealed class CompositionBackdrop : IDisposable
     private readonly CompositionColorBrush _fill;
     private readonly CompositionColorBrush _rim;
 
+    /// <summary>The bar's fill while it is a gradient, made the first time one is asked for.</summary>
+    private CompositionLinearGradientBrush? _gradient;
+    private CompositionColorGradientStop? _gradientStart;
+    private CompositionColorGradientStop? _gradientMiddle;
+    private CompositionColorGradientStop? _gradientEnd;
+    private BarPalette.GradientDirection _gradientDirection;
+
+    /// <summary>The bar's rectangle in the face's pixels, which a gradient's ends are placed across.</summary>
+    private (double X, double Y, double Width, double Height) _faceBox;
+
     private CompositionBackdrop(Compositor compositor, DesktopWindowTarget target, Color tint)
     {
         _compositor = compositor;
@@ -230,6 +240,10 @@ internal sealed class CompositionBackdrop : IDisposable
         SetRoundedRect(_outline, x + inset, y + inset, width - scale, height - scale, radius);
         _faceShape.StrokeThickness = (float)scale;
 
+        // In the same batch, so a gradient stretches with the bar on every frame of the wave.
+        _faceBox = (x, y, width, height);
+        PlaceGradient();
+
         if (_cutShape is not null)
         {
             SetRoundedRect(_cutShape, x, y, width, height, radius);
@@ -257,10 +271,61 @@ internal sealed class CompositionBackdrop : IDisposable
     }
 
     /// <summary>The bar's fill, at its opacity, and its rim.</summary>
-    public void SetColors(Color fill, Color rim)
+    public void SetColors(Color fill, Color rim) =>
+        SetColors(fill, end: null, BarPalette.GradientDirection.Horizontal, rim, middle: null, BarPalette.DefaultMidpoint);
+
+    /// <summary>
+    /// The bar's fill — one colour, or a gradient from <paramref name="fill"/> to
+    /// <paramref name="end"/> along <paramref name="direction"/>, each at its own opacity,
+    /// passing through <paramref name="middle"/> at <paramref name="midpoint"/> — and its rim.
+    /// </summary>
+    public void SetColors(
+        Color fill, Color? end, BarPalette.GradientDirection direction, Color rim, Color? middle, double midpoint)
     {
-        _fill.Color = fill;
         _rim.Color = rim;
+
+        if (end is not { } last)
+        {
+            _fill.Color = fill;
+            _faceShape.FillBrush = _fill;
+            return;
+        }
+
+        if (_gradient is null)
+        {
+            // Placed in the face's own pixels rather than relative to anything, so where its
+            // ends fall does not hang on what a shape's brush is taken to be relative to.
+            _gradient = _compositor.CreateLinearGradientBrush();
+            _gradient.MappingMode = CompositionMappingMode.Absolute;
+            _gradientStart = _compositor.CreateColorGradientStop(0, fill);
+            _gradientMiddle = _compositor.CreateColorGradientStop((float)midpoint, middle ?? fill);
+            _gradientEnd = _compositor.CreateColorGradientStop(1, last);
+            _gradient.ColorStops.Add(_gradientStart);
+            _gradient.ColorStops.Add(_gradientMiddle);
+            _gradient.ColorStops.Add(_gradientEnd);
+        }
+
+        _gradientStart!.Color = fill;
+        _gradientMiddle!.Color = middle ?? fill;
+        _gradientMiddle.Offset = (float)midpoint;
+        _gradientEnd!.Color = last;
+        _gradientDirection = direction;
+        PlaceGradient();
+        _faceShape.FillBrush = _gradient;
+    }
+
+    /// <summary>Lays the gradient's ends across the bar, the way <see cref="BarPalette.GradientAxis"/> has them.</summary>
+    private void PlaceGradient()
+    {
+        if (_gradient is null)
+        {
+            return;
+        }
+
+        var (x, y, width, height) = _faceBox;
+        var (start, end) = BarPalette.GradientAxis(_gradientDirection);
+        _gradient.StartPoint = new Vector2((float)(x + (start.X * width)), (float)(y + (start.Y * height)));
+        _gradient.EndPoint = new Vector2((float)(x + (end.X * width)), (float)(y + (end.Y * height)));
     }
 
     /// <summary>
@@ -271,6 +336,45 @@ internal sealed class CompositionBackdrop : IDisposable
 
     /// <summary>Whether the shadow is drawn round the shape: not under what casts its own.</summary>
     public void ShowShadow(bool show) => _shadow.IsVisible = show;
+
+    /// <summary>Whether the blur and its wash are under the bar's face, or the face is alone.</summary>
+    private bool _blurShown = true;
+
+    /// <summary>
+    /// Shows the blur under the bar's face, or leaves the face — fill, rim and shadow — alone,
+    /// for a bar the user has not asked to blur: drawn by the compositor all the same, so a
+    /// gradient across it is blended as finely as the display allows rather than in eight bits.
+    /// </summary>
+    /// <returns>
+    /// True when the sheet is as asked. False when it cannot draw the bar without the blur — the
+    /// shadow could not be cut away under it, and would show through a fill that is not opaque —
+    /// and the caller should draw the bar some other way.
+    /// </returns>
+    public bool ShowBlur(bool show)
+    {
+        if (show == _blurShown)
+        {
+            return true;
+        }
+
+        // Without the blur nothing opaque lies over the shadow's middle, so it is cut away
+        // first, as under the taskbar's material.
+        if (!show && !CutShadow(true))
+        {
+            return false;
+        }
+
+        _sheet.IsVisible = show;
+        _blurShown = show;
+
+        // Whole again under the dock's own blur, which hides it; the material keeps its cut.
+        if (show && _acrylic is null)
+        {
+            CutShadow(false);
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Makes the sheet the taskbar's own material, or puts it back to the dock's: the bare blur
@@ -296,7 +400,8 @@ internal sealed class CompositionBackdrop : IDisposable
                 _compositor, taskbar, scale, _behind ??= _compositor.CreateBackdropBrush(), Grain())
             : null;
 
-        if (acrylic is null)
+        // Whole under the dock's own blur, which hides it; kept cut while there is no blur.
+        if (acrylic is null && _blurShown)
         {
             CutShadow(false);
         }
@@ -469,6 +574,11 @@ internal sealed class CompositionBackdrop : IDisposable
         _faceShape.Dispose();
         _outline.Dispose();
         _fill.Dispose();
+        _gradient?.ColorStops.Clear();
+        _gradientStart?.Dispose();
+        _gradientMiddle?.Dispose();
+        _gradientEnd?.Dispose();
+        _gradient?.Dispose();
         _rim.Dispose();
         _face.Dispose();
         _sheet.Children.RemoveAll();

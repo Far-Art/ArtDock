@@ -204,12 +204,14 @@ public class TaskbarMatchTests : IDisposable
             page.Descendants().Single(element => (string?)element.Attribute(x + "Name") == name);
 
         var checkbox = Named("TaskbarColorCheck");
-        foreach (var greyed in new[] { "OpacityCard", "ColorCard", "BlurCard" })
+        foreach (var greyed in new[] { "OpacityCard", "ColorCard", "BlurCard", "PresetsCard", "GradientCard" })
         {
             Assert.DoesNotContain(Named(greyed), checkbox.Ancestors());
         }
 
         // And before all of them on the page, since it decides them.
+        Assert.True(checkbox.IsBefore(Named("BlurCard")));
+        Assert.True(checkbox.IsBefore(Named("PresetsCard")));
         Assert.True(checkbox.IsBefore(Named("OpacityCard")));
 
         var code = File.ReadAllText(Path.Combine(FindSourceRoot(), "Views", "SettingsWindow.xaml.cs"));
@@ -218,7 +220,17 @@ public class TaskbarMatchTests : IDisposable
         Assert.Contains("OpacityCard.IsEnabled = manual", code);
         Assert.Contains("ColorCard.IsEnabled = manual", code);
         Assert.Contains(Named("BarColorBox"), Named("ColorCard").Descendants());
-        Assert.Contains(Named("ManualColorPanel"), Named("ColorCard").Descendants());
+        Assert.Contains(Named("ManualColorPanel"), Named("PresetsCard").Descendants());
+        Assert.Contains("PresetsCard.IsEnabled = manual", code);
+
+        // The page as asked for on 2026-11-22: the blur, then the presets, then the bar's own look
+        // - opacity, colour and gradient - in one section that opens and closes.
+        Assert.True(Named("BlurCard").IsBefore(Named("PresetsCard")));
+        Assert.True(Named("PresetsCard").IsBefore(Named("CustomizationCard")));
+        foreach (var part in new[] { "OpacityCard", "ColorCard", "GradientCard" })
+        {
+            Assert.Contains(Named(part), Named("CustomizationPanel").Descendants());
+        }
         Assert.Contains("TaskbarColorCheck.IsChecked != true;", code);
     }
 

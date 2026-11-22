@@ -159,10 +159,30 @@ public sealed class DockBar : Canvas
     /// the stock colour: the dock did not paint what its settings said until one of them was
     /// changed, and then never went back.
     /// </summary>
-    private Brush _barFill = Fill(BarPalette.Default, BarPalette.DefaultOpacity);
+    private Brush _barFill = Fill(BarPalette.Default, BarPalette.DefaultOpacity, end: null, BarPalette.GradientDirection.Horizontal);
 
-    /// <summary>The bar's fill as it is painted: its colour, at its opacity.</summary>
-    public Color BarFill => ((SolidColorBrush)_barFill).Color;
+    /// <summary>The colour a gradient bar ends in, or null for a bar of one colour.</summary>
+    private Color? _barEnd;
+
+    /// <summary>How opaque a gradient bar's end is, 0 to 1; its start is at <see cref="_barOpacity"/>.</summary>
+    private double _barEndOpacity = BarPalette.DefaultOpacity;
+
+    /// <summary>Where along a gradient bar its colours meet half and half, 0 to 1.</summary>
+    private double _barMidpoint = BarPalette.DefaultMidpoint;
+
+    private BarPalette.GradientDirection _barDirection = BarPalette.GradientDirection.Horizontal;
+
+    /// <summary>
+    /// The bar's fill as it is painted: its colour, at its opacity — where a gradient starts.
+    /// </summary>
+    public Color BarFill => Painted(_barColor, _barOpacity);
+
+    /// <summary>
+    /// Where a gradient bar's fill ends, at its own opacity, which way it runs, and where along
+    /// it the colours meet; null for a bar of one colour.
+    /// </summary>
+    public (Color End, BarPalette.GradientDirection Direction, double Midpoint)? BarGradient =>
+        _barEnd is { } end ? (Painted(end, _barEndOpacity), _barDirection, _barMidpoint) : null;
 
     private DockLayout _layout;
 
@@ -2077,19 +2097,52 @@ public sealed class DockBar : Canvas
     }
 
     /// <summary>Sets the bar's fill colour and how opaque it is, 0 to 1.</summary>
-    public void SetBarAppearance(string? color, double opacity)
+    public void SetBarAppearance(string? color, double opacity) =>
+        SetBarAppearance(color, opacity, gradientEnd: null, BarPalette.GradientDirection.Horizontal);
+
+    /// <summary>
+    /// Sets the bar's fill: a colour, or a gradient from it to <paramref name="gradientEnd"/>
+    /// along <paramref name="direction"/>, and how opaque each is, 0 to 1 — the end at
+    /// <paramref name="endOpacity"/>, or at the start's when it is not given.
+    /// </summary>
+    public void SetBarAppearance(
+        string? color,
+        double opacity,
+        string? gradientEnd,
+        BarPalette.GradientDirection direction,
+        double? endOpacity = null,
+        double? midpoint = null)
     {
         var resolved = BarPalette.Parse(color);
         var clamped = Math.Clamp(opacity, 0, 1);
+        var endClamped = Math.Clamp(endOpacity ?? opacity, 0, 1);
+        var middle = BarPalette.Midpoint(midpoint);
+        Color? end = gradientEnd is null ? null : BarPalette.Parse(gradientEnd);
 
-        if (resolved == _barColor && Math.Abs(clamped - _barOpacity) < 0.001)
+        // A gradient that ends where it starts, as opaque, is one colour, and is drawn as one.
+        if (end == resolved && Math.Abs(endClamped - clamped) < 0.001)
+        {
+            end = null;
+        }
+
+        if (resolved == _barColor
+            && Math.Abs(clamped - _barOpacity) < 0.001
+            && end == _barEnd
+            && (end is null
+                || (direction == _barDirection
+                    && Math.Abs(endClamped - _barEndOpacity) < 0.001
+                    && Math.Abs(middle - _barMidpoint) < 0.001)))
         {
             return;
         }
 
         _barColor = resolved;
         _barOpacity = clamped;
-        _barFill = Fill(resolved, clamped);
+        _barEnd = end;
+        _barEndOpacity = endClamped;
+        _barDirection = direction;
+        _barMidpoint = middle;
+        _barFill = Fill(resolved, clamped, end, direction, endClamped, middle);
         InvalidateVisual();
     }
 
@@ -2113,9 +2166,53 @@ public sealed class DockBar : Canvas
         InvalidateVisual();
     }
 
-    /// <summary>The brush for a bar of a colour at an opacity, 0 to 1.</summary>
-    private static Brush Fill(Color color, double opacity) =>
-        Frozen(Color.FromArgb((byte)Math.Clamp(opacity * 255, 0, 255), color.R, color.G, color.B));
+    /// <summary>
+    /// The brush for a bar of a colour at an opacity, 0 to 1 — or, given an end, of a gradient
+    /// from the one colour to the other across the bar, the end at <paramref name="endOpacity"/>.
+    /// </summary>
+    private static Brush Fill(
+        Color color,
+        double opacity,
+        Color? end,
+        BarPalette.GradientDirection direction,
+        double? endOpacity = null,
+        double midpoint = BarPalette.DefaultMidpoint)
+    {
+        if (end is not { } last)
+        {
+            return Frozen(Painted(color, opacity));
+        }
+
+        // Relative to the bar's own bounds, so the gradient stretches with the bar as the wave
+        // grows it rather than being cut off at its resting width.
+        var (start, finish) = BarPalette.GradientAxis(direction);
+        // Three stops: the ends, and the colour halfway between them where the slider puts the
+        // middle — which, at the middle, is the even fade two stops make.
+        var first = Painted(color, opacity);
+        var final = Painted(last, endOpacity ?? opacity);
+        var brush = new LinearGradientBrush(
+            [
+                new GradientStop(first, 0),
+                new GradientStop(BarPalette.Midway(first, final), midpoint),
+                new GradientStop(final, 1)
+            ],
+            start,
+            finish)
+        {
+            MappingMode = BrushMappingMode.RelativeToBoundingBox
+        };
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// A colour at an opacity, 0 to 1 - never below one step of alpha, which no eye can tell from
+    /// nothing and Windows can: the window is hit-tested by the alpha it paints, so a bar set
+    /// wholly clear would otherwise pass every click on it to whatever is behind, as the stand-in
+    /// keeps the bar's clicks where the sheet draws it (<see cref="DrawsBar"/>).
+    /// </summary>
+    private static Color Painted(Color color, double opacity) =>
+        Color.FromArgb((byte)Math.Clamp(opacity * 255, 1, 255), color.R, color.G, color.B);
 
     /// <summary>
     /// The index a drop at <paramref name="screenPoint"/> should insert at, from 0 to
