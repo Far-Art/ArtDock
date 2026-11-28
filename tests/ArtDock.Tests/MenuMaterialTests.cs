@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using ArtDock.Dock;
@@ -46,6 +47,33 @@ public class MenuMaterialTests
         Assert.Equal(TaskbarMaterial.Flyout(light: false), MenuMaterial.MaterialFor(Color.FromRgb(0x2C, 0x2C, 0x2C)));
         Assert.Equal(TaskbarMaterial.Flyout(light: true), MenuMaterial.MaterialFor(Color.FromRgb(0xF9, 0xF9, 0xF9)));
     }
+
+    /// <summary>
+    /// A menu on the material keeps a ground no pixel of which is wholly clear: Windows passes the
+    /// mouse through such a pixel of a see-through window, and a clear ground had the pointer
+    /// falling through a menu everywhere but on its words. Rendered, as WPF draws such a window,
+    /// so rounding cannot have taken the trace to nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(0x2C, 0x2C, 0x2C)]
+    [InlineData(0xF9, 0xF9, 0xF9)]
+    public void AMenusGroundOnTheMaterial_LeavesNoPixelClear(byte r, byte g, byte b) => OnStaThread(() =>
+    {
+        var ground = MenuMaterial.GroundOnMaterial(Color.FromRgb(r, g, b));
+        var border = new Border { Width = 8, Height = 8, Background = ground };
+        border.Measure(new Size(8, 8));
+        border.Arrange(new Rect(0, 0, 8, 8));
+
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(8, 8, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(border);
+        var pixels = new byte[8 * 8 * 4];
+        bitmap.CopyPixels(pixels, 8 * 4, 0);
+
+        for (var alpha = 3; alpha < pixels.Length; alpha += 4)
+        {
+            Assert.InRange(pixels[alpha], (byte)1, (byte)2);
+        }
+    });
 
     /// <summary>
     /// A menu is faded in and out by what it stands in, not by its own border: the sheet under

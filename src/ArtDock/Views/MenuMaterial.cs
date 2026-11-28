@@ -188,6 +188,17 @@ public static class MenuMaterial
     /// <param name="owner">The control whose template holds the menu's border.</param>
     /// <param name="borderName">The border's name in the theme's template.</param>
     /// <returns>False when the menu is not on the screen and laid out yet, and it is worth asking again.</returns>
+    /// <summary>
+    /// The ground a menu keeps on the material: the theme's, as faint as a pixel can be and
+    /// still be the menu's to Windows rather than clear through to what is behind it.
+    /// </summary>
+    public static SolidColorBrush GroundOnMaterial(Color themes)
+    {
+        var faint = new SolidColorBrush(Color.FromArgb(1, themes.R, themes.G, themes.B));
+        faint.Freeze();
+        return faint;
+    }
+
     private static bool Cover(object key, Control owner, string borderName)
     {
         if (owner.Template?.FindName(borderName, owner) is not Border border
@@ -231,8 +242,13 @@ public static class MenuMaterial
         }
 
         // The sheet first, the ground after: it reaches the screen sooner than WPF's drawing
-        // does, so the menu is never seen with neither. Not null, which would let clicks through.
-        border.Background = Brushes.Transparent;
+        // does, so the menu is never seen with neither. Not quite clear, though: a menu's window
+        // is a see-through one, and Windows hands the mouse to whatever is behind any pixel of it
+        // left wholly clear. A clear ground left the menu there only where its lettering was, so
+        // an entry lit and went out as the pointer crossed its words, and a click between them
+        // went to the desktop and closed the menu (reported 2026-11-28). The faintest trace of the
+        // theme's own ground keeps every pixel the menu's, and shows nothing on the material.
+        border.Background = GroundOnMaterial(themes.Color);
 
         // And the theme's shadow, which without the ground is the lettering's. The sheet casts
         // the menu's.
