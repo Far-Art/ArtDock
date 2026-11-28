@@ -1338,9 +1338,6 @@ that open as a grid instead are built); and built-in translations beyond English
 - **There is no list of Store apps to pick from.** One is pinned by dragging it out of the
   Start menu, by *Add from taskbar*, or from the *Add* menu while it is open; *Search apps…*
   lists desktop programs only, and there is no browser for `shell:AppsFolder`.
-- **A drag out of the Start menu has been tested as the shell describes it, not yet by
-  hand.** The tests take the data object Start's folder hands to a drag and read it as a drop
-  is read; that Start's own window starts its drags with that object has not been seen.
 - **A folder can only be pinned by dropping it.** The Add menu's *Browse…* opens a file
   dialog, which cannot pick one.
 - **Running-app matching falls back to file name.** Several Windows 11 apps are launcher
