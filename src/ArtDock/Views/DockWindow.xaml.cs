@@ -219,9 +219,15 @@ public sealed partial class DockWindow : Window
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
+        // Light and dark, the accent on the taskbar and transparency effects, as Windows writes
+        // them down — see FollowWindowsColours for why its announcements are not enough.
+        _coloursWatch = RegistryKeyWatch.Start(
+            Registry.CurrentUser, TaskbarColour.PersonalizeKey, () => Dispatcher.BeginInvoke(FollowWindowsColours));
+
         Closed += (_, _) =>
         {
             _closed = true;
+            _coloursWatch?.Dispose();
             EndKeyboard(giveBack: false);
             _keys?.Close();
             _hotkeys?.Dispose();
@@ -484,6 +490,7 @@ public sealed partial class DockWindow : Window
         // position, which parked the blur a whole slider tick away from the bar for as long as
         // DWM took to compose the second.
         _holdBackdrop = true;
+        TaskbarMaterial? applying;
         try
         {
             // The icons at the size that fits the display, and as many of them as fit there —
@@ -495,7 +502,7 @@ public sealed partial class DockWindow : Window
             // as well: the bar is the taskbar's material then, drawn by the sheet, and what the
             // dock paints is only for where there is no sheet to draw it.
             var taskbar = settings.UseTaskbarColor ? TaskbarColour.Material() : (TaskbarMaterial?)null;
-            _appliedMaterial = taskbar;
+            applying = taskbar;
             if (taskbar is { } material)
             {
                 var (colour, alpha) = settings.TaskbarPaint(material);
@@ -534,6 +541,10 @@ public sealed partial class DockWindow : Window
         }
 
         SyncBackdrop();
+
+        // Recorded once it is on the bar, not as it is read: a change of Windows' colours is
+        // compared with this, and an apply that did not get this far is then tried again.
+        _appliedMaterial = applying;
     }
 
     // ---- fitting the display -------------------------------------------------------------
@@ -2407,16 +2418,7 @@ public sealed partial class DockWindow : Window
             // broadcast was found not to reach an owned window here; SystemEvents hears them on
             // an unowned window of its own. Read afresh and applied only if it differs, so a
             // second delivery through the window procedure costs nothing.
-            Dispatcher.Invoke(() =>
-            {
-                TransparencyEffects.Refresh();
-                TaskbarColour.Invalidate();
-                if (_applied.WindowsTransparency != TransparencyEffects.Enabled
-                    || (_applied.UseTaskbarColor && TaskbarColour.Material() != _appliedMaterial))
-                {
-                    ApplyAppearance(_applied);
-                }
-            });
+            Dispatcher.Invoke(FollowWindowsColours);
 
             return;
         }
@@ -2434,6 +2436,44 @@ public sealed partial class DockWindow : Window
                 ApplySettings(_applied);
             }
         });
+    }
+
+    /// <summary>What tells of Windows' colours being written down — see <see cref="FollowWindowsColours"/>.</summary>
+    private readonly RegistryKeyWatch? _coloursWatch;
+
+    /// <summary>
+    /// Reads Windows' transparency switch and the taskbar's material again, and re-applies the
+    /// appearance if either is no longer what this dock applied.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Asked from two sides. Windows announces a change of theme by broadcasts
+    /// (<see cref="OnUserPreferenceChanged"/>), and it also writes the change down, under one
+    /// registry key, which is watched (<see cref="RegistryKeyWatch"/>). The broadcasts alone
+    /// were not enough: on 2026-11-28 a dock matching the taskbar went dark with Windows and
+    /// stayed dark when Windows went light again — whatever it read at the announcements was
+    /// still the old theme, and nothing asked again. The key's own notice comes when the value
+    /// has changed, so what is read then is the new one.
+    /// </para>
+    /// <para>
+    /// Compared with what this dock applied, not with what the last reading was, so asking
+    /// twice costs a registry read and applies nothing.
+    /// </para>
+    /// </remarks>
+    private void FollowWindowsColours()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        TransparencyEffects.Refresh();
+        TaskbarColour.Invalidate();
+        if (_applied.WindowsTransparency != TransparencyEffects.Enabled
+            || (_applied.UseTaskbarColor && TaskbarColour.Material() != _appliedMaterial))
+        {
+            ApplyAppearance(_applied);
+        }
     }
 
     /// <summary>

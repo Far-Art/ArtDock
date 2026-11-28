@@ -26,7 +26,11 @@ namespace ArtDock.Interop;
 /// </remarks>
 internal static class TaskbarColour
 {
-    private const string PersonalizeKey =
+    /// <summary>
+    /// Where Windows keeps light and dark, the accent on the taskbar and transparency effects,
+    /// under <c>HKCU</c> — and so the key to watch for any of them changing.
+    /// </summary>
+    internal const string PersonalizeKey =
         @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
     private const uint GetHighContrast = 0x0042;
