@@ -511,7 +511,7 @@
     "Feedback.Description.Feature": "What would you like the dock to do, and when would you use it?",
     "Feedback.Description.Message": "Anything you would like to say about ArtDock.",
     "Feedback.System": "Include system details",
-    "Feedback.System.Hint": "Exactly what is shown here: the version, Windows, your displays and a few settings. No file paths, item names or account details.",
+    "Feedback.System.Hint": "Exactly what is shown here: the version, Windows, your processor, graphics and displays, and a few settings. No file paths, item names or account details.",
     "Feedback.Crash": "Include the crash report from {0}",
     "Feedback.CrashText": "Crash report",
     "Feedback.Footer": "Continue on GitHub opens a new issue in your browser with this filled in. Nothing is sent until you post it there, which needs a GitHub account. Copy report copies it instead, to send another way.",

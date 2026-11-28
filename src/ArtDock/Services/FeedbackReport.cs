@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32;
 
 namespace ArtDock.Services;
 
@@ -205,7 +206,7 @@ public static class FeedbackReport
 
     /// <summary>
     /// The system details a report can carry: the dock's version and build, Windows, the
-    /// displays, and the settings most likely to matter to a bug.
+    /// processor and graphics, the displays, and the settings most likely to matter to a bug.
     /// </summary>
     /// <remarks>
     /// Nothing personal: no paths (the settings folder's has the user's name in it), no names of
@@ -217,8 +218,11 @@ public static class FeedbackReport
         {
             $"ArtDock {AppVersion} ({BuildConfiguration}{(IsInstalled() ? ", installed" : ", not installed")})",
             $"Windows {Environment.OSVersion.Version} · {RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()} · .NET {Environment.Version}",
-            $"Language: {settings.Language ?? CultureInfo.CurrentUICulture.Name} · theme {settings.Theme}"
+            Processor()
         };
+
+        lines.AddRange(Graphics(GraphicsAdapters()));
+        lines.Add($"Language: {settings.Language ?? CultureInfo.CurrentUICulture.Name} · theme {settings.Theme}");
 
         try
         {
@@ -240,6 +244,90 @@ public static class FeedbackReport
         $"Dock: {s.Edge} edge, size {s.BaseSize:0}, {s.PinnedApps.Count} items, " +
         $"auto-hide {OnOff(s.AutoHide)}, blur {OnOff(s.BlurBackground)}, no GPU {OnOff(s.NoGpu)}, " +
         $"previews {OnOff(s.WindowPreviews)}, performance {s.Performance}";
+
+    /// <summary>The processor line of <see cref="SystemDetails"/>: its name, as Windows has it, and its threads.</summary>
+    public static string Processor()
+    {
+        string? name = null;
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            name = (key?.GetValue("ProcessorNameString") as string)?.Trim();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // A report without the name is still worth sending.
+        }
+
+        return $"CPU: {(string.IsNullOrEmpty(name) ? "unknown" : name)} · {Environment.ProcessorCount} threads";
+    }
+
+    /// <summary>
+    /// The graphics lines of <see cref="SystemDetails"/>: one for each adapter, by name, with
+    /// its driver's version where there is one.
+    /// </summary>
+    /// <remarks>
+    /// An adapter is listed once for each of its outputs; it is named once here.
+    /// </remarks>
+    public static IEnumerable<string> Graphics(IEnumerable<(string Name, string? Driver)> adapters)
+    {
+        var lines = adapters
+            .Where(a => !string.IsNullOrWhiteSpace(a.Name))
+            .Select(a => $"GPU: {a.Name.Trim()}{(string.IsNullOrWhiteSpace(a.Driver) ? "" : $" · driver {a.Driver.Trim()}")}")
+            .Distinct()
+            .ToList();
+
+        return lines.Count > 0 ? lines : ["GPU: unknown"];
+    }
+
+    /// <summary>
+    /// The adapters the desktop is drawn on, which are the ones the dock draws with: on a
+    /// laptop with two, the one the displays are on.
+    /// </summary>
+    private static List<(string Name, string? Driver)> GraphicsAdapters()
+    {
+        var found = new List<(string, string?)>();
+        var device = new Interop.NativeMethods.DisplayDevice { cb = Marshal.SizeOf<Interop.NativeMethods.DisplayDevice>() };
+
+        for (uint i = 0; Interop.NativeMethods.EnumDisplayDevices(null, i, ref device, 0); i++)
+        {
+            if ((device.StateFlags & AttachedToDesktop) != 0 && (device.StateFlags & MirroringDriver) == 0)
+            {
+                found.Add((device.DeviceString, DriverVersion(device.DeviceKey)));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, on an output rather than a monitor.</summary>
+    private const uint AttachedToDesktop = 0x1;
+
+    /// <summary>DISPLAY_DEVICE_MIRRORING_DRIVER: a remote-control or capture program's pretend adapter.</summary>
+    private const uint MirroringDriver = 0x8;
+
+    /// <summary>
+    /// The driver version under an output's key, which Windows gives as a path from
+    /// <c>\Registry\Machine</c>.
+    /// </summary>
+    private static string? DriverVersion(string? deviceKey)
+    {
+        const string Machine = @"\Registry\Machine\";
+        if (deviceKey is null || !deviceKey.StartsWith(Machine, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(deviceKey[Machine.Length..]);
+            return key?.GetValue("DriverVersion") as string;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
 
     private static string DisplayLine(ScreenInfo screen)
     {

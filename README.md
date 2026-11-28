@@ -704,8 +704,8 @@ lands; bring it back into the
   GitHub* opens it in the browser as a new issue on the releases repository, filled in for you
   to read and post. The dock sends nothing itself, and posting needs a GitHub account; *Copy
   report* puts the same text on the clipboard instead. *Include system details* adds the
-  version, Windows, the displays and a few settings, shown word for word before anything goes —
-  no paths, item names or account details. The issue forms it fills are in
+  version, Windows, the processor, graphics and displays, and a few settings, shown word for
+  word before anything goes — no paths, item names or account details. The issue forms it fills are in
   `tools/issue-templates`, and belong in the repository's `.github/ISSUE_TEMPLATE`.
 - **A crash is written down, and offered once**: if the dock closes on an unhandled error, the
   error and its stack are saved in `%LOCALAPPDATA%\ArtDock\crashes` (the newest five), and the

@@ -112,6 +112,36 @@ public class FeedbackReportTests
     }
 
     [Fact]
+    public void TheProcessor_IsNamedWithItsThreads()
+    {
+        var line = FeedbackReport.Processor();
+
+        Assert.StartsWith("CPU: ", line);
+        Assert.EndsWith($" · {Environment.ProcessorCount} threads", line);
+    }
+
+    [Fact]
+    public void AnAdapter_IsNamedOnceWithItsDriver()
+    {
+        // One adapter with two outputs, as EnumDisplayDevices lists it, and one without a driver.
+        var lines = FeedbackReport.Graphics(
+        [
+            ("NVIDIA GeForce RTX 4080", "32.0.15.6614"),
+            ("NVIDIA GeForce RTX 4080", "32.0.15.6614"),
+            ("Intel(R) UHD Graphics", null),
+            ("", "1.0")
+        ]).ToList();
+
+        Assert.Equal(["GPU: NVIDIA GeForce RTX 4080 · driver 32.0.15.6614", "GPU: Intel(R) UHD Graphics"], lines);
+    }
+
+    [Fact]
+    public void NoAdapter_IsSaidSo()
+    {
+        Assert.Equal(["GPU: unknown"], FeedbackReport.Graphics([]));
+    }
+
+    [Fact]
     public void TheCopiedText_HasEveryPart()
     {
         var text = FeedbackReport.AsText(FeedbackKind.Bug, "T", "D", "S", "C");
