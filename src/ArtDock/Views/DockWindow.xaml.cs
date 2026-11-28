@@ -1360,8 +1360,8 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>
-    /// Accepts files, and places such as This PC, dragged onto the dock, pinning them where
-    /// they were dropped.
+    /// Accepts files, places such as This PC, and apps out of the Start menu, dragged onto the
+    /// dock, pinning them where they were dropped.
     /// </summary>
     /// <remarks>
     /// Worth noting that this works at all: the dock is <c>WS_EX_NOACTIVATE</c>, which
@@ -1631,7 +1631,7 @@ public sealed partial class DockWindow : Window
         var pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _pins.SelectMany(EveryItem))
         {
-            if (PinnedAppsService.TargetKey(item.TargetPath) is { } existing)
+            if (DroppedItems.Key(item.TargetPath, item.Aumid) is { } existing)
             {
                 pinned.Add(existing);
             }
@@ -1647,7 +1647,7 @@ public sealed partial class DockWindow : Window
                 continue;
             }
 
-            if (PinnedAppsService.TargetKey(pin.TargetPath) is { } key && !pinned.Add(key))
+            if (DroppedItems.Key(pin.TargetPath, pin.Aumid) is { } key && !pinned.Add(key))
             {
                 duplicates++;
                 continue;

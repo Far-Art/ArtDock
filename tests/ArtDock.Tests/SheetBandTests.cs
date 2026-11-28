@@ -129,9 +129,28 @@ public class SheetBandTests
     }
 
     /// <summary>A stand-in for the dock's window, drawing nothing, shown off every display in the band given.</summary>
+    /// <remarks>
+    /// Never the first window its thread makes, as the dock's is not: WPF makes hidden windows of
+    /// its own before any it shows. The first is given the thread's input-method window to own,
+    /// and in some test processes Windows then answers <c>HWND_TOPMOST</c> for that window by
+    /// putting the input-method window in the topmost band and leaving its owner out of it, with
+    /// <c>SetWindowPos</c> reporting success. Measured on 2026-11-28, build 26300: the stand-in
+    /// alone on its thread stayed out of the band however often it was asked; with another
+    /// window made before it, or with the thread's input method turned off, it went in every
+    /// time. Which processes do this was not found — the same test went either way from one run
+    /// to the next, and always the wrong way with a class that calls the shell running beside
+    /// it, which is how it showed: two of these tests failing here, on the stand-in, before the
+    /// sheet was ever made.
+    /// </remarks>
     private static nint MakeDock(bool topmost)
     {
         _ = Registered.Value;
+
+        // Never shown, and gone with the thread, which ends with the test.
+        Assert.NotEqual(0, CreateWindowEx(
+            ToolWindow | NoActivate, "ArtDock.Tests.SheetBand", "", Popup,
+            -32000, -32000, 1, 1, 0, 0, GetModuleHandle(null), 0));
+
         var hwnd = CreateWindowEx(
             ToolWindow | NoActivate | Layered | Transparent, "ArtDock.Tests.SheetBand", "", Popup,
             -32000, -32000, 1, 1, 0, 0, GetModuleHandle(null), 0);

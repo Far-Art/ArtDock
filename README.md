@@ -245,7 +245,11 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   an application, a shortcut, or a document, which opens in whatever owns its type. **Places
   with no file behind them drop too**: This PC, the Recycle Bin or Control Panel dragged off
   the desktop or Explorer's navigation pane becomes exactly the pin the Add menu makes for
-  it, and any other place there — Network, Home, Gallery — is pinned by its shell name. Drag an
+  it, and any other place there — Network, Home, Gallery — is pinned by its shell name. **So
+  does an app dragged out of the Start menu**, which has no file to drop either: a Store app
+  is pinned by its app id, a desktop program by the Start menu's shortcut to it — the pin
+  *Search apps…* makes — under the name Start shows it by, and Settings, Control Panel and
+  File Explorer become the Add menu's own (`Services/StartApps`, `Interop/AppsFolder`). Drag an
   icon sideways to reorder: the wave stays up while you do, because the magnified
   neighbours are what make the gap the icon will land in legible. A drag held over the dock
   **opens a slot and previews the icon in it**, faded, so what the
@@ -595,7 +599,8 @@ lands; bring it back into the
   Tools" is `control.exe`) is left out, since listing it would stand the dock down over every
   console; so is anything inside a game's folder, which *Scan for games…* has. Here it finds
   seventy-three apps in about a second. Store apps are not among them — their Start menu
-  entries are not shortcuts — though one that is open is on the *Add* menu.
+  entries are not shortcuts — though one that is open is on the *Add* menu, and any of them
+  can be dragged onto the dock out of the Start menu.
 - **Both scans pin, too**: the dock's Add menu, and the settings dialog's, have *Search apps…*
   and *Search games…* under *Browse…*, which open the same dialog to put what is ticked on the
   dock, after the item the menu was opened on. A row is one pin there, not every program in
@@ -722,12 +727,14 @@ src/ArtDock/
   Interop/     WindowChrome, NativeMethods, DesktopComposition, CompositionBackdrop,
                WindowsApi, ShellIcons, ShellLink, AppLauncher, Autostart, MonitorDpi,
                TaskbarColour, TaskbarAcrylic, CompositionEffects, RecycleBin, RecycleBinWatch, ForegroundApp,
-               ShellIdList (what Explorer drags besides paths), ExplorerWindows (which
+               ShellIdList (what Explorer drags besides paths), AppsFolder (what the
+               Start menu's folder says of an app), ExplorerWindows (which
                folder each File Explorer window shows, for the folders' dots)
   Services/    SettingsStore, DockSettings, AppTheme, PinnedAppsService,
                FolderArt (the folders the dock draws, from Assets/folder.svg),
                IconShadow (the shadow an icon casts onto the bar), SvgBlur (the blur
-               both of those use), RunningAppsService, DockPresets, DockCommands, DroppedItems, TrayIcon, Screens,
+               both of those use), RunningAppsService, DockPresets, DockCommands, DroppedItems,
+               StartApps (the pin for an app dragged out of the Start menu), TrayIcon, Screens,
                SingleInstance, MemoryTrim, FullscreenApps, ProgramScan,
                GameLibraries, InstalledApps, AppUpdater (the dock's own updates)
   Program.cs   the entry point, which hands Velopack's installer launches over first
@@ -1315,9 +1322,12 @@ that open as a grid instead are built); and built-in translations beyond English
 
 - **The blur is Windows' own.** Its strength is DWM's and cannot be set, and the bar's colour
   is a fill over it — over a fixed wash — rather than the colour of the blur itself.
-- **Store apps can only be pinned by path.** Anything on disk can be pinned by browsing to
-  it or dropping it; AUMID pinning is modelled end to end (`DockItem.Aumid`, `ShellTarget`)
-  but there is no browser for `shell:AppsFolder` yet.
+- **There is no list of Store apps to pick from.** One is pinned by dragging it out of the
+  Start menu, by *Add from taskbar*, or from the *Add* menu while it is open; *Search apps…*
+  lists desktop programs only, and there is no browser for `shell:AppsFolder`.
+- **A drag out of the Start menu has been tested as the shell describes it, not yet by
+  hand.** The tests take the data object Start's folder hands to a drag and read it as a drop
+  is read; that Start's own window starts its drags with that object has not been seen.
 - **A folder can only be pinned by dropping it.** The Add menu's *Browse…* opens a file
   dialog, which cannot pick one.
 - **Running-app matching falls back to file name.** Several Windows 11 apps are launcher
@@ -1407,7 +1417,7 @@ that open as a grid instead are built); and built-in translations beyond English
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand three hundred and twenty-four tests cover the cosine falloff (peak, range boundary,
+One thousand four hundred and five tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -1510,8 +1520,8 @@ size and back, and closing without going under it, at once under reduced motion;
 group's card put on the icon's tile by its scale and offset, the tile where the picture draws it;
 and the Add menus' picture of one, a square of colour in each of its places.
 
-Twenty-five cover dropping those places, which Explorer drags as a shell ID list and no
-paths. One takes the data object the desktop itself hands to a drag of This PC and the Recycle
+Twenty-seven cover dropping those places, which Explorer drags as a shell ID list and no
+paths, and apps out of the Start menu, which are dragged the same way. One takes the data object the desktop itself hands to a drag of This PC and the Recycle
 Bin, reads it through WPF's wrapper as a real drop is read, and gets the two preset pins back.
 The rest: that a block built from the shell's own ID lists reads back as the places and files it
 holds, and that a malformed one — a count past the end, an offset past the end, an ID list
@@ -1522,7 +1532,19 @@ the target; that another place is pinned by its shell name under Explorer's name
 a CLSID registered nowhere is not pinned at all. That a mixed drag keeps its order and its
 files, that a drag of files alone is still read from its paths, and that two drags of
 different places are told apart. And that the drop answers with an effect the source
-offered — a link, for these places, which offer nothing else — and never a move.
+offered — a link, for these places, which offer nothing else — and never a move. Two are the
+apps': the data object Start's own folder hands to a drag of Settings, read through WPF to the
+Add menu's Settings; and a block holding a file, an app and a place, read back as all three in
+order.
+
+Twenty-five cover what an app dragged out of the Start menu is pinned as (`StartAppsTests`):
+that an app's name is told from a place's and from a file's, and read back out of the target
+it is given; that the Start menu's shortcut to a desktop program is the one giving the same app
+id, then the one named as Start names the app, and never another app's, found without reading
+past it; that Settings, Control Panel and File Explorer become the Add menu's own, Command
+Prompt its Start menu shortcut under Start's name — or the program itself, with no shortcut to
+be found — and an id Start does not have nothing at all; and that an app already on the dock is
+told by its app id.
 
 Four hold the line around the Recycle Bin: that the pin is recognised by its target rather
 than by the preset key it was added from — since the key is never stored, and the item editor
@@ -2001,13 +2023,14 @@ new one last and a closed one forgotten; the held icon drawn where the wave puts
 outward at the ends; and the setting on, and the delay 150 ms, for a new dock and a file from
 before them, both carried through an export.
 
-Thirty-five cover an app's right-click entries and *End task* (`JumpListTests`, `EndTaskTests`). Which app's
+Thirty-seven cover an app's right-click entries and *End task* (`JumpListTests`, `EndTaskTests`). Which app's
 jump list an icon reads: the Store app it is, its shortcut's id or its window's, and otherwise
 the id Windows derives from the program's path, checked against the file Windows names for
-Notepad++. The app's own file read in order, and a file cut short, with a wrong ending, of an
+Notepad++; and a name that begins with a nought written without it, as Windows writes it. The
+app's own file read in order, and a file cut short, with a wrong ending, of an
 unknown version or of random bytes giving what came before the fault and never a crash. Pinned
 files read only from a record of a known version and length. A list written through Windows'
-own interface and read back as written, its recent groups gone when recent files are off, and
+own interface and read back as written, under a name of each length, its recent groups gone when recent files are off, and
 deleted afterwards; and *End task* never offered on the shell's processes, the dock, or a
 process it cannot name.
 
