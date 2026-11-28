@@ -348,6 +348,9 @@ public partial class App : Application
         {
             ThemeMode = mode;
 
+            // A title bar off the material is painted in the theme's plain colour.
+            WindowMaterial.ApplyCaptionsToOpen();
+
             // A change of theme puts every window back on the backdrop, as the theme does for a
             // new one, so under No GPU they are taken off it again.
             if (SoftwareRendering.IsOn)

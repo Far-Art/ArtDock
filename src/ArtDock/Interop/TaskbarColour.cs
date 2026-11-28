@@ -85,19 +85,28 @@ internal static class TaskbarColour
     }
 
     /// <summary>
-    /// The shade of the accent the taskbar's material is tinted with: the third darkest in the
-    /// dark theme, the third lightest in the light.
+    /// The shade of the accent the taskbar's material is tinted with: the second darkest in the
+    /// dark theme, the second lightest in the light.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Windows only offers the accent on a dark taskbar, so the light half is for a registry set
-    /// by hand. The shades are Windows' own, asked for rather than worked out; DWM's colour
-    /// stands in on a machine that will not give them.
+    /// by hand, and is the dark half turned round. The shades are Windows' own, asked for rather
+    /// than worked out; DWM's colour stands in on a machine that will not give them.
+    /// </para>
+    /// <para>
+    /// The second darkest by measurement, 2026-11-28, with a red accent on the dark theme: the
+    /// taskbar's pixels read (152, 35, 20) where the bar, tinted with the third darkest as it
+    /// was until then, read (112, 30, 30) — reported as the dock a little darker than the
+    /// taskbar. The material's recipe run on the wallpaper behind the taskbar came out within
+    /// half a level of the taskbar with the second darkest, and 17 levels off with the third.
+    /// </para>
     /// </remarks>
     private static bool TryGetAccent(bool light, out Color accent)
     {
         try
         {
-            var shade = new UISettings().GetColorValue(light ? UIColorType.AccentLight3 : UIColorType.AccentDark3);
+            var shade = new UISettings().GetColorValue(light ? UIColorType.AccentLight2 : UIColorType.AccentDark2);
             accent = Color.FromRgb(shade.R, shade.G, shade.B);
             return true;
         }

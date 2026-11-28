@@ -160,12 +160,6 @@ public sealed class DockBar : Canvas
     internal static readonly Brush TooltipFill = Frozen(Color.FromArgb(0xF0, 0x14, 0x16, 0x20));
     internal static readonly Brush TooltipText = Frozen(Colors.White);
 
-    /// <summary>
-    /// The rim the bar has been given in place of its own — the taskbar's edge line — or null
-    /// for its own, which is made from its colour (<see cref="BarRim"/>) and so is never kept
-    /// beside it.
-    /// </summary>
-    private Color? _givenRim;
     private readonly List<DockItemVisual> _items = [];
 
     private Color _barColor = BarPalette.Default;
@@ -2246,27 +2240,11 @@ public sealed class DockBar : Canvas
     }
 
     /// <summary>
-    /// The bar's rim as it is painted: a line just inside its edge, drawn over its fill — the
-    /// one that suits the bar's colour (<see cref="BarPalette.Rim"/>), unless it has been given
-    /// another.
+    /// The bar's rim as it is painted: a line just inside its edge, drawn over its fill, in the
+    /// shade of the bar's colour that suits it (<see cref="BarPalette.Rim"/>). Made from the
+    /// colour and never kept beside it, so it cannot be left behind by a change of colour.
     /// </summary>
-    public Color BarRim => _givenRim ?? BarPalette.Rim(_barColor);
-
-    /// <summary>
-    /// Sets the rim's colour — the taskbar's edge line, for a bar that matches the taskbar — or,
-    /// with null, puts back the dock's own, which follows the bar's colour.
-    /// </summary>
-    public void SetBarRim(Color? rim)
-    {
-        if (rim == _givenRim)
-        {
-            return;
-        }
-
-        _givenRim = rim;
-        _rimPen = null;
-        InvalidateVisual();
-    }
+    public Color BarRim => BarPalette.Rim(_barColor);
 
     /// <summary>The brush for a bar of a colour at an opacity, 0 to 1.</summary>
     private static Brush Fill(Color color, double opacity) =>

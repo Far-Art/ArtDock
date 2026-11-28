@@ -513,7 +513,6 @@ public sealed partial class DockWindow : Window
                 _dock.SetBarAppearance(settings.BarPaint(settings.BarColor), settings.BarAlpha);
             }
 
-            _dock.SetBarRim(taskbar is null ? null : TaskbarMaterial.Stroke);
             _dock.IconShadows = settings.CastsIconShadows && !Bench.NoIconShadows;
             // A measuring run sets its own, the full rate included.
             _dock.MaxFrameRate = Bench.On ? Bench.Fps : settings.MaxFrameRate;

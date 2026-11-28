@@ -21,8 +21,9 @@ namespace ArtDock.Dock;
 /// 100% and one at 150%: this recipe, run on the wallpaper behind the taskbar, came out within a
 /// level of what Windows had drawn, the grain being all of the difference. The blur was the one
 /// thing to settle by measuring — it covers only what is behind the bar itself, mirrored at its
-/// edges, and it grows with the display's scale. The dark theme's values and the accent's are
-/// Windows' published ones for the same brush, and were not on a screen to be measured.
+/// edges, and it grows with the display's scale. The accent's values were measured the same way
+/// on 2026-11-28, in the dark theme with a red accent, and came out within half a level. The
+/// dark theme's neutral is Windows' published one for the same brush, and was not measured.
 /// </para>
 /// </remarks>
 /// <param name="Tint">The material's colour.</param>
@@ -44,12 +45,6 @@ public readonly record struct TaskbarMaterial(
     /// <summary>How much of the grain shows over the material, 0 to 1.</summary>
     public const double GrainOpacity = 0.02;
 
-    /// <summary>
-    /// The line along the taskbar's edge, <c>SurfaceStrokeColorDefault</c>: the same in the light
-    /// theme and the dark. The dock's bar takes it as its rim.
-    /// </summary>
-    public static readonly Color Stroke = Color.FromArgb(0x66, 0x75, 0x75, 0x75);
-
     /// <summary>The taskbar with no accent on it, in the light theme or the dark.</summary>
     public static TaskbarMaterial Neutral(bool light) => light
         ? new(Color.FromRgb(0xF3, 0xF3, 0xF3), 0, 0.9, Color.FromRgb(0xEE, 0xEE, 0xEE))
@@ -57,7 +52,7 @@ public readonly record struct TaskbarMaterial(
 
     /// <summary>
     /// The taskbar with <i>Show accent color on Start and taskbar</i> on, given the shade of the
-    /// accent Windows uses for it: its third darkest in the dark theme.
+    /// accent Windows uses for it: its second darkest in the dark theme, measured.
     /// </summary>
     public static TaskbarMaterial Accent(Color shade) => new(shade, 0.8, 0.8, shade);
 

@@ -119,7 +119,6 @@ public class TaskbarMatchTests : IDisposable
 
         Assert.Equal(30, TaskbarMaterial.BlurRadius);
         Assert.Equal(0.02, TaskbarMaterial.GrainOpacity);
-        Assert.Equal(Color.FromArgb(0x66, 0x75, 0x75, 0x75), TaskbarMaterial.Stroke);
     }
 
     [Fact]
@@ -158,54 +157,67 @@ public class TaskbarMatchTests : IDisposable
         Assert.Equal("#102030", back.BarPaint(back.BarColor));
     }
 
-    /// <summary>The bar's rim is the taskbar's edge line while it matches, and the dock's own again after.</summary>
+    /// <summary>
+    /// The rim is made from the colour the bar is painted in, and follows it — the dock's own
+    /// colour or the taskbar's, which the bar is painted in while it matches.
+    /// </summary>
     [Fact]
-    public void TheBarsRim_CanBeTheTaskbarsEdge_AndGoesBack() => OnStaThread(() =>
+    public void TheBarsRim_FollowsTheColourTheBarIsPaintedIn() => OnStaThread(() =>
     {
         var bar = new DockBar(new DockMetrics());
-        var own = BarPalette.Rim(BarPalette.Default);
-        Assert.Equal(own, bar.BarRim);
+        Assert.Equal(BarPalette.Rim(BarPalette.Default), bar.BarRim);
 
-        bar.SetBarRim(TaskbarMaterial.Stroke);
-        Assert.Equal(TaskbarMaterial.Stroke, bar.BarRim);
-
-        // The taskbar's edge stays whatever colour is painted under it.
-        bar.SetBarAppearance("#101010", 1);
-        Assert.Equal(TaskbarMaterial.Stroke, bar.BarRim);
-
-        bar.SetBarRim(null);
-        Assert.Equal(BarPalette.LightRim, bar.BarRim);
+        foreach (var colour in new[] { "#1B1E2B", "#E8EAF2", "#9A130C", "#202020", "#F3F3F3" })
+        {
+            bar.SetBarAppearance(colour, 0.5);
+            Assert.Equal(BarPalette.Rim(BarPalette.Parse(colour)), bar.BarRim);
+        }
     });
 
     /// <summary>
-    /// The dock's own rim tells against the ground its bar would be lost on: a lit edge on a
-    /// dark bar, a deep shade of the bar's own colour on a light one — and it follows the colour.
+    /// The rim tells against the ground its bar would be lost on: lighter than a dark bar,
+    /// deeper than a light one.
     /// </summary>
     [Fact]
-    public void TheDocksOwnRim_IsLightOnADarkBar_AndDarkOnALightOne() => OnStaThread(() =>
+    public void TheRim_IsLighterThanADarkBar_AndDeeperThanALightOne()
     {
-        foreach (var swatch in BarPalette.Swatches)
+        foreach (var swatch in BarPalette.Swatches.Append(BarPalette.ToHex(BarPalette.Default)))
         {
             var colour = BarPalette.Parse(swatch);
             var rim = BarPalette.Rim(colour);
             var light = BarPalette.Lightness(colour) > BarPalette.RimTurnsAt;
 
             Assert.Equal(light, BarPalette.Lightness(rim) < BarPalette.Lightness(colour));
-            Assert.Equal(BarPalette.LightRim.A, rim.A);
+            Assert.InRange(rim.A, 0x40, 0xC0);
         }
 
-        // The stock bar is a pale one.
-        Assert.NotEqual(BarPalette.LightRim, BarPalette.Rim(BarPalette.Default));
-        Assert.Equal(BarPalette.LightRim, BarPalette.Rim(Colors.Black));
+        // The stock bar is a pale one, and black a dark one.
+        Assert.True(BarPalette.Lightness(BarPalette.Rim(BarPalette.Default)) < BarPalette.Lightness(BarPalette.Default));
+        Assert.True(BarPalette.Lightness(BarPalette.Rim(Colors.Black)) > 0);
+    }
 
-        var bar = new DockBar(new DockMetrics());
-        bar.SetBarAppearance("#1B1E2B", 0.5);
-        Assert.Equal(BarPalette.LightRim, bar.BarRim);
+    /// <summary>
+    /// The rim is of the bar's own hue, not grey: round a taskbar in a red accent it is a
+    /// lighter red — where the taskbar's own edge line, a mid grey, was reported as a border
+    /// that is always grey. A bar with no hue has a rim with none.
+    /// </summary>
+    [Fact]
+    public void TheRim_KeepsTheBarsHue()
+    {
+        var red = BarPalette.Rim(Color.FromRgb(0x9A, 0x13, 0x0C));
+        Assert.True(red.R > 0x9A, "the rim of a dark red bar is no lighter than the bar");
+        Assert.True(red.R > red.G * 2 && red.R > red.B * 2, $"the rim of a red bar is not red: {red}");
 
-        bar.SetBarAppearance("#E8EAF2", 0.5);
-        Assert.Equal(BarPalette.Rim(BarPalette.Parse("#E8EAF2")), bar.BarRim);
-        Assert.NotEqual(BarPalette.LightRim, bar.BarRim);
-    });
+        var blue = BarPalette.Rim(Color.FromRgb(0x0C, 0x13, 0x9A));
+        Assert.True(blue.B > blue.R * 2 && blue.B > blue.G * 2, $"the rim of a blue bar is not blue: {blue}");
+
+        foreach (var grey in new[] { Color.FromRgb(0x20, 0x20, 0x20), Color.FromRgb(0xF3, 0xF3, 0xF3) })
+        {
+            var rim = BarPalette.Rim(grey);
+            Assert.Equal(rim.R, rim.G);
+            Assert.Equal(rim.G, rim.B);
+        }
+    }
 
     /// <summary>
     /// The dock paints the bar with the taskbar's material when it matches, and tells the sheet.
@@ -221,7 +233,6 @@ public class TaskbarMatchTests : IDisposable
         var source = File.ReadAllText(Path.Combine(FindSourceRoot(), "Views", "DockWindow.xaml.cs"));
 
         Assert.Contains("." + nameof(DockSettings.TaskbarPaint) + "(", source);
-        Assert.Contains("TaskbarMaterial.Stroke", source);
         Assert.Contains("_backdrop.Material = ", source);
     }
 
