@@ -100,11 +100,6 @@ public sealed class DockBar : Canvas
     /// </summary>
     private static readonly double ShadowSlack = BarShadow.Reach;
 
-    /// <summary>The bar's rim: a pixel of white drawn over its fill, just inside its edge.</summary>
-    public static Color BarBorder { get; } = Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF);
-
-    private static readonly Brush BarBorderBrush = Frozen(BarBorder);
-
     /// <summary>
     /// What stands in for the bar while the sheet behind it draws it: a single step of alpha,
     /// which no eye can tell from nothing and Windows can — see <see cref="DrawsBar"/>.
@@ -165,8 +160,12 @@ public sealed class DockBar : Canvas
     internal static readonly Brush TooltipFill = Frozen(Color.FromArgb(0xF0, 0x14, 0x16, 0x20));
     internal static readonly Brush TooltipText = Frozen(Colors.White);
 
-    private Pen _barBorder;
-    private Color _barRim = BarBorder;
+    /// <summary>
+    /// The rim the bar has been given in place of its own — the taskbar's edge line — or null
+    /// for its own, which is made from its colour (<see cref="BarRim"/>) and so is never kept
+    /// beside it.
+    /// </summary>
+    private Color? _givenRim;
     private readonly List<DockItemVisual> _items = [];
 
     private Color _barColor = BarPalette.Default;
@@ -589,8 +588,6 @@ public sealed class DockBar : Canvas
     public DockBar(DockMetrics metrics)
     {
         _layout = new DockLayout(metrics);
-        _barBorder = new Pen(BarBorderBrush, 1);
-        _barBorder.Freeze();
 
         // No Background: WPF only hit-tests where something is drawn, so the empty space
         // above the bar stays click-through for the window underneath.
@@ -612,7 +609,11 @@ public sealed class DockBar : Canvas
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
         _cursorWatch.Tick += OnCursorWatchTick;
-        Loaded += (_, _) => _cursorWatch.Start();
+        Loaded += (_, _) =>
+        {
+            RefreshPixelScale();
+            _cursorWatch.Start();
+        };
         Unloaded += (_, _) =>
         {
             _cursorWatch.Stop();
@@ -950,8 +951,82 @@ public sealed class DockBar : Canvas
     /// </summary>
     public static double SideInset => HorizontalSlack;
 
-    /// <summary>The bar's bottom edge, inset from the window's by the shadow's room.</summary>
-    private double BarBottom => ActualHeight - ShadowSlack;
+    /// <summary>
+    /// The bar's bottom edge, inset from the window's by the shadow's room — on a whole device
+    /// pixel (<see cref="Snap"/>).
+    /// </summary>
+    private double BarBottom => Snap(ActualHeight - ShadowSlack);
+
+    /// <summary>The bar's top edge, on a whole device pixel as its bottom is.</summary>
+    private double BarTop => Snap(BarBottom - Metrics.BarHeight);
+
+    // ---- the pixel grid --------------------------------------------------------
+
+    /// <summary>
+    /// Device pixels to a DIP where this dock is drawn, or 0 while it is in no window — where
+    /// there are no pixels to land on, and nothing is moved to meet them.
+    /// </summary>
+    private double _pixelScale;
+
+    /// <summary>
+    /// Reads the scale this dock is drawn at, and lays the dock out again if it has changed.
+    /// </summary>
+    /// <remarks>
+    /// From the window's own transform, which is the one WPF draws with and the one the sheet
+    /// behind the dock measures the bar by (<c>BackdropWindow.Follow</c>) — so the dock, the
+    /// sheet and the screen agree on where a pixel is, even in the moment WPF's idea of the
+    /// scale lags a change of display.
+    /// </remarks>
+    private void RefreshPixelScale(bool relayout = true)
+    {
+        var scale = PresentationSource.FromVisual(this)?.CompositionTarget is { } target
+            ? target.TransformToDevice.M22
+            : 0;
+        if (!double.IsFinite(scale) || scale < 0)
+        {
+            scale = 0;
+        }
+
+        if (Math.Abs(scale - _pixelScale) < 1e-9)
+        {
+            return;
+        }
+
+        _pixelScale = scale;
+        _rimPen = null;
+        if (relayout)
+        {
+            LayoutAtRest();
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>
+    /// A length across or along the window, in DIPs, moved to the nearest whole device pixel.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For the bar's resting edges, and nothing that moves. The window does not snap to pixels,
+    /// on purpose — the wave moves icons by fractions of one — but the bar's edges at rest are
+    /// static chrome, and a straight edge between two pixels is drawn across both: the rim, a
+    /// pixel wide, came out two pixels wide at under half its strength. Found 2026-11-28: the
+    /// shadow's room under the bar is 42.44 DIPs, so the bar's bottom never sat on a pixel at
+    /// any scale, and its top did not either at 150% with an odd icon size.
+    /// </para>
+    /// <para>
+    /// The dock fills its window from the window's corner, so a whole pixel here is a whole
+    /// pixel on the screen.
+    /// </para>
+    /// </remarks>
+    private double Snap(double dips) =>
+        _pixelScale > 0 ? Math.Round(dips * _pixelScale) / _pixelScale : dips;
+
+    /// <summary>
+    /// How far to move a resting bar's left and right edges, in DIPs, for each to stand on a
+    /// whole device pixel.
+    /// </summary>
+    private (double Left, double Right) PixelNudge(double left, double width) =>
+        (Snap(left) - left, Snap(left + width) - (left + width));
 
     /// <summary>
     /// Where the row sits across the window: 0 against its left, ½ centred, 1 against its
@@ -2166,26 +2241,30 @@ public sealed class DockBar : Canvas
         _barColor = resolved;
         _barOpacity = clamped;
         _barFill = Fill(resolved, clamped);
+        _rimPen = null;
         InvalidateVisual();
     }
 
-    /// <summary>The bar's rim as it is painted: <see cref="BarBorder"/>, unless it has been given another.</summary>
-    public Color BarRim => _barRim;
+    /// <summary>
+    /// The bar's rim as it is painted: a line just inside its edge, drawn over its fill — the
+    /// one that suits the bar's colour (<see cref="BarPalette.Rim"/>), unless it has been given
+    /// another.
+    /// </summary>
+    public Color BarRim => _givenRim ?? BarPalette.Rim(_barColor);
 
     /// <summary>
-    /// Sets the rim's colour — the taskbar's edge line, for a bar that matches the taskbar, and
-    /// <see cref="BarBorder"/> to put the dock's own back.
+    /// Sets the rim's colour — the taskbar's edge line, for a bar that matches the taskbar — or,
+    /// with null, puts back the dock's own, which follows the bar's colour.
     /// </summary>
-    public void SetBarRim(Color rim)
+    public void SetBarRim(Color? rim)
     {
-        if (rim == _barRim)
+        if (rim == _givenRim)
         {
             return;
         }
 
-        _barRim = rim;
-        _barBorder = new Pen(Frozen(rim), 1);
-        _barBorder.Freeze();
+        _givenRim = rim;
+        _rimPen = null;
         InvalidateVisual();
     }
 
@@ -2458,8 +2537,19 @@ public sealed class DockBar : Canvas
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
+        RefreshPixelScale(relayout: false);
         LayoutAtRest();
         InvalidateVisual();
+    }
+
+    /// <summary>
+    /// A change of scale moves the pixels the bar's edges stand on, with or without a change of
+    /// the dock's size in its own units.
+    /// </summary>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        RefreshPixelScale();
     }
 
     // ---- input ---------------------------------------------------------------
@@ -3742,9 +3832,19 @@ public sealed class DockBar : Canvas
         // The row is anchored where the dock has been put along its edge, and grows away from
         // the end it is nearest; the wave grows about the row's middle wherever that is. On a
         // centred dock the two come to the same thing, which is the bar as it always was.
-        _barWidth = resting + lift;
-        _barLeft = RowLeft(resting) - (lift / 2);
-        _iconsLeft = _barLeft;
+        //
+        // Where the row comes to rest, its ends are moved onto whole device pixels, and they
+        // keep that much of a nudge all the while the bar eases and the wave passes: so the
+        // resting bar's ends are sharp, and nothing steps on the way there. The icons take the
+        // mean of the two, which keeps the room at each end of the bar within half a pixel of
+        // the other.
+        RefreshPixelScale(relayout: false);
+        var settled = _layout.RestingWidth(_items.Count);
+        var (nudgeLeft, nudgeRight) = PixelNudge(RowLeft(settled), settled);
+        var left = RowLeft(resting) - (lift / 2);
+        _barWidth = resting + lift + (nudgeRight - nudgeLeft);
+        _barLeft = left + nudgeLeft;
+        _iconsLeft = left + ((nudgeLeft + nudgeRight) / 2);
 
         if (_sizes.Length != _items.Count)
         {
@@ -4109,14 +4209,17 @@ public sealed class DockBar : Canvas
     {
         get
         {
+            var top = BarTop;
+            var height = BarBottom - top;
             if (_items.Count > 0)
             {
-                return new Rect(_barLeft, BarBottom - Metrics.BarHeight, _barWidth, Metrics.BarHeight);
+                return new Rect(_barLeft, top, _barWidth, height);
             }
 
             var width = EmptyBarWidth;
-            return new Rect(
-                RowLeft(width), BarBottom - Metrics.BarHeight, width, Metrics.BarHeight);
+            var left = RowLeft(width);
+            var (nudgeLeft, nudgeRight) = PixelNudge(left, width);
+            return new Rect(left + nudgeLeft, top, width + (nudgeRight - nudgeLeft), height);
         }
     }
 
@@ -4133,7 +4236,8 @@ public sealed class DockBar : Canvas
         get
         {
             var width = _items.Count > 0 ? _layout.RestingWidth(_items.Count) : EmptyBarWidth;
-            return new Rect(RowLeft(width), BarBottom - Metrics.BarHeight, width, Metrics.BarHeight);
+            var top = BarTop;
+            return new Rect(RowLeft(width), top, width, BarBottom - top);
         }
     }
 
@@ -4159,11 +4263,12 @@ public sealed class DockBar : Canvas
 
             // The widest row, grown about its middle the way the wave grows the live bar —
             // which puts every bar this dock can draw inside it, wherever the row is anchored.
+            var top = BarTop;
             return new Rect(
                 RowLeft(resting) - ((width - resting) / 2),
-                BarBottom - Metrics.BarHeight,
+                top,
                 width,
-                Metrics.BarHeight);
+                BarBottom - top);
         }
     }
 
@@ -4183,9 +4288,33 @@ public sealed class DockBar : Canvas
             DrawShadow(drawingContext, bar, radius, ShadowStrength);
         }
 
-        // Inset by half the pen so the 1px border lands inside the bar's bounds.
-        var bounds = new Rect(bar.X + 0.5, bar.Y + 0.5, bar.Width - 1, bar.Height - 1);
-        drawingContext.DrawGeometry(_barFill, _barBorder, BarOutline.Geometry(bounds, radius, Metrics.Corners));
+        // Inset by half the pen so the rim lands inside the bar's bounds.
+        var pen = RimPen();
+        var inset = pen.Thickness / 2;
+        var bounds = new Rect(
+            bar.X + inset, bar.Y + inset,
+            Math.Max(0, bar.Width - pen.Thickness), Math.Max(0, bar.Height - pen.Thickness));
+        drawingContext.DrawGeometry(_barFill, pen, BarOutline.Geometry(bounds, radius, Metrics.Corners));
+    }
+
+    /// <summary>The rim's pen at the scale the dock is drawn at, made when either has changed.</summary>
+    private Pen? _rimPen;
+
+    /// <summary>
+    /// The rim's pen: a whole number of device pixels wide (<see cref="BarOutline.RimWidth"/>),
+    /// and a DIP wide where there are no pixels to count.
+    /// </summary>
+    private Pen RimPen()
+    {
+        if (_rimPen is { } made)
+        {
+            return made;
+        }
+
+        var width = _pixelScale > 0 ? BarOutline.RimWidth(_pixelScale) / _pixelScale : 1;
+        var pen = new Pen(Frozen(BarRim), width);
+        pen.Freeze();
+        return _rimPen = pen;
     }
 
     /// <summary>

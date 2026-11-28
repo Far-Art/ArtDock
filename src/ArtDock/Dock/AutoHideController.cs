@@ -966,7 +966,7 @@ public sealed class AutoHideController
         void Finish()
         {
             StopSlide();
-            _window.Top = reveal ? _shownTop : _hiddenTop;
+            SetTop(reveal ? _shownTop : _hiddenTop);
             onCompleted();
         }
 
@@ -987,10 +987,29 @@ public sealed class AutoHideController
             }
 
             var to = reveal ? _shownTop : _hiddenTop;
-            _window.Top = from + ((to - from) * DockSlide.Progress(reveal, t));
+            SetTop(from + ((to - from) * DockSlide.Progress(reveal, t)));
         }
 
         _sliding = new CompositorClock(_window.Dispatcher, OnFrame);
+    }
+
+    /// <summary>
+    /// Moves the dock's window to a top, in DIPs, for a step of the slide: the owner's way of
+    /// moving it, where it has one, which takes whatever must move with the window along in the
+    /// same step. Null moves the window alone.
+    /// </summary>
+    public Action<double>? MoveTo { get; set; }
+
+    private void SetTop(double top)
+    {
+        if (MoveTo is { } move)
+        {
+            move(top);
+        }
+        else
+        {
+            _window.Top = top;
+        }
     }
 
     private void StopSlide()

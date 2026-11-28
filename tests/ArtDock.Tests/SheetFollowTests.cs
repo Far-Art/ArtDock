@@ -194,6 +194,12 @@ public class SheetFollowTests
         using (var sheet = new BackdropWindow())
         {
             Pump(() => !bar.RenderedBarRect.IsEmpty);
+
+            // With the wave up: at rest the bar's edges are on whole pixels (BarPixelGridTests),
+            // and it is a bar between them that shows whether the sheet keeps the fraction.
+            var resting = bar.BarRect;
+            Assert.NotEqual(0, bar.FocusItem(new DockItem { Id = "p1", Label = "P1" }));
+            Pump(() => bar.BarRect.Width > resting.Width + 1 && bar.RenderedBarRect == bar.BarRect);
             Assert.True(sheet.Follow(bar, host.Handle));
 
             Assert.True(GetWindowRect(host.Handle, out var dock));

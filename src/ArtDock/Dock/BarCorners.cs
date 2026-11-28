@@ -63,6 +63,21 @@ public static class BarOutline
     /// </summary>
     public const double Smoothing = 0.6;
 
+    /// <summary>
+    /// How wide the bar's rim is, in device pixels, on a display at <paramref name="scale"/>
+    /// device pixels to a DIP: a DIP, to the nearest whole pixel and never less than one.
+    /// </summary>
+    /// <remarks>
+    /// A whole number, because a line a pixel and a half wide is a sharp row beside one at half
+    /// strength — which is what a DIP comes to at 150%, and reads as a soft edge, not a wider
+    /// one. Halfway goes to the wider, as Windows' own layout rounds: two pixels at 150%. One
+    /// was tried there first and two asked for, 2026-11-28. Said once here, for the dock, for
+    /// the sheet behind it and for the window previews' card, which draw the same rim and must
+    /// agree.
+    /// </remarks>
+    public static double RimWidth(double scale) =>
+        double.IsFinite(scale) ? Math.Max(1, Math.Round(scale, MidpointRounding.AwayFromZero)) : 1;
+
     /// <summary>One corner: the curve's start, its two handles and its end.</summary>
     public readonly record struct Corner(Point Start, Point Handle1, Point Handle2, Point End);
 

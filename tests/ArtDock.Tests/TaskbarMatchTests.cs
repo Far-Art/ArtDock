@@ -163,13 +163,48 @@ public class TaskbarMatchTests : IDisposable
     public void TheBarsRim_CanBeTheTaskbarsEdge_AndGoesBack() => OnStaThread(() =>
     {
         var bar = new DockBar(new DockMetrics());
-        Assert.Equal(DockBar.BarBorder, bar.BarRim);
+        var own = BarPalette.Rim(BarPalette.Default);
+        Assert.Equal(own, bar.BarRim);
 
         bar.SetBarRim(TaskbarMaterial.Stroke);
         Assert.Equal(TaskbarMaterial.Stroke, bar.BarRim);
 
-        bar.SetBarRim(DockBar.BarBorder);
-        Assert.Equal(DockBar.BarBorder, bar.BarRim);
+        // The taskbar's edge stays whatever colour is painted under it.
+        bar.SetBarAppearance("#101010", 1);
+        Assert.Equal(TaskbarMaterial.Stroke, bar.BarRim);
+
+        bar.SetBarRim(null);
+        Assert.Equal(BarPalette.LightRim, bar.BarRim);
+    });
+
+    /// <summary>
+    /// The dock's own rim tells against the ground its bar would be lost on: a lit edge on a
+    /// dark bar, a deep shade of the bar's own colour on a light one — and it follows the colour.
+    /// </summary>
+    [Fact]
+    public void TheDocksOwnRim_IsLightOnADarkBar_AndDarkOnALightOne() => OnStaThread(() =>
+    {
+        foreach (var swatch in BarPalette.Swatches)
+        {
+            var colour = BarPalette.Parse(swatch);
+            var rim = BarPalette.Rim(colour);
+            var light = BarPalette.Lightness(colour) > BarPalette.RimTurnsAt;
+
+            Assert.Equal(light, BarPalette.Lightness(rim) < BarPalette.Lightness(colour));
+            Assert.Equal(BarPalette.LightRim.A, rim.A);
+        }
+
+        // The stock bar is a pale one.
+        Assert.NotEqual(BarPalette.LightRim, BarPalette.Rim(BarPalette.Default));
+        Assert.Equal(BarPalette.LightRim, BarPalette.Rim(Colors.Black));
+
+        var bar = new DockBar(new DockMetrics());
+        bar.SetBarAppearance("#1B1E2B", 0.5);
+        Assert.Equal(BarPalette.LightRim, bar.BarRim);
+
+        bar.SetBarAppearance("#E8EAF2", 0.5);
+        Assert.Equal(BarPalette.Rim(BarPalette.Parse("#E8EAF2")), bar.BarRim);
+        Assert.NotEqual(BarPalette.LightRim, bar.BarRim);
     });
 
     /// <summary>

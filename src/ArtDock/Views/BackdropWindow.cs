@@ -438,6 +438,38 @@ public sealed class BackdropWindow : IDisposable
         _span = null;
     }
 
+    /// <summary>
+    /// Adds the sheet's move to a batch of window moves (<c>BeginDeferWindowPos</c>), to go with
+    /// the dock's window in the one step. Returns the batch to go on with, or 0 if Windows
+    /// refused it — and then nothing in the batch has moved.
+    /// </summary>
+    /// <remarks>
+    /// For the dock's slide, where the two windows used to move by a call each: the dock's, and
+    /// then the sheet's as it heard of it. They were measured half a millisecond apart, which is
+    /// room for a frame to be composed between them — the bar a step behind its icons. Its size
+    /// is left as it is; <see cref="Follow"/>, after the batch, finds the sheet in place and
+    /// puts the shape back as after any other move.
+    /// </remarks>
+    public nint DeferMove(nint batch, int left, int top)
+    {
+        if (_disposed || batch == 0)
+        {
+            return batch;
+        }
+
+        batch = NativeMethods.DeferWindowPos(
+            batch, _hwnd, 0, left, top, 0, 0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+        if (batch != 0)
+        {
+            (_left, _top) = (left, top);
+            _shaped = false;
+            _span = null;
+        }
+
+        return batch;
+    }
+
     /// <summary>The bar last drawn, so an unchanged one is not drawn again.</summary>
     private (double X, double Y, double Width, double Height, double Radius, double Scale, BarCorners? Corners) _shape;
 

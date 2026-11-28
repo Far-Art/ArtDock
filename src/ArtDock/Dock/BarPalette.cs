@@ -99,6 +99,56 @@ public static class BarPalette
         return Color.FromRgb(Mix(color.R, under.R), Mix(color.G, under.G), Mix(color.B, under.B));
     }
 
+    /// <summary>The rim of a dark bar: white at three tenths, a lit edge.</summary>
+    public static readonly Color LightRim = Color.FromArgb(RimAlpha, 0xFF, 0xFF, 0xFF);
+
+    /// <summary>How opaque the rim is, light or dark.</summary>
+    private const byte RimAlpha = 0x4D;
+
+    /// <summary>How much of a light bar's own colour is left in its rim: a deep shade of it.</summary>
+    private const double RimShade = 0.3;
+
+    /// <summary>
+    /// The lightness, 0 to 1, above which a bar's rim is dark: where the dark rim begins to
+    /// stand off the bar by more than the white one does.
+    /// </summary>
+    /// <remarks>
+    /// White at three tenths lifts a bar of lightness L by <c>0.3·(1 - L)</c>; a shade of the
+    /// bar at three tenths of it, as opaque, lowers it by <c>0.3·0.7·L</c>. They are equal at
+    /// 0.59.
+    /// </remarks>
+    public const double RimTurnsAt = 0.6;
+
+    /// <summary>
+    /// The rim for a bar painted in <paramref name="bar"/>, where the bar is the dock's own
+    /// colour: a lit edge on a dark bar, a deep shade of the bar's own colour on a light one.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The rim is what gives the bar an edge where its fill does not: a dark bar is lost on a
+    /// dark desktop and a light one on a light desktop, so each gets the rim that tells there.
+    /// It was white for every bar until 2026-11-28, which on a pale bar — the stock one is —
+    /// over a pale wallpaper left no edge but the shadow's.
+    /// </para>
+    /// <para>
+    /// By the colour alone, not by how opaque it is painted: what shows through a translucent
+    /// bar is the desktop's to decide, and the case a rim is for is the one where that is as
+    /// light, or as dark, as the bar's own colour. A bar that matches the taskbar has the
+    /// taskbar's edge instead (<see cref="TaskbarMaterial.Stroke"/>).
+    /// </para>
+    /// </remarks>
+    public static Color Rim(Color bar) =>
+        Lightness(bar) > RimTurnsAt
+            ? Color.FromArgb(RimAlpha, Shade(bar.R), Shade(bar.G), Shade(bar.B))
+            : LightRim;
+
+    /// <summary>How light a colour reads, 0 to 1: its luma, by the weights of sRGB's primaries.</summary>
+    public static double Lightness(Color color) =>
+        ((0.2126 * color.R) + (0.7152 * color.G) + (0.0722 * color.B)) / 255;
+
+    private static byte Shade(byte channel) =>
+        (byte)Math.Round(channel * RimShade, MidpointRounding.AwayFromZero);
+
     /// <summary>Formats a colour the way the settings file stores it.</summary>
     public static string ToHex(Color color) =>
         string.Create(

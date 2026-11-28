@@ -337,7 +337,10 @@ public sealed partial class DockWindow : Window
         source.AddHook(OnWindowMessage);
         _autoHide = new AutoHideController(
             this, _chrome, () => _dock.IsDragging || _dock.IsPointerOverDock(), IsCovered, Raise, HoldAbove, Lower,
-            IsFullscreenAppInFront, RestingBarOnScreen);
+            IsFullscreenAppInFront, RestingBarOnScreen)
+        {
+            MoveTo = SlideTo
+        };
 
         _autoHide.VisibilityChanged += (_, _) =>
         {
@@ -492,6 +495,7 @@ public sealed partial class DockWindow : Window
             // as well: the bar is the taskbar's material then, drawn by the sheet, and what the
             // dock paints is only for where there is no sheet to draw it.
             var taskbar = settings.UseTaskbarColor ? TaskbarColour.Material() : (TaskbarMaterial?)null;
+            _appliedMaterial = taskbar;
             if (taskbar is { } material)
             {
                 var (colour, alpha) = settings.TaskbarPaint(material);
@@ -502,7 +506,7 @@ public sealed partial class DockWindow : Window
                 _dock.SetBarAppearance(settings.BarPaint(settings.BarColor), settings.BarAlpha);
             }
 
-            _dock.SetBarRim(taskbar is null ? DockBar.BarBorder : TaskbarMaterial.Stroke);
+            _dock.SetBarRim(taskbar is null ? null : TaskbarMaterial.Stroke);
             _dock.IconShadows = settings.CastsIconShadows && !Bench.NoIconShadows;
             // A measuring run sets its own, the full rate included.
             _dock.MaxFrameRate = Bench.On ? Bench.Fps : settings.MaxFrameRate;
@@ -886,6 +890,12 @@ public sealed partial class DockWindow : Window
         SyncBackdrop();
     }
 
+    /// <summary>
+    /// The taskbar's material as this dock last applied it, or null while the bar does not match
+    /// the taskbar — what a change of Windows' colours is compared with.
+    /// </summary>
+    private TaskbarMaterial? _appliedMaterial;
+
     /// <summary>True while the sheet is waiting to be hidden — see <see cref="HideBackdropOnceDrawn"/>.</summary>
     private bool _backdropLeaving;
 
@@ -960,6 +970,70 @@ public sealed partial class DockWindow : Window
 
         // Two shadows for one object is one too many.
         _dock.DrawsShadow = !backdrop.HasNativeShadow;
+    }
+
+    /// <summary>
+    /// Moves the dock's window to a top, in DIPs, and the sheet behind it in the same step —
+    /// one step of the slide (<see cref="AutoHideController.MoveTo"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The two windows used to move by a call each: WPF moved the dock's, and the sheet followed
+    /// from <c>LocationChanged</c>, half a millisecond later as measured. A frame composed
+    /// between the two shows the bar, which the sheet draws, a step of the slide behind its
+    /// icons. Here both go in one batch (<c>DeferWindowPos</c>), which Windows applies together,
+    /// and the sync that would have moved the sheet is held back until the batch is done:
+    /// the dock's window announces its move from inside it, before the sheet has been placed.
+    /// </para>
+    /// <para>
+    /// Where there is no sheet drawing the bar — the blur off, or the fallback, whose sheet is
+    /// no twin of this window — the dock moves alone, as it did.
+    /// </para>
+    /// </remarks>
+    private void SlideTo(double top)
+    {
+        if (_chrome is not { } chrome
+            || PresentationSource.FromVisual(this)?.CompositionTarget is not { } target
+            || !NativeMethods.GetWindowRect(chrome.Hwnd, out var at))
+        {
+            Top = top;
+            return;
+        }
+
+        // In the scale WPF has for this window, which is the one its own Top goes by.
+        var y = (int)Math.Round(top * target.TransformToDevice.M22);
+        if (y == at.Top)
+        {
+            return;
+        }
+
+        const uint flags = NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE;
+
+        if (_applied.Blurs && !_backdropLeaving && _backdrop is { IsVisible: true, DrawsBar: true } backdrop)
+        {
+            var held = _holdBackdrop;
+            _holdBackdrop = true;
+            var moved = false;
+            try
+            {
+                var batch = NativeMethods.BeginDeferWindowPos(2);
+                batch = batch == 0 ? 0 : NativeMethods.DeferWindowPos(batch, chrome.Hwnd, 0, at.Left, y, 0, 0, flags);
+                batch = backdrop.DeferMove(batch, at.Left, y);
+                moved = batch != 0 && NativeMethods.EndDeferWindowPos(batch);
+            }
+            finally
+            {
+                _holdBackdrop = held;
+            }
+
+            if (moved)
+            {
+                SyncBackdrop();
+                return;
+            }
+        }
+
+        NativeMethods.SetWindowPos(chrome.Hwnd, 0, at.Left, y, 0, 0, flags);
     }
 
     /// <summary>
@@ -2321,14 +2395,24 @@ public sealed partial class DockWindow : Window
     /// </remarks>
     private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
-        if (e.Category == UserPreferenceCategory.General)
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color
+            or UserPreferenceCategory.VisualStyle)
         {
             // Compared with what this dock applied, not with what the reading was: of several
             // docks, only the first to hear it would see the reading change.
+            //
+            // The taskbar's material with it: light and dark, the accent, and whether the
+            // accent is shown on the taskbar are announced by the same broadcasts. The window
+            // procedure listens for them too, but this window has an owner — WPF's — and a
+            // broadcast was found not to reach an owned window here; SystemEvents hears them on
+            // an unowned window of its own. Read afresh and applied only if it differs, so a
+            // second delivery through the window procedure costs nothing.
             Dispatcher.Invoke(() =>
             {
                 TransparencyEffects.Refresh();
-                if (_applied.WindowsTransparency != TransparencyEffects.Enabled)
+                TaskbarColour.Invalidate();
+                if (_applied.WindowsTransparency != TransparencyEffects.Enabled
+                    || (_applied.UseTaskbarColor && TaskbarColour.Material() != _appliedMaterial))
                 {
                     ApplyAppearance(_applied);
                 }

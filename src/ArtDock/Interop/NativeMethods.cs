@@ -125,6 +125,19 @@ internal static partial class NativeMethods
     internal static partial bool SetWindowPos(
         nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
+    // Several windows placed at once: begun, each window added, and all of them put where they
+    // go together. Every window in a batch must be this thread's.
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial nint BeginDeferWindowPos(int nNumWindows);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static partial nint DeferWindowPos(
+        nint hWinPosInfo, nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool EndDeferWindowPos(nint hWinPosInfo);
+
     // ---- mouse messages ------------------------------------------------------
     //
     // Read straight from the window procedure. WS_EX_NOACTIVATE stops WPF delivering mouse

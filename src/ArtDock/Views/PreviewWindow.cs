@@ -215,7 +215,7 @@ internal sealed class PreviewWindow : IDisposable
         _bodySprite = compositor.CreateSpriteShape(_bodyShape);
         _bodySprite.FillBrush = compositor.CreateColorBrush(_palette.Card);
         _bodySprite.StrokeBrush = compositor.CreateColorBrush(_palette.Rim);
-        _bodySprite.StrokeThickness = (float)place.Scale;
+        _bodySprite.StrokeThickness = (float)BarOutline.RimWidth(place.Scale);
         _body.Shapes.Add(_bodySprite);
 
         // What is on it, cut to it.
@@ -694,7 +694,9 @@ internal sealed class PreviewWindow : IDisposable
         if (client != _drawn)
         {
             _drawn = client;
-            SetRoundedRect(_bodyShape, client.X + (_place.Scale / 2), client.Y + (_place.Scale / 2), client.Width - _place.Scale, client.Height - _place.Scale, radius);
+            // The rim a whole number of pixels wide, as the bar's is, and wholly inside the card.
+            var rim = BarOutline.RimWidth(_place.Scale);
+            SetRoundedRect(_bodyShape, client.X + (rim / 2), client.Y + (rim / 2), client.Width - rim, client.Height - rim, radius);
             SetRoundedRect(_contentShape, client.X, client.Y, client.Width, client.Height, radius);
 
             Span<BarShadow.Ring> rings = stackalloc BarShadow.Ring[BarShadow.RingCount];

@@ -252,13 +252,14 @@ internal sealed class CompositionBackdrop : IDisposable
         _sheet.Size = new Vector2((float)width, (float)height);
         SetRoundedRect(_shape, 0, 0, width, height, radius);
 
-        // The rim is a DIP wide and drawn half a DIP inside the edge, so it lands exactly
-        // inside the bar, as the dock's own pen does.
-        var inset = scale / 2;
-        SetRoundedRect(_outline, x + inset, y + inset, width - scale, height - scale, radius);
-        _faceShape.StrokeThickness = (float)scale;
+        // The rim is a whole number of pixels wide and drawn half its width inside the edge, so
+        // it lands exactly inside the bar, as the dock's own pen does.
+        var rim = BarOutline.RimWidth(scale);
+        var inset = rim / 2;
+        SetRoundedRect(_outline, x + inset, y + inset, width - rim, height - rim, radius);
+        _faceShape.StrokeThickness = (float)rim;
 
-        SetCorners(shaped, x, y, width, height, radius, inset, scale);
+        SetCorners(shaped, x, y, width, height, radius, inset, rim);
 
         var bar = new System.Windows.Rect(x, y, width, height);
         var (caster, castRadius) = shaped is { } shape ? BarOutline.RoundedInside(bar, radius, shape) : (bar, radius);
@@ -279,7 +280,7 @@ internal sealed class CompositionBackdrop : IDisposable
     /// does not show, and a path for each ring on every frame of the wave would — except under the
     /// material, where each ring has the bar taken out of it (<see cref="HoleShadow"/>).
     /// </summary>
-    private void SetCorners(BarCorners? shape, double x, double y, double width, double height, double radius, double inset, double scale)
+    private void SetCorners(BarCorners? shape, double x, double y, double width, double height, double radius, double inset, double rim)
     {
         var paths = shape.HasValue;
         if (shape is { } corners)
@@ -289,7 +290,7 @@ internal sealed class CompositionBackdrop : IDisposable
                 _shapePath ??= _compositor.CreatePathGeometry();
                 _outlinePath ??= _compositor.CreatePathGeometry();
                 _shapePath.Path = Path(0, 0, width, height, radius, corners);
-                _outlinePath.Path = Path(x + inset, y + inset, width - scale, height - scale, radius, corners);
+                _outlinePath.Path = Path(x + inset, y + inset, width - rim, height - rim, radius, corners);
             }
             catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException
                 or NotSupportedException or UnauthorizedAccessException)
