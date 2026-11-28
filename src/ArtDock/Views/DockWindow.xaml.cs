@@ -1934,7 +1934,7 @@ public sealed partial class DockWindow : Window
             return;
         }
 
-        var add = new MenuItem
+        var add = new MenuEntry
         {
             Header = Localizer.Get("Menu.Add"),
             Icon = MenuIcons.Glyph(MenuGlyph.Add)
@@ -4151,7 +4151,7 @@ public sealed partial class DockWindow : Window
             yield break;
         }
 
-        var into = new MenuItem
+        var into = new MenuEntry
         {
             Header = Localizer.Get("Menu.MoveToGroup"),
             Icon = MenuIcons.Glyph(MenuGlyph.MoveToGroup)

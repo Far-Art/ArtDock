@@ -1055,7 +1055,7 @@ public sealed partial class SettingsWindow : Window
             System.Windows.Automation.AutomationProperties.SetHelpText(
                 swatch, Localizer.Format("Settings.Appearance.SavedSwatch.Tip", hex));
 
-            var remove = new MenuItem
+            var remove = new MenuEntry
             {
                 Header = Localizer.Get("Common.Remove"),
                 Icon = MenuIcons.Glyph(MenuGlyph.Delete)
@@ -1081,7 +1081,7 @@ public sealed partial class SettingsWindow : Window
             foreach (var preset in group)
             {
                 var key = preset.Key;
-                var entry = new MenuItem { Header = preset.Label, Icon = MenuIcons.For(preset) };
+                var entry = new MenuEntry { Header = preset.Label, Icon = MenuIcons.For(preset) };
                 entry.Click += (_, _) => AddPreset(key);
                 menu.Items.Add(entry);
             }
@@ -2324,7 +2324,7 @@ public sealed partial class SettingsWindow : Window
 
         if (open.Count == 0)
         {
-            menu.Items.Add(new MenuItem
+            menu.Items.Add(new MenuEntry
             {
                 Header = Localizer.Get("Settings.Exclusions.NoneOpen"),
                 Icon = MenuIcons.Glyph(MenuGlyph.Info),
@@ -2334,7 +2334,7 @@ public sealed partial class SettingsWindow : Window
 
         foreach (var row in open)
         {
-            var entry = new MenuItem
+            var entry = new MenuEntry
             {
                 // Doubled, or an underscore in a program's name is taken for an access key and
                 // disappears from the menu.
@@ -2356,7 +2356,7 @@ public sealed partial class SettingsWindow : Window
 
         menu.Items.Add(new Separator());
 
-        var browse = new MenuItem
+        var browse = new MenuEntry
         {
             Header = Localizer.Get("Common.Browse"),
             Icon = MenuIcons.Glyph(MenuGlyph.Browse)
