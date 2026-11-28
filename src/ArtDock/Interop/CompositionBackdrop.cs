@@ -57,14 +57,17 @@ internal sealed class CompositionBackdrop : IDisposable
     private readonly CompositionSpriteShape[] _ringShapes;
     private readonly CompositionColorBrush[] _ringBrushes;
 
+    /// <summary>The shadow's shape: the bar's, or a menu's.</summary>
+    private readonly BarShadow.Profile _shadowAs;
+
     /// <summary>Where the rings were last put, in device pixels, for drawing them again holed or whole.</summary>
-    private readonly BarShadow.Ring[] _ringLayout = new BarShadow.Ring[BarShadow.RingCount];
+    private readonly BarShadow.Ring[] _ringLayout;
 
     /// <summary>
     /// The rings with the bar taken out of them, for under the material — see
     /// <see cref="HoleShadow"/>. Made the first time they are wanted.
     /// </summary>
-    private readonly CompositionPathGeometry?[] _ringPaths = new CompositionPathGeometry?[BarShadow.RingCount];
+    private readonly CompositionPathGeometry?[] _ringPaths;
 
     /// <summary>True while the rings are drawn with the bar taken out of them.</summary>
     private bool _holed;
@@ -120,10 +123,13 @@ internal sealed class CompositionBackdrop : IDisposable
     /// <summary>The bar last set, in device pixels, for the hole in the shadow — see <see cref="HoleShadow"/>.</summary>
     private (double X, double Y, double Width, double Height, double Radius) _bar;
 
-    private CompositionBackdrop(Compositor compositor, DesktopWindowTarget target, Color tint)
+    private CompositionBackdrop(Compositor compositor, DesktopWindowTarget target, Color tint, BarShadow.Profile shadowAs)
     {
         _compositor = compositor;
         _target = target;
+        _shadowAs = shadowAs;
+        _ringLayout = new BarShadow.Ring[shadowAs.RingCount];
+        _ringPaths = new CompositionPathGeometry?[shadowAs.RingCount];
 
         _root = compositor.CreateContainerVisual();
         _root.RelativeSizeAdjustment = Vector2.One;
@@ -138,11 +144,11 @@ internal sealed class CompositionBackdrop : IDisposable
         _shadow = compositor.CreateShapeVisual();
         _shadow.RelativeSizeAdjustment = Vector2.One;
         _shadow.Opacity = (float)BarShadow.Opacity(BarShadow.DefaultStrength);
-        _rings = new CompositionRoundedRectangleGeometry[BarShadow.RingCount];
-        _ringShapes = new CompositionSpriteShape[BarShadow.RingCount];
-        _ringBrushes = new CompositionColorBrush[BarShadow.RingCount];
+        _rings = new CompositionRoundedRectangleGeometry[shadowAs.RingCount];
+        _ringShapes = new CompositionSpriteShape[shadowAs.RingCount];
+        _ringBrushes = new CompositionColorBrush[shadowAs.RingCount];
 
-        BarShadow.Rings(default, 0, 1, _ringLayout);
+        shadowAs.Rings(default, 0, 1, _ringLayout);
         for (var i = 0; i < _rings.Length; i++)
         {
             _rings[i] = compositor.CreateRoundedRectangleGeometry();
@@ -198,7 +204,8 @@ internal sealed class CompositionBackdrop : IDisposable
     /// Attaches a backdrop to a window, or returns null if this machine will not give us one.
     /// </summary>
     /// <param name="tint">Wash drawn over the blur, to keep it from reading as bare frosting.</param>
-    public static CompositionBackdrop? TryCreate(nint hwnd, Color tint)
+    /// <param name="shadowAs">The shape of the shadow drawn round it: the bar's when not given.</param>
+    public static CompositionBackdrop? TryCreate(nint hwnd, Color tint, BarShadow.Profile? shadowAs = null)
     {
         try
         {
@@ -217,7 +224,7 @@ internal sealed class CompositionBackdrop : IDisposable
             var target = MarshalInterface<DesktopWindowTarget>.FromAbi(abi);
             Marshal.Release(abi);
 
-            return new CompositionBackdrop(compositor, target, tint);
+            return new CompositionBackdrop(compositor, target, tint, shadowAs ?? BarShadow.Bar);
         }
         catch (Exception e) when (e is COMException or InvalidCastException or UnauthorizedAccessException
             or TypeLoadException or DllNotFoundException or EntryPointNotFoundException)
@@ -263,7 +270,7 @@ internal sealed class CompositionBackdrop : IDisposable
 
         var bar = new System.Windows.Rect(x, y, width, height);
         var (caster, castRadius) = shaped is { } shape ? BarOutline.RoundedInside(bar, radius, shape) : (bar, radius);
-        BarShadow.Rings(caster, castRadius, scale, _ringLayout);
+        _shadowAs.Rings(caster, castRadius, scale, _ringLayout);
         if (!DrawRings())
         {
             // The hole could not be made this time: the shadow is left whole rather than drawn

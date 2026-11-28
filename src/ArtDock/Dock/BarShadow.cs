@@ -101,12 +101,87 @@ public static class BarShadow
         public int Layers => Spreads.Count;
     }
 
-    /// <summary>The contact pass, then the key pass.</summary>
-    public static IReadOnlyList<Pass> Passes { get; } =
-    [
-        new(sigma: 1.5, offsetY: 0.75, spread: 0, peak: 0.18, step: 0.5),
-        new(sigma: 16, offsetY: 12, spread: -6, peak: 0.5, step: 1.25)
-    ];
+    /// <summary>
+    /// A shadow's shape: its passes, and the rings they come to. The bar's is <see cref="Bar"/>;
+    /// a menu, which is a different object in a different light, has its own
+    /// (<see cref="Menu"/>).
+    /// </summary>
+    public sealed class Profile
+    {
+        public Profile(params Pass[] passes)
+        {
+            Passes = passes;
+            Reach = passes.Max(pass => pass.Spreads[0] + pass.OffsetY) + 2;
+            RingCount = passes.Sum(pass => pass.Layers);
+        }
+
+        /// <summary>The passes, in the order they are painted.</summary>
+        public IReadOnlyList<Pass> Passes { get; }
+
+        /// <summary>The furthest any pass reaches past the shape, offset included, and a little more.</summary>
+        public double Reach { get; }
+
+        /// <summary>How many rings the shadow is made of.</summary>
+        public int RingCount { get; }
+
+        /// <summary>Every layer of the shadow of a shape — see <see cref="BarShadow.Rings"/>.</summary>
+        /// <param name="rings">At least <see cref="RingCount"/> long.</param>
+        public void Rings(Rect bar, double radius, double scale, Span<Ring> rings)
+        {
+            var index = 0;
+            for (var pass = 0; pass < Passes.Count; pass++)
+            {
+                for (var layer = 0; layer < Passes[pass].Layers; layer++)
+                {
+                    rings[index++] = Layer(bar, radius, scale, pass, layer);
+                }
+            }
+        }
+
+        /// <summary>The outermost ring of one pass — the edge of what that pass covers.</summary>
+        public Ring Outermost(Rect bar, double radius, int pass) => Layer(bar, radius, 1, pass, 0);
+
+        private Ring Layer(Rect bar, double radius, double scale, int pass, int layer)
+        {
+            var grow = Passes[pass].Spreads[layer] * scale;
+            var width = Math.Max(0, bar.Width + (grow * 2));
+            var height = Math.Max(0, bar.Height + (grow * 2));
+            return new Ring(
+                new Rect(
+                    bar.X + ((bar.Width - width) / 2),
+                    bar.Y + ((bar.Height - height) / 2) + (Passes[pass].OffsetY * scale),
+                    width,
+                    height),
+                Math.Max(0, radius + grow),
+                pass,
+                Passes[pass].Alphas[layer]);
+        }
+    }
+
+    /// <summary>The bar's shadow: the contact pass, then the key pass.</summary>
+    public static Profile Bar { get; } = new(
+        new Pass(sigma: 1.5, offsetY: 0.75, spread: 0, peak: 0.18, step: 0.5),
+        new Pass(sigma: 16, offsetY: 12, spread: -6, peak: 0.5, step: 1.25));
+
+    /// <summary>
+    /// A menu's shadow: the same contact pass, and a key pass that stays close and goes all
+    /// round — tighter, less pushed down and not drawn in.
+    /// </summary>
+    /// <remarks>
+    /// The bar's own shadow was tried under a menu first, and was reported as no shadow at all:
+    /// it is made to fall below a wide, low bar and hardly beside it, and beside a menu it
+    /// measured ten levels in 255 — while what is below a menu on the dock is the dock. This one
+    /// is near what the theme cast from a menu before the menu's ground was taken away for the
+    /// material (a blur of 20 DIPs, 6 down, at a half): drawn at full strength
+    /// (<see cref="Strongest"/>) it is a quarter black at the menu's sides, more below and less
+    /// above.
+    /// </remarks>
+    public static Profile Menu { get; } = new(
+        new Pass(sigma: 1.5, offsetY: 0.75, spread: 0, peak: 0.18, step: 0.5),
+        new Pass(sigma: 7, offsetY: 6, spread: 0, peak: 0.85, step: 0.75));
+
+    /// <summary>The bar's passes: the contact pass, then the key pass.</summary>
+    public static IReadOnlyList<Pass> Passes { get; } = Bar.Passes;
 
     /// <summary>
     /// The opacity the shadow laid out here is drawn at when the setting is at full strength —
@@ -128,10 +203,10 @@ public static class BarShadow
     /// The furthest any pass reaches past the bar, offset included, and a little more — the room
     /// a window has to keep below the bar for the shadow not to be sliced off in a hard line.
     /// </summary>
-    public static double Reach { get; } = Passes.Max(pass => pass.Spreads[0] + pass.OffsetY) + 2;
+    public static double Reach { get; } = Bar.Reach;
 
-    /// <summary>How many rings the shadow is made of.</summary>
-    public static int RingCount { get; } = Passes.Sum(pass => pass.Layers);
+    /// <summary>How many rings the bar's shadow is made of.</summary>
+    public static int RingCount { get; } = Bar.RingCount;
 
     /// <summary>One layer of the shadow.</summary>
     /// <param name="Bounds">The rounded rectangle's bounds.</param>
@@ -149,40 +224,15 @@ public static class BarShadow
     /// <param name="scale">How many of those units make a DIP: 1 to draw in WPF, the display's
     /// scale to draw in device pixels.</param>
     /// <param name="rings">At least <see cref="RingCount"/> long.</param>
-    public static void Rings(Rect bar, double radius, double scale, Span<Ring> rings)
-    {
-        var index = 0;
-        for (var pass = 0; pass < Passes.Count; pass++)
-        {
-            for (var layer = 0; layer < Passes[pass].Layers; layer++)
-            {
-                rings[index++] = Layer(bar, radius, scale, pass, layer);
-            }
-        }
-    }
+    public static void Rings(Rect bar, double radius, double scale, Span<Ring> rings) =>
+        Bar.Rings(bar, radius, scale, rings);
 
     /// <summary>
     /// The outermost ring of one pass — the edge of what that pass covers. Together, those of
     /// every pass are the whole of the shadow's footprint.
     /// </summary>
     public static Ring Outermost(Rect bar, double radius, int pass) =>
-        Layer(bar, radius, 1, pass, 0);
-
-    private static Ring Layer(Rect bar, double radius, double scale, int pass, int layer)
-    {
-        var grow = Passes[pass].Spreads[layer] * scale;
-        var width = Math.Max(0, bar.Width + (grow * 2));
-        var height = Math.Max(0, bar.Height + (grow * 2));
-        return new Ring(
-            new Rect(
-                bar.X + ((bar.Width - width) / 2),
-                bar.Y + ((bar.Height - height) / 2) + (Passes[pass].OffsetY * scale),
-                width,
-                height),
-            Math.Max(0, radius + grow),
-            pass,
-            Passes[pass].Alphas[layer]);
-    }
+        Bar.Outermost(bar, radius, pass);
 
     /// <summary>
     /// How much of a standard normal distribution lies below <paramref name="x"/> — the share

@@ -77,6 +77,9 @@ public partial class App : Application
         // And has every dialog opened under No GPU come up on the theme's plain background.
         WindowMaterial.Register();
 
+        // And every menu on the material the dialogs sit on.
+        MenuMaterial.Register();
+
         // Before any window or menu exists, so that everything is built in the right language
         // rather than built in English and then changed.
         Localizer.Apply(settings.Language);

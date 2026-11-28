@@ -56,6 +56,21 @@ public readonly record struct TaskbarMaterial(
     /// </summary>
     public static TaskbarMaterial Accent(Color shade) => new(shade, 0.8, 0.8, shade);
 
+    /// <summary>
+    /// The acrylic Windows puts behind its own menus and flyouts — the taskbar's jump lists
+    /// among them — in the light theme or the dark: <c>AcrylicBackgroundFillColorDefaultBrush</c>,
+    /// by Windows' published values for it. The same recipe as the taskbar's with other numbers:
+    /// nearly all of the tint's lightness, and almost none of its hue, so what is behind the
+    /// menu shows as a blur of its own colours at the menu's own lightness.
+    /// </summary>
+    /// <remarks>
+    /// For the app's menus (<c>Views.MenuMaterial</c>), drawn by a sheet behind each. Not
+    /// measured against a menu of Windows' as the taskbar's was against the taskbar.
+    /// </remarks>
+    public static TaskbarMaterial Flyout(bool light) => light
+        ? new(Color.FromRgb(0xFC, 0xFC, 0xFC), 0, 0.85, Color.FromRgb(0xF9, 0xF9, 0xF9))
+        : new(Color.FromRgb(0x2C, 0x2C, 0x2C), 0.15, 0.96, Color.FromRgb(0x2C, 0x2C, 0x2C));
+
     /// <summary>A taskbar that is one colour and nothing else.</summary>
     public static TaskbarMaterial Flat(Color color) => new(color, 1, 1, color, Opaque: true);
 }

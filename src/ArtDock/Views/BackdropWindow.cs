@@ -69,7 +69,8 @@ public sealed class BackdropWindow : IDisposable
     /// Whether the sheet draws a shadow round its shape, as the bar has: not for a sheet under
     /// something that casts its own.
     /// </param>
-    public BackdropWindow(Color? tint = null, bool shadow = true)
+    /// <param name="shadowAs">The shape of that shadow: the bar's when not given.</param>
+    public BackdropWindow(Color? tint = null, bool shadow = true, BarShadow.Profile? shadowAs = null)
     {
         Register();
 
@@ -99,7 +100,7 @@ public sealed class BackdropWindow : IDisposable
         // a rounded-rectangle clip of any radius; the accent policy blurs the whole window
         // rect and cannot be told otherwise — see DesktopComposition.
         _composition = CompositionBackdrop.TryCreate(
-            _hwnd, tint is { } wash ? Windows.UI.Color.FromArgb(wash.A, wash.R, wash.G, wash.B) : Tint);
+            _hwnd, tint is { } wash ? Windows.UI.Color.FromArgb(wash.A, wash.R, wash.G, wash.B) : Tint, shadowAs);
         if (_composition is not null)
         {
             _composition.ShowShadow(shadow);
@@ -382,6 +383,9 @@ public sealed class BackdropWindow : IDisposable
             return;
         }
 
+        // The sheet's material, where it has been given one — a menu's — and the blur alone
+        // otherwise, as under an open group.
+        Clad(scale);
         Shape(x, y, width, height, radius, scale);
         Fade(opacity);
     }
