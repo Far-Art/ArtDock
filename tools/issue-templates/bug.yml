@@ -1,0 +1,27 @@
+# The issue forms ArtDock's feedback dialog opens (src/ArtDock/Services/FeedbackReport.cs).
+# They belong in the .github/ISSUE_TEMPLATE folder of the repository the project file's
+# ArtDockFeedbackRepository names. The dialog fills the fields by their ids, so an id here
+# must not change without the dialog.
+name: Bug report
+description: Something in ArtDock does not work as it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What happened, and what you expected instead. The steps that make it happen again help most.
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: System
+      description: Filled in by ArtDock's Send feedback dialog, when its box is ticked.
+      render: text
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report
+      description: Filled in by ArtDock after it closed unexpectedly.
+      render: text

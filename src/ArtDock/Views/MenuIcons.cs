@@ -61,7 +61,10 @@ public enum MenuGlyph
     NewGroup,
 
     /// <summary>The symbol font's <em>Up</em>, for what takes an item out of its group and onto the dock.</summary>
-    MoveOutOfGroup
+    MoveOutOfGroup,
+
+    /// <summary>The symbol font's <em>Feedback</em>, for what opens the feedback dialog.</summary>
+    Feedback
 }
 
 /// <summary>
@@ -178,6 +181,7 @@ public static class MenuIcons
         MenuGlyph.MoveToGroup => "",
         MenuGlyph.NewGroup => "",
         MenuGlyph.MoveOutOfGroup => "",
+        MenuGlyph.Feedback => "",
         _ => throw new ArgumentOutOfRangeException(nameof(glyph), glyph, null)
     };
 

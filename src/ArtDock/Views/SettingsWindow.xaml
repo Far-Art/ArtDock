@@ -2427,6 +2427,30 @@
                             </Grid>
                         </Border>
 
+                        <!-- Feedback, by a new GitHub issue the user posts from the browser —
+                             see Views/FeedbackWindow.xaml. Beside the updates, since both are
+                             about the application and its releases page. -->
+                        <Border Style="{StaticResource Card}" Margin="0,4,0,4">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Settings.About.Feedback}" />
+                                    <TextBlock
+                                        Style="{StaticResource CardHint}"
+                                        Text="{DynamicResource Settings.About.Feedback.Hint}" />
+                                </StackPanel>
+                                <Button
+                                    x:Name="FeedbackButton"
+                                    Grid.Column="1"
+                                    MinWidth="190"
+                                    VerticalAlignment="Center"
+                                    Content="{DynamicResource Settings.About.Feedback.Button}" />
+                            </Grid>
+                        </Border>
+
                         <!-- The whole-application reset lives here rather than on any one
                              page, because it is about all of them — and on a page with no page
                              reset of its own, so it cannot be mistaken for one. It says what it

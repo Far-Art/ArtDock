@@ -597,6 +597,7 @@ public sealed partial class SettingsWindow : Window
         ExportButton.Click += (_, _) => ExportSettings();
         ExitButton.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
         UpdateButton.Click += (_, _) => OnUpdateClicked();
+        FeedbackButton.Click += (_, _) => FeedbackWindow.Open(_store.Current, this);
         SaveButton.Click += (_, _) => Save();
         CancelButton.Click += (_, _) => Close();
 

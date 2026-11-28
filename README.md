@@ -33,8 +33,8 @@ dotnet run --project src/ArtDock
 ```
 
 The dock appears centred on the bottom edge, with a tray icon for settings. Right-click the
-tray icon for **Settings…**, **Hide dock** — **Show dock** while the dock is out of sight,
-auto-hide's slide included — and **Exit**. A dock hidden from there stays away until it is shown
+tray icon for **Settings…**, **Send feedback…**, **Hide dock** — **Show dock** while the dock
+is out of sight, auto-hide's slide included — and **Exit**. A dock hidden from there stays away until it is shown
 again, but for the settings dialog, which brings it up to show its preview and puts it away
 again when it closes. `ArtDock.exe --settings` opens the dialog directly, as the dock's
 **Win+Ctrl+I** does, and `--keyboard` and `--toggle` do what its hotkeys for the keyboard
@@ -699,6 +699,19 @@ lands; bring it back into the
   goes online until the button is pressed. A copy the setup did not install, such as one run
   from the source tree, says so and offers nothing. Autostart in an installed copy points at
   Velopack's launcher, which outlasts every update, and uninstalling takes the entry away.
+- **Feedback goes to GitHub, and only when you post it**: *Send feedback…*, on the About page
+  and the tray menu, takes a bug report, a feature request or a message, and *Continue on
+  GitHub* opens it in the browser as a new issue on the releases repository, filled in for you
+  to read and post. The dock sends nothing itself, and posting needs a GitHub account; *Copy
+  report* puts the same text on the clipboard instead. *Include system details* adds the
+  version, Windows, the displays and a few settings, shown word for word before anything goes —
+  no paths, item names or account details. The issue forms it fills are in
+  `tools/issue-templates`, and belong in the repository's `.github/ISSUE_TEMPLATE`.
+- **A crash is written down, and offered once**: if the dock closes on an unhandled error, the
+  error and its stack are saved in `%LOCALAPPDATA%\ArtDock\crashes` (the newest five), and the
+  next start asks whether to report it, opening *Send feedback* with the crash attached.
+  Nothing is sent unless you post it. A bug report within two weeks of a crash offers to
+  attach it too.
 
 Settings live in `%LOCALAPPDATA%\ArtDock\settings.json` and are written atomically. The
 file opens with a `Version`, which is the format rather than the application's — it is 1,

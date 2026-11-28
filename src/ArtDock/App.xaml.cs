@@ -160,6 +160,7 @@ public partial class App : Application
         _tray.SettingsRequested += (_, _) => ShowSettings();
         _tray.ToggleRequested += (_, _) => ToggleDock();
         _tray.ExitRequested += (_, _) => Quit();
+        _tray.FeedbackRequested += (_, _) => ShowFeedback(null);
 
         // Hide dock or Show dock acts on where the dock is, so it is worded from there, whatever
         // moved it — auto-hide, a window in front filling the display, a dialog or the keyboard
@@ -215,6 +216,55 @@ public partial class App : Application
                     OfferTaskbarPins();
                 },
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+        else if (!Bench.On)
+        {
+            // Once the dock is up, like the first run's notices; never on a measuring run,
+            // which nobody is watching.
+            Dispatcher.BeginInvoke(OfferCrashReport, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+    }
+
+    /// <summary>
+    /// Opens the feedback dialog, over the settings dialog when that is open — it is topmost,
+    /// and would otherwise cover it.
+    /// </summary>
+    private void ShowFeedback(CrashRecord? crash)
+    {
+        if (_settings is { } store)
+        {
+            FeedbackWindow.Open(store.Current, _settingsWindow is { IsLoaded: true } ? _settingsWindow : null, crash);
+        }
+    }
+
+    /// <summary>
+    /// After a crash, asks once whether to report it, and opens the feedback dialog with the
+    /// crash attached on a yes (<see cref="CrashLog"/>).
+    /// </summary>
+    /// <remarks>
+    /// Asked once whatever the answer: the crash is marked as offered before the question, so a
+    /// dock that goes down again with the box up does not ask about the same one twice. It is
+    /// still there afterwards, for the dialog to offer on a bug report.
+    /// </remarks>
+    private void OfferCrashReport()
+    {
+        if (CrashLog.Default.Pending() is not { } crash)
+        {
+            return;
+        }
+
+        CrashLog.Default.MarkSeen(crash);
+
+        var answer = MessageBox.Show(
+            Localizer.Format("Crash.Offer", crash.When.ToString("g", Localizer.Culture)),
+            "ArtDock",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.Yes);
+
+        if (answer == MessageBoxResult.Yes)
+        {
+            ShowFeedback(crash);
         }
     }
 

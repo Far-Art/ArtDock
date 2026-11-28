@@ -19,6 +19,10 @@ public static class Program
     [STAThread]
     public static void Main()
     {
+        // First, so that whatever takes the dock down from here on is written down for the
+        // next start to offer as a report. Nothing is caught: see CrashLog.
+        CrashLog.Install();
+
         // Here rather than in AppUpdater, because vpk checks, when it packages a release, that
         // Main is where this call is — and warns about anywhere else.
         VelopackApp.Build()

@@ -35,6 +35,7 @@ public sealed class TrayIcon : IDisposable
     private readonly MenuHost _menus;
     private readonly MenuItem _toggleItem;
     private readonly MenuItem _settingsItem;
+    private readonly MenuItem _feedbackItem;
     private readonly MenuItem _exitItem;
     private readonly ContextMenu _menu;
 
@@ -50,12 +51,15 @@ public sealed class TrayIcon : IDisposable
             string.Empty, ToggleGlyph(_dockShown), () => ToggleRequested?.Invoke(this, EventArgs.Empty));
         _settingsItem = MenuHost.Item(
             string.Empty, MenuGlyph.Settings, () => SettingsRequested?.Invoke(this, EventArgs.Empty));
+        _feedbackItem = MenuHost.Item(
+            string.Empty, MenuGlyph.Feedback, () => FeedbackRequested?.Invoke(this, EventArgs.Empty));
         _exitItem = MenuHost.Item(
             string.Empty, MenuGlyph.Exit, () => ExitRequested?.Invoke(this, EventArgs.Empty));
 
         _menu = new ContextMenu();
         _menu.Items.Add(_toggleItem);
         _menu.Items.Add(_settingsItem);
+        _menu.Items.Add(_feedbackItem);
         _menu.Items.Add(new Separator());
         _menu.Items.Add(_exitItem);
 
@@ -99,6 +103,8 @@ public sealed class TrayIcon : IDisposable
 
     public event EventHandler? ToggleRequested;
 
+    public event EventHandler? FeedbackRequested;
+
     public event EventHandler? ExitRequested;
 
     /// <summary>Keeps the menu's wording honest about what clicking it will do.</summary>
@@ -120,6 +126,7 @@ public sealed class TrayIcon : IDisposable
     {
         _toggleItem.Header = Localizer.Get(_dockShown ? "Tray.HideDock" : "Tray.ShowDock");
         _settingsItem.Header = Localizer.Get("Tray.Settings");
+        _feedbackItem.Header = Localizer.Get("Tray.Feedback");
         _exitItem.Header = Localizer.Get("Common.Exit");
     }
 
