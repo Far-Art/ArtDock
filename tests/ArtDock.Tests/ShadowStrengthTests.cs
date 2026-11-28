@@ -76,16 +76,17 @@ public class ShadowStrengthTests
     }
 
     /// <summary>
-    /// Full strength is the strongest chosen on the dock, not the whole of the layout; the
-    /// default looks as it did before the cap, at about half of the layout.
+    /// Full strength is the whole of the layout, and the default most of it; a menu's and a
+    /// preview card's shadows stay at the 60% they were drawn at.
     /// </summary>
     [Fact]
-    public void FullStrength_IsTheCap_AndTheDefaultIsAboutHalfTheLayout()
+    public void FullStrength_IsTheWholeLayout_AndCardsKeepTheirs()
     {
-        Assert.Equal(BarShadow.Strongest, BarShadow.Opacity(1), 9);
+        Assert.Equal(1, BarShadow.Opacity(1), 9);
         Assert.Equal(0, BarShadow.Opacity(0), 9);
-        Assert.Equal(BarShadow.Strongest, BarShadow.Opacity(2), 9);
-        Assert.InRange(BarShadow.Opacity(BarShadow.DefaultStrength), 0.48, 0.52);
+        Assert.Equal(1, BarShadow.Opacity(2), 9);
+        Assert.Equal(0.85, BarShadow.Opacity(BarShadow.DefaultStrength), 9);
+        Assert.Equal(0.6, BarShadow.Opacity(BarShadow.CardStrongest / BarShadow.Strongest), 9);
     }
 
     [Fact]

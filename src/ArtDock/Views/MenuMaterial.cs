@@ -361,7 +361,7 @@ public static class MenuMaterial
         {
             // No wash: the material is the whole of it. And the menu's shadow round it, whole.
             var sheet = new BackdropWindow(Colors.Transparent, shadow: true, shadowAs: BarShadow.Menu);
-            sheet.SetShadowStrength(1);
+            sheet.SetShadowStrength(BarShadow.CardStrongest / BarShadow.Strongest);
             if (sheet.DrawsBar)
             {
                 return sheet;

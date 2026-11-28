@@ -158,6 +158,46 @@ public sealed class BackdropWindow : IDisposable
 
     public bool IsVisible => _visible;
 
+    /// <summary>
+    /// Whether the sheet draws the bar — fill, rim and shadow — over its blur, or the blur alone
+    /// for the window in front to draw the bar on. Nothing to do on the fallback path, which only
+    /// ever blurs.
+    /// </summary>
+    public void ShowBar(bool show) => _composition?.ShowFace(show);
+
+    /// <summary>
+    /// Whether the bar the sheet draws is over the blur or over nothing. True when it is as
+    /// asked: never without the blur on the fallback path, which draws no bar, nor where the
+    /// shadow cannot be kept from under the bar — see <see cref="CompositionBackdrop.SetBlurred"/>.
+    /// </summary>
+    public bool SetBlurred(bool blurred) => _composition?.SetBlurred(blurred) ?? blurred;
+
+    /// <summary>
+    /// Shows the sheet straight under <paramref name="window"/>, in that window's band, in the
+    /// one step: <see cref="Show"/> puts it at the top of its band first, over the window it
+    /// belongs under, and a frame composed before it is put back under shows the blur over the
+    /// dock's icons.
+    /// </summary>
+    public void ShowUnder(nint window)
+    {
+        if (_disposed || _visible)
+        {
+            return;
+        }
+
+        if (window == 0)
+        {
+            Show();
+            return;
+        }
+
+        _visible = true;
+        NativeMethods.SetWindowPos(
+            _hwnd, window, 0, 0, 0, 0,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE
+                | NativeMethods.SWP_SHOWWINDOW);
+    }
+
     public nint Hwnd => _hwnd;
 
     public void Show()

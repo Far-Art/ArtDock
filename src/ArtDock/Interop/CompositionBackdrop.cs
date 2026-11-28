@@ -96,8 +96,10 @@ internal sealed class CompositionBackdrop : IDisposable
     private CompositionSurfaceBrush? _grain;
     private bool _grainTried;
 
-    /// <summary>The bar's fill and rim, over the blur.</summary>
+    /// <summary>The bar's fill, to its edge, and its rim over that, over the blur.</summary>
     private readonly ShapeVisual _face;
+    private readonly CompositionRoundedRectangleGeometry _body;
+    private readonly CompositionSpriteShape _fillShape;
     private readonly CompositionRoundedRectangleGeometry _outline;
     private readonly CompositionSpriteShape _faceShape;
     private readonly CompositionColorBrush _fill;
@@ -111,6 +113,8 @@ internal sealed class CompositionBackdrop : IDisposable
     /// an open group is.
     /// </summary>
     private CompositionPathGeometry? _shapePath;
+
+    private CompositionPathGeometry? _bodyPath;
 
     private CompositionPathGeometry? _outlinePath;
 
@@ -139,21 +143,25 @@ internal sealed class CompositionBackdrop : IDisposable
         _span = compositor.CreateInsetClip();
         _root.Clip = _span;
 
-        // The shadow, the rings stacked as the dock stacks them. Nothing punches the bar out of
-        // them here: the blur laid over the bar next is opaque, and hides whatever is under it.
+        // The shadow: the dock's rings, drawn here as the bands between them. Nothing punches the
+        // bar out of them here: the blur laid over the bar next is opaque, and hides whatever is
+        // under it.
         _shadow = compositor.CreateShapeVisual();
         _shadow.RelativeSizeAdjustment = Vector2.One;
-        _shadow.Opacity = (float)BarShadow.Opacity(BarShadow.DefaultStrength);
         _rings = new CompositionRoundedRectangleGeometry[shadowAs.RingCount];
         _ringShapes = new CompositionSpriteShape[shadowAs.RingCount];
         _ringBrushes = new CompositionColorBrush[shadowAs.RingCount];
 
+        // Each ring a band at the alpha the stack comes to there, faded to the shadow's strength,
+        // with no opacity over the visual — see BarShadow.Profile.BandAlphas. Drawn as bands by
+        // DrawRings, once the bar is known.
         shadowAs.Rings(default, 0, 1, _ringLayout);
+        var faded = shadowAs.BandAlphas(BarShadow.Opacity(BarShadow.DefaultStrength));
         for (var i = 0; i < _rings.Length; i++)
         {
             _rings[i] = compositor.CreateRoundedRectangleGeometry();
             _ringShapes[i] = compositor.CreateSpriteShape(_rings[i]);
-            _ringBrushes[i] = compositor.CreateColorBrush(Color.FromArgb(_ringLayout[i].Alpha, 0, 0, 0));
+            _ringBrushes[i] = compositor.CreateColorBrush(Color.FromArgb(faded[i], 0, 0, 0));
             _ringShapes[i].FillBrush = _ringBrushes[i];
             _shadow.Shapes.Add(_ringShapes[i]);
         }
@@ -182,16 +190,21 @@ internal sealed class CompositionBackdrop : IDisposable
         _sheet.Children.InsertAtTop(_blur);
         _sheet.Children.InsertAtTop(_tint);
 
-        // The bar's face: its fill, and its rim drawn over the fill just inside its edge, as
-        // the dock draws them with the blur off.
+        // The bar's face: its fill to the edge, and its rim drawn over the fill just inside the
+        // edge, as the dock draws them with the blur off. Two shapes, not one filled and
+        // stroked: that stops the fill at the rim's middle, and leaves the rim's outer half on
+        // whatever is behind the bar.
         _face = compositor.CreateShapeVisual();
         _face.RelativeSizeAdjustment = Vector2.One;
         _fill = compositor.CreateColorBrush(default);
         _rim = compositor.CreateColorBrush(default);
+        _body = compositor.CreateRoundedRectangleGeometry();
+        _fillShape = compositor.CreateSpriteShape(_body);
+        _fillShape.FillBrush = _fill;
         _outline = compositor.CreateRoundedRectangleGeometry();
         _faceShape = compositor.CreateSpriteShape(_outline);
-        _faceShape.FillBrush = _fill;
         _faceShape.StrokeBrush = _rim;
+        _face.Shapes.Add(_fillShape);
         _face.Shapes.Add(_faceShape);
 
         _root.Children.InsertAtTop(_shadow);
@@ -263,6 +276,7 @@ internal sealed class CompositionBackdrop : IDisposable
         // it lands exactly inside the bar, as the dock's own pen does.
         var rim = BarOutline.RimWidth(scale);
         var inset = rim / 2;
+        SetRoundedRect(_body, x, y, width, height, radius);
         SetRoundedRect(_outline, x + inset, y + inset, width - rim, height - rim, radius);
         _faceShape.StrokeThickness = (float)rim;
 
@@ -270,6 +284,14 @@ internal sealed class CompositionBackdrop : IDisposable
 
         var bar = new System.Windows.Rect(x, y, width, height);
         var (caster, castRadius) = shaped is { } shape ? BarOutline.RoundedInside(bar, radius, shape) : (bar, radius);
+
+        // The bar's shadow is cast from a little in from each end, as the dock casts it; a
+        // menu's from the menu's own edges.
+        if (_shadowAs == BarShadow.Bar)
+        {
+            caster = BarShadow.CastFrom(caster, pixel: 1);
+        }
+
         _shadowAs.Rings(caster, castRadius, scale, _ringLayout);
         if (!DrawRings())
         {
@@ -295,8 +317,10 @@ internal sealed class CompositionBackdrop : IDisposable
             try
             {
                 _shapePath ??= _compositor.CreatePathGeometry();
+                _bodyPath ??= _compositor.CreatePathGeometry();
                 _outlinePath ??= _compositor.CreatePathGeometry();
                 _shapePath.Path = Path(0, 0, width, height, radius, corners);
+                _bodyPath.Path = Path(x, y, width, height, radius, corners);
                 _outlinePath.Path = Path(x + inset, y + inset, width - rim, height - rim, radius, corners);
             }
             catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException
@@ -309,6 +333,7 @@ internal sealed class CompositionBackdrop : IDisposable
 
         _corners = paths ? shape : null;
         _clip.Geometry = paths ? _shapePath : (CompositionGeometry)_shape;
+        _fillShape.Geometry = paths ? _bodyPath : (CompositionGeometry)_body;
         _faceShape.Geometry = paths ? _outlinePath : (CompositionGeometry)_outline;
     }
 
@@ -342,23 +367,48 @@ internal sealed class CompositionBackdrop : IDisposable
 
     private bool _shadowShown = true;
     private double _shadowStrength = BarShadow.DefaultStrength;
+    private bool _faceShown = true;
 
     /// <summary>Whether the shadow is drawn round the shape: not under what casts its own.</summary>
     public void ShowShadow(bool show)
     {
         _shadowShown = show;
-        _shadow.IsVisible = show && _shadowStrength > 0;
+        ShowRings();
     }
 
     /// <summary>
-    /// How strong the shadow is, 0 to 1: the opacity its rings are drawn at, as a whole — the
-    /// dock's own <c>DockBar.ShadowStrength</c>, which this one must match.
+    /// Whether the bar's face — its fill and rim — and its shadow are drawn, or only the blur:
+    /// for while the window in front draws the bar, as the dock does while it hands the bar to
+    /// the sheet or takes it back.
+    /// </summary>
+    public void ShowFace(bool show)
+    {
+        _faceShown = show;
+        _face.IsVisible = show;
+        ShowRings();
+    }
+
+    private void ShowRings() => _shadow.IsVisible = _faceShown && _shadowShown && _shadowStrength > 0;
+
+    /// <summary>
+    /// How strong the shadow is, 0 to 1 — the dock's own <c>DockBar.ShadowStrength</c>, which
+    /// this one must match. Taken into each ring's alpha, not laid over the rings as an opacity
+    /// (<see cref="BarShadow.Profile.BandAlphas"/>).
     /// </summary>
     public void SetShadowStrength(double strength)
     {
-        _shadowStrength = double.IsFinite(strength) ? Math.Clamp(strength, 0, 1) : BarShadow.DefaultStrength;
-        _shadow.Opacity = (float)BarShadow.Opacity(_shadowStrength);
-        _shadow.IsVisible = _shadowShown && _shadowStrength > 0;
+        strength = double.IsFinite(strength) ? Math.Clamp(strength, 0, 1) : BarShadow.DefaultStrength;
+        if (strength != _shadowStrength)
+        {
+            _shadowStrength = strength;
+            var faded = _shadowAs.BandAlphas(BarShadow.Opacity(strength));
+            for (var i = 0; i < _ringBrushes.Length; i++)
+            {
+                _ringBrushes[i].Color = Color.FromArgb(faded[i], 0, 0, 0);
+            }
+        }
+
+        ShowRings();
     }
 
     /// <summary>
@@ -387,7 +437,7 @@ internal sealed class CompositionBackdrop : IDisposable
 
         if (acrylic is null)
         {
-            HoleShadow(false);
+            HoleShadow(!_blurred);
         }
 
         _blur.Brush = acrylic ?? _frost;
@@ -396,6 +446,46 @@ internal sealed class CompositionBackdrop : IDisposable
         _acrylic?.Dispose();
         _acrylic = acrylic;
         return acrylic is not null;
+    }
+
+    /// <summary>True while the blur is drawn under the bar's face — see <see cref="SetBlurred"/>.</summary>
+    private bool _blurred = true;
+
+    /// <summary>
+    /// Whether the bar's face is drawn over the blur, or over nothing — the bar with the blur
+    /// off, drawn here all the same. True when it is as asked.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// So that turning the blur off or on is this and nothing else: the blur shown or not, under
+    /// the same bar, in the one batch. The dock used to take the bar back when the blur went off
+    /// and give it up when it came on, and its frames reach the screen at their own pace, a frame
+    /// or two after this window's: however the hand-over was timed, the bar was seen to blink.
+    /// </para>
+    /// <para>
+    /// With no blur, nothing hides the shadow lying under the bar, and a translucent fill would
+    /// show it: so the bar is taken out of the shadow, as under the taskbar's material. False
+    /// when that cannot be had, and the blur is left on.
+    /// </para>
+    /// </remarks>
+    public bool SetBlurred(bool blurred)
+    {
+        if (blurred == _blurred)
+        {
+            return true;
+        }
+
+        _blurred = blurred;
+        _sheet.IsVisible = blurred;
+        if (HoleShadow(!blurred || _acrylic is not null))
+        {
+            return true;
+        }
+
+        _blurred = true;
+        _sheet.IsVisible = true;
+        HoleShadow(_acrylic is not null);
+        return false;
     }
 
     /// <summary>
@@ -443,16 +533,41 @@ internal sealed class CompositionBackdrop : IDisposable
     }
 
     /// <summary>
-    /// Puts each ring where <see cref="_ringLayout"/> says, with the bar taken out of it while
-    /// <see cref="_holed"/>. False when a holed ring could not be built, and the caller draws
+    /// Puts each ring's band where <see cref="_ringLayout"/> says — the ring less the next one in
+    /// its pass, or the whole of the innermost — with the bar taken out of it while
+    /// <see cref="_holed"/>. False when a holed band could not be built, and the caller draws
     /// them whole.
     /// </summary>
+    /// <remarks>
+    /// Bands, so that nowhere is a pass laid down more than once: see
+    /// <see cref="BarShadow.Profile.BandAlphas"/>. A band between two rings is a stroke along the
+    /// line midway between them, as wide as the gap: a rounded rectangle drawn in by any amount
+    /// is the one with its radius less by as much, so the stroke's inner edge is the next ring.
+    /// A stroke rather than a path, which would have to be built afresh on every frame of the
+    /// wave.
+    /// </remarks>
     private bool DrawRings()
     {
         for (var i = 0; i < _rings.Length; i++)
         {
             var ring = _ringLayout[i];
-            SetRoundedRect(_rings[i], ring.Bounds.X, ring.Bounds.Y, ring.Bounds.Width, ring.Bounds.Height, ring.Radius);
+            var shape = _ringShapes[i];
+            if (Inside(i) is { } next)
+            {
+                var gap = Gap(ring, next);
+                SetRoundedRect(
+                    _rings[i], ring.Bounds.X + (gap / 2), ring.Bounds.Y + (gap / 2),
+                    ring.Bounds.Width - gap, ring.Bounds.Height - gap, ring.Radius - (gap / 2));
+                shape.FillBrush = null;
+                shape.StrokeBrush = _ringBrushes[i];
+                shape.StrokeThickness = (float)gap;
+            }
+            else
+            {
+                SetRoundedRect(_rings[i], ring.Bounds.X, ring.Bounds.Y, ring.Bounds.Width, ring.Bounds.Height, ring.Radius);
+                shape.FillBrush = _ringBrushes[i];
+                shape.StrokeBrush = null;
+            }
         }
 
         if (!_holed || _noPaths)
@@ -472,9 +587,12 @@ internal sealed class CompositionBackdrop : IDisposable
             {
                 var ring = _ringLayout[i];
                 var path = _ringPaths[i] ??= _compositor.CreatePathGeometry();
-                path.Path = new CompositionPath(
-                    D2DOutline.Holed(ring.Bounds, ring.Radius, bar, _bar.Radius, _corners));
+                path.Path = new CompositionPath(Inside(i) is { } next
+                    ? D2DOutline.Band(ring.Bounds, ring.Radius, next.Bounds, next.Radius, bar, _bar.Radius, _corners)
+                    : D2DOutline.Holed(ring.Bounds, ring.Radius, bar, _bar.Radius, _corners));
                 _ringShapes[i].Geometry = path;
+                _ringShapes[i].FillBrush = _ringBrushes[i];
+                _ringShapes[i].StrokeBrush = null;
             }
 
             return true;
@@ -485,6 +603,16 @@ internal sealed class CompositionBackdrop : IDisposable
             return false;
         }
     }
+
+    /// <summary>The next ring in from ring <paramref name="index"/> in its pass, or null for the innermost.</summary>
+    private BarShadow.Ring? Inside(int index) =>
+        index + 1 < _ringLayout.Length && _ringLayout[index + 1].Pass == _ringLayout[index].Pass
+            ? _ringLayout[index + 1]
+            : null;
+
+    /// <summary>How far in from a ring the next one lies, on every side: a pass's rings are concentric.</summary>
+    private static double Gap(BarShadow.Ring ring, BarShadow.Ring next) =>
+        Math.Max(0, Math.Max(ring.Bounds.Width - next.Bounds.Width, ring.Bounds.Height - next.Bounds.Height) / 2);
 
     /// <summary>
     /// The material's grain, as a brush that tiles from the sheet's corner at its own size —
@@ -537,6 +665,9 @@ internal sealed class CompositionBackdrop : IDisposable
         _root.Children.RemoveAll();
         _face.Shapes.Clear();
         _shadow.Shapes.Clear();
+        _fillShape.Dispose();
+        _body.Dispose();
+        _bodyPath?.Dispose();
         _faceShape.Dispose();
         _outline.Dispose();
         _fill.Dispose();

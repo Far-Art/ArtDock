@@ -123,6 +123,33 @@ public class SheetFollowTests
     }
 
     /// <summary>
+    /// The sheet draws the bar with the blur off as well as on, so that turning the blur off or
+    /// on hands nothing over to the dock: it can be told to, and back, and is the bar either way.
+    /// </summary>
+    [Fact]
+    public void TheSheet_DrawsTheBar_WithTheBlurOffAndOn() => OnStaThread(() =>
+    {
+        var (host, bar) = Hosted(Fractional());
+        try
+        {
+            using var sheet = new BackdropWindow();
+            Assert.True(sheet.DrawsBar);
+
+            Pump(() => !bar.RenderedBarRect.IsEmpty);
+            foreach (var blurred in new[] { false, true, false })
+            {
+                Assert.True(sheet.SetBlurred(blurred), $"the sheet would not draw the bar with the blur {(blurred ? "on" : "off")}");
+                Assert.True(sheet.Follow(bar, host.Handle));
+                Assert.True(sheet.DrawsBar);
+            }
+        }
+        finally
+        {
+            host.Dispose();
+        }
+    });
+
+    /// <summary>
     /// Given the taskbar's material, the sheet draws it — the compositor takes the recipe, the
     /// grain and the hole in the shadow — and given none again, goes back to the dock's own blur.
     /// </summary>

@@ -115,7 +115,7 @@ public class MenuMaterialTests
             }
         }
 
-        return (1 - clear) * BarShadow.Strongest;
+        return (1 - clear) * BarShadow.CardStrongest;
     }
 
     /// <summary>

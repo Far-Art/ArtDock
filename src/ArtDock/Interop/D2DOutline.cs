@@ -45,7 +45,7 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
     private static readonly StrategyBasedComWrappers Wrappers = new();
 
     private readonly Shape _shape;
-    private readonly Shape? _hole;
+    private readonly Shape[] _holes;
     private readonly Source _source;
 
     /// <summary>A rounded rectangle, of a corner shape or, for null, plain quarter circles.</summary>
@@ -53,14 +53,14 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
 
     /// <summary>The bar's outline, or a plain rounded rectangle for null corners.</summary>
     public D2DOutline(Rect bounds, double radius, BarCorners? corners)
-        : this(new Shape(bounds, radius, corners), hole: null)
+        : this(new Shape(bounds, radius, corners))
     {
     }
 
-    private D2DOutline(Shape shape, Shape? hole)
+    private D2DOutline(Shape shape, params Shape[] holes)
     {
         _shape = shape;
-        _hole = hole;
+        _holes = holes;
         _source = new Source(this);
     }
 
@@ -70,6 +70,17 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
     /// </summary>
     public static D2DOutline Holed(Rect bounds, double radius, Rect hole, double holeRadius, BarCorners? holeCorners) =>
         new(new Shape(bounds, radius, null), new Shape(hole, holeRadius, holeCorners));
+
+    /// <summary>
+    /// A band of the bar's shadow: a plain rounded rectangle less the next one in, and less the
+    /// bar wherever the two overlap.
+    /// </summary>
+    public static D2DOutline Band(
+        Rect bounds, double radius, Rect inner, double innerRadius, Rect hole, double holeRadius, BarCorners? holeCorners) =>
+        new(
+            new Shape(bounds, radius, null),
+            new Shape(inner, innerRadius, null),
+            new Shape(hole, holeRadius, holeCorners));
 
     CustomQueryInterfaceResult ICustomQueryInterface.GetInterface(ref Guid iid, out nint ppv)
     {
@@ -138,53 +149,62 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
     private unsafe int Build(nint factory, out nint geometry)
     {
         geometry = 0;
-        var hr = BuildPath(factory, _shape, out var outer);
-        if (hr < 0 || _hole is not { } hole)
+        var hr = BuildPath(factory, _shape, out var shape);
+        if (hr < 0)
         {
-            geometry = outer;
             return hr;
         }
 
-        nint inner = 0, result = 0, sink = 0;
-        try
+        // Each hole taken out of what the last left, in turn.
+        foreach (var hole in _holes)
         {
-            hr = BuildPath(factory, hole, out inner);
-            if (hr < 0)
+            nint inner = 0, result = 0, sink = 0;
+            try
             {
-                return hr;
-            }
+                hr = BuildPath(factory, hole, out inner);
+                if (hr < 0)
+                {
+                    return hr;
+                }
 
-            hr = Direct2D.CreatePathGeometry(factory, &result);
-            if (hr < 0)
+                hr = Direct2D.CreatePathGeometry(factory, &result);
+                if (hr < 0)
+                {
+                    return hr;
+                }
+
+                hr = Direct2D.Open(result, &sink);
+                if (hr < 0)
+                {
+                    return hr;
+                }
+
+                hr = Direct2D.CombineWithGeometry(shape, inner, Exclude, Tolerance, sink);
+                var closed = Direct2D.Close(sink);
+                hr = hr < 0 ? hr : closed;
+                if (hr < 0)
+                {
+                    return hr;
+                }
+
+                (shape, result) = (result, shape);
+            }
+            finally
             {
-                return hr;
-            }
+                Release(sink);
+                Release(result);
+                Release(inner);
 
-            hr = Direct2D.Open(result, &sink);
-            if (hr < 0)
-            {
-                return hr;
+                // Every failure above returns, and nothing is handed back.
+                if (hr < 0)
+                {
+                    Release(shape);
+                }
             }
-
-            hr = Direct2D.CombineWithGeometry(outer, inner, Exclude, Tolerance, sink);
-            var closed = Direct2D.Close(sink);
-            hr = hr < 0 ? hr : closed;
-            if (hr < 0)
-            {
-                return hr;
-            }
-
-            geometry = result;
-            result = 0;
-            return Ok;
         }
-        finally
-        {
-            Release(sink);
-            Release(result);
-            Release(inner);
-            Release(outer);
-        }
+
+        geometry = shape;
+        return Ok;
     }
 
     private static void Release(nint unknown)

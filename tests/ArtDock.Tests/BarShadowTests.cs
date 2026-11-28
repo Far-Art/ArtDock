@@ -209,4 +209,138 @@ public class BarShadowTests
     [InlineData(0.999)]
     public void TheInverseNormal_UndoesTheNormal(double share) =>
         Assert.Equal(share, BarShadow.Normal(BarShadow.InverseNormal(share)), 6);
+
+    public static TheoryData<string> Profiles => new() { "Bar", "Menu" };
+
+    private static BarShadow.Profile Profile(string name) => name == "Menu" ? BarShadow.Menu : BarShadow.Bar;
+
+    /// <summary>
+    /// At full strength, each band is what the pass's rings stack up to inside its ring — what
+    /// the dock, drawing the rings one over another, comes to there.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Profiles))]
+    public void AtFullStrength_EachBandIsTheStackAtItsRing(string name)
+    {
+        var profile = Profile(name);
+        var bands = profile.BandAlphas(1);
+        var index = 0;
+        foreach (var pass in profile.Passes)
+        {
+            var through = 1.0;
+            foreach (var alpha in pass.Alphas)
+            {
+                through *= 1 - (alpha / 255.0);
+                Assert.InRange(bands[index++], ((1 - through) * 255) - 0.5, ((1 - through) * 255) + 0.5);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Profiles))]
+    public void AtNoStrength_NoBandIsPainted(string name) =>
+        Assert.All(Profile(name).BandAlphas(0), alpha => Assert.Equal(0, alpha));
+
+    /// <summary>
+    /// Faded, each band is the faded stack, to the nearest step: one fade over the whole pass, as
+    /// the dock's is, with nothing lost ring by ring.
+    /// </summary>
+    [Theory]
+    [InlineData("Bar", 0.05)]
+    [InlineData("Bar", 0.51)]
+    [InlineData("Menu", 0.51)]
+    public void Faded_EachBandIsTheFadedStack(string name, double opacity)
+    {
+        var profile = Profile(name);
+        var full = profile.BandAlphas(1);
+        var bands = profile.BandAlphas(opacity);
+        var index = 0;
+        foreach (var pass in profile.Passes)
+        {
+            var through = 1.0;
+            foreach (var alpha in pass.Alphas)
+            {
+                through *= 1 - (alpha / 255.0);
+                var wanted = opacity * (1 - through) * 255;
+                Assert.InRange(bands[index], wanted - 0.5, wanted + 0.5);
+                Assert.True(bands[index] <= full[index]);
+                index++;
+            }
+        }
+    }
+
+    /// <summary>Further in, a pass's band is never fainter: the stack only grows.</summary>
+    [Theory]
+    [MemberData(nameof(Profiles))]
+    public void BandsDarkenInward(string name)
+    {
+        var profile = Profile(name);
+        var bands = profile.BandAlphas(BarShadow.Opacity(BarShadow.DefaultStrength));
+        var index = 0;
+        foreach (var pass in profile.Passes)
+        {
+            for (var layer = 0; layer < pass.Layers; layer++, index++)
+            {
+                if (layer > 0)
+                {
+                    Assert.True(bands[index] >= bands[index - 1]);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void BandAlphas_HaveOneForEveryRing() =>
+        Assert.Equal(BarShadow.RingCount, BarShadow.Bar.BandAlphas(0.5).Length);
+
+    /// <summary>
+    /// A pass's rings are concentric — the same distance in from one to the next on every side —
+    /// which is what lets the sheet draw the band between two as a stroke.
+    /// </summary>
+    [Fact]
+    public void APassesRingsAreConcentric()
+    {
+        var rings = Rings(Bar, Radius, 1.5);
+        for (var i = 0; i + 1 < rings.Length; i++)
+        {
+            if (rings[i + 1].Pass != rings[i].Pass)
+            {
+                continue;
+            }
+
+            var (outer, inner) = (rings[i].Bounds, rings[i + 1].Bounds);
+            var gap = (outer.Width - inner.Width) / 2;
+            Assert.Equal(gap, (outer.Height - inner.Height) / 2, 9);
+            Assert.Equal(outer.X + gap, inner.X, 9);
+            Assert.Equal(outer.Y + gap, inner.Y, 9);
+            Assert.Equal(rings[i].Radius - gap, rings[i + 1].Radius, 9);
+        }
+    }
+
+    /// <summary>
+    /// The bar's shadow is cast from a device pixel in from each end, at any scale, and from the
+    /// bar's own top and bottom.
+    /// </summary>
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    [InlineData(2.0)]
+    public void TheShadow_IsCastFromAPixelInFromEachEnd(double scale)
+    {
+        var pixel = 1 / scale;
+        var cast = BarShadow.CastFrom(Bar, pixel);
+
+        Assert.Equal(Bar.Left + pixel, cast.Left, 9);
+        Assert.Equal(Bar.Right - pixel, cast.Right, 9);
+        Assert.Equal(Bar.Top, cast.Top, 9);
+        Assert.Equal(Bar.Bottom, cast.Bottom, 9);
+    }
+
+    [Fact]
+    public void ABarNarrowerThanTheInset_CastsFromItsMiddle()
+    {
+        var cast = BarShadow.CastFrom(new Rect(10, 0, 1, 40), pixel: 1);
+        Assert.Equal(0, cast.Width, 9);
+        Assert.Equal(10.5, cast.X, 9);
+    }
 }

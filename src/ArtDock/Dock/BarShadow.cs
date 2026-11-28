@@ -25,8 +25,7 @@ namespace ArtDock.Dock;
 /// <para>
 /// The strength asked for is an opacity over the whole of what is laid out here
 /// (<see cref="Opacity"/>), so the shape never changes with it. The slider's full strength is
-/// <see cref="Strongest"/> of the layout, not all of it: all of it was seen on the dock and was
-/// more than anyone would want.
+/// the whole of the layout (<see cref="Strongest"/>).
 /// </para>
 /// <para>
 /// Described here rather than where it is drawn because it is drawn in two places, which must
@@ -141,6 +140,49 @@ public static class BarShadow
         /// <summary>The outermost ring of one pass — the edge of what that pass covers.</summary>
         public Ring Outermost(Rect bar, double radius, int pass) => Layer(bar, radius, 1, pass, 0);
 
+        /// <summary>
+        /// The alpha to paint each ring's band at — the ring less the next one in, or the whole
+        /// of the innermost — for the shadow to come out at <paramref name="opacity"/> of its full
+        /// self, in the order <see cref="Rings"/> lays the rings out.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// For the sheet, which draws the shadow as bands that do not overlap rather than rings
+        /// stacked one on another, each band at what the whole stack comes to there. Found on
+        /// 2026-11-28, both ways the stack can be drawn there go wrong on the monitor, and in no
+        /// screenshot. Faded with an opacity over all the rings, the compositor draws them
+        /// through a layer of its own, and the monitor showed that layer out of place: a soft
+        /// second edge round the bar, gone with the shadow set to nothing. Each ring faded on its
+        /// own instead, most are a step of alpha or two, and the monitor showed the shadow far
+        /// fainter than the dock's: a step of black over a dark pixel is lost to rounding, ring
+        /// after ring. A band is laid down once, at the whole stack's alpha, and comes out as
+        /// the dock's own does.
+        /// </para>
+        /// <para>
+        /// A pass's rings are nested, so inside a ring and outside the next every ring outside it
+        /// is laid down too, and the stack is the pass's at that ring. The two passes are bands
+        /// each, one over the other, as their rings were.
+        /// </para>
+        /// </remarks>
+        public byte[] BandAlphas(double opacity)
+        {
+            opacity = double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+            var alphas = new byte[RingCount];
+            var index = 0;
+            foreach (var pass in Passes)
+            {
+                // How much of what is behind shows through the pass's stack, so far in.
+                var through = 1.0;
+                for (var layer = 0; layer < pass.Layers; layer++)
+                {
+                    through *= 1 - (pass.Alphas[layer] / 255.0);
+                    alphas[index++] = (byte)Math.Clamp(Math.Round(opacity * (1 - through) * 255), 0, 255);
+                }
+            }
+
+            return alphas;
+        }
+
         private Ring Layer(Rect bar, double radius, double scale, int pass, int layer)
         {
             var grow = Passes[pass].Spreads[layer] * scale;
@@ -184,17 +226,25 @@ public static class BarShadow
     public static IReadOnlyList<Pass> Passes { get; } = Bar.Passes;
 
     /// <summary>
-    /// The opacity the shadow laid out here is drawn at when the setting is at full strength —
-    /// what was 60% when the setting reached the whole of the layout, chosen on the dock on
-    /// 2026-11-28 as the strongest it should go.
+    /// The opacity the shadow laid out here is drawn at when the setting is at full strength:
+    /// the whole of the layout.
     /// </summary>
-    public const double Strongest = 0.6;
+    /// <remarks>
+    /// It was 60% for part of 2026-11-28, chosen on the dock while the blur's sheet still drew
+    /// the shadow through a layer the monitor showed out of place — a dark second edge that read
+    /// as more shadow than there was. With that gone the shadow was reported faint below and
+    /// round the bar, in both modes, and the whole of the layout looked right.
+    /// </remarks>
+    public const double Strongest = 1.0;
+
+    /// <summary>The strength a dock starts with, 0 to 1.</summary>
+    public const double DefaultStrength = 0.85;
 
     /// <summary>
-    /// The strength a dock starts with, 0 to 1: drawn at about half the layout's opacity, as it
-    /// was before <see cref="Strongest"/> capped the setting.
+    /// The opacity at full strength for the shadows under a menu and a window preview's card,
+    /// which were not what was found faint and are kept as they were: 60% of their layout.
     /// </summary>
-    public const double DefaultStrength = 0.85;
+    public const double CardStrongest = 0.6;
 
     /// <summary>The opacity the shadow is drawn at for a strength of 0 to 1.</summary>
     public static double Opacity(double strength) => Math.Clamp(strength, 0, 1) * Strongest;
@@ -233,6 +283,30 @@ public static class BarShadow
     /// </summary>
     public static Ring Outermost(Rect bar, double radius, int pass) =>
         Bar.Outermost(bar, radius, pass);
+
+    /// <summary>How far in from each end of the bar its shadow is cast, in device pixels.</summary>
+    /// <remarks>
+    /// Asked for on 2026-11-28: cast from the bar's full width, the shadow's darkest part showed
+    /// as a line against each end of a dark bar. Drawn in at the sides only; above and below,
+    /// the shadow is cast from the bar's own edges.
+    /// </remarks>
+    public const double EndInset = 1;
+
+    /// <summary>
+    /// The shape the bar's shadow is cast from: <paramref name="caster"/>, drawn in by
+    /// <see cref="EndInset"/> device pixels at each end.
+    /// </summary>
+    /// <param name="pixel">How long a device pixel is in the units of <paramref name="caster"/>.</param>
+    public static Rect CastFrom(Rect caster, double pixel)
+    {
+        if (caster.IsEmpty)
+        {
+            return caster;
+        }
+
+        var inset = Math.Min(EndInset * (double.IsFinite(pixel) && pixel > 0 ? pixel : 1), caster.Width / 2);
+        return new Rect(caster.X + inset, caster.Y, caster.Width - (2 * inset), caster.Height);
+    }
 
     /// <summary>
     /// How much of a standard normal distribution lies below <paramref name="x"/> — the share

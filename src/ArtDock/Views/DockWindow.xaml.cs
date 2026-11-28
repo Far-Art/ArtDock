@@ -165,7 +165,13 @@ public sealed partial class DockWindow : Window
 
         // The acrylic sheet is a separate window, so it has to be told where the bar is
         // every time the bar moves or changes width.
-        _dock.BarRectChanged += (_, _) => SyncBackdrop();
+        _dock.BarRectChanged += (_, _) =>
+        {
+            // The bar changes hands here, as the frame that handed it over reaches the screen:
+            // the sheet draws it from the frame the dock stops, and stops as the dock starts.
+            _backdrop?.ShowBar(!_dock.RenderedDrawsBar);
+            SyncBackdrop();
+        };
         LocationChanged += (_, _) => SyncBackdrop();
 
         // The sheet is the window's twin, so it follows a change of size as well as of place:
@@ -521,7 +527,7 @@ public sealed partial class DockWindow : Window
             // the bar, which is the room SizeToDock gives it.
             _dock.SetLabelFont(settings.LabelFontFamily, settings.LabelFontSize, settings.LabelFontStyle);
             _dock.ShadowStrength = settings.BarShadowStrength;
-            ApplyBackdrop(settings.Blurs, settings.CastsBarShadow, taskbar);
+            ApplyBackdrop(settings.Blurs, sheet: !settings.NoGpu, settings.CastsBarShadow, taskbar);
 
             if (_previewing)
             {
@@ -837,14 +843,20 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>
-    /// Brings the acrylic sheet up or takes it down.
+    /// Brings the acrylic sheet up or takes it down, and has it blur or not.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The sheet is created the first time it is asked for rather than at startup, so a
-    /// dock with the blur turned off never makes a second window at all. Once made it is
-    /// hidden rather than destroyed, because building it again costs a DWM round trip and
-    /// the setting is a toggle people flip while watching the dock.
+    /// The sheet draws the bar whenever it can, the blur on or off: turning the blur off or on
+    /// is then the sheet showing its blur or not, under the same bar, and nothing changes hands.
+    /// When the dock took the bar back for the blur off, the hand-over was seen as a blink,
+    /// however it was timed — see <see cref="CompositionBackdrop.SetBlurred"/>. The dock draws
+    /// the bar itself only under No GPU, which keeps the compositor out of it, and where the
+    /// sheet cannot draw a bar at all, the fallback's blur being all it has.
+    /// </para>
+    /// <para>
+    /// Once made the sheet is hidden rather than destroyed, because building it again costs a
+    /// DWM round trip and No GPU is a setting people flip while watching the dock.
     /// </para>
     /// <para>
     /// Taken down, it is not hidden at once: it has been drawing the bar, and the dock takes
@@ -863,9 +875,12 @@ public sealed partial class DockWindow : Window
     /// The taskbar's material, for the sheet to draw as the bar while the bar matches the
     /// taskbar; null for the dock's own blur, under the bar's own colour.
     /// </param>
-    private void ApplyBackdrop(bool enabled, bool shadow, TaskbarMaterial? taskbar)
+    /// <param name="blur">Whether the bar is blurred behind.</param>
+    /// <param name="sheet">Whether the sheet may draw the bar without the blur: not under No GPU.</param>
+    private void ApplyBackdrop(bool blur, bool sheet, bool shadow, TaskbarMaterial? taskbar)
     {
-        if (!enabled)
+        _sheetWanted = (blur || sheet) && SheetTakes(blur);
+        if (!_sheetWanted)
         {
             _dock.DrawsShadow = shadow;
 
@@ -882,15 +897,18 @@ public sealed partial class DockWindow : Window
             return;
         }
 
+        // Shown with the blur alone while the dock is still drawing the bar on it, until the
+        // dock's frame without the bar is on the screen (BarRectChanged, above); and straight
+        // under the dock, not at the top of the band first.
         if (_backdrop is null)
         {
-            _backdrop = new BackdropWindow();
-            _backdrop.SetTopmost(Topmost);
-            _backdrop.Show();
+            return;
         }
-        else if (!_backdrop.IsVisible)
+
+        if (!_backdrop.IsVisible)
         {
-            _backdrop.Show();
+            _backdrop.ShowBar(!_dock.RenderedDrawsBar);
+            _backdrop.ShowUnder(_chrome?.Hwnd ?? 0);
         }
 
         _backdrop.Material = taskbar;
@@ -898,6 +916,33 @@ public sealed partial class DockWindow : Window
         // The sheet draws the shadow the dock would have, at the strength the dock was given.
         _backdrop.SetShadowStrength(_dock.ShadowStrength);
         SyncBackdrop();
+    }
+
+    /// <summary>
+    /// True while the sheet is to be up, drawing the bar or blurring under it — as of the last
+    /// <see cref="ApplyBackdrop"/>.
+    /// </summary>
+    private bool _sheetWanted;
+
+    /// <summary>
+    /// Makes the sheet if there is none yet, and has it blur or not. True when it can be the bar
+    /// that way: blurred, always; unblurred, only where it draws the bar and can keep the shadow
+    /// from under it.
+    /// </summary>
+    private bool SheetTakes(bool blur)
+    {
+        if (_backdrop is null)
+        {
+            _backdrop = new BackdropWindow();
+            _backdrop.SetTopmost(Topmost);
+        }
+
+        if (!_backdrop.DrawsBar)
+        {
+            return blur;
+        }
+
+        return _backdrop.SetBlurred(blur) || blur;
     }
 
     /// <summary>
@@ -942,8 +987,8 @@ public sealed partial class DockWindow : Window
             CompositionTarget.Rendering -= OnRendering;
             _backdropLeaving = false;
 
-            // Unless the blur came back on while it waited, in which case the sheet is wanted.
-            if (!_applied.Blurs)
+            // Unless the sheet was wanted back while it waited.
+            if (!_sheetWanted)
             {
                 _backdrop?.Hide();
             }
@@ -963,7 +1008,7 @@ public sealed partial class DockWindow : Window
     private void SyncBackdrop()
     {
         if (_holdBackdrop
-            || !_applied.Blurs
+            || !_sheetWanted
             || _backdrop is not { IsVisible: true } backdrop
             || _chrome is not { } chrome
             || !backdrop.Follow(_dock, chrome.Hwnd))
@@ -1019,7 +1064,7 @@ public sealed partial class DockWindow : Window
 
         const uint flags = NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE;
 
-        if (_applied.Blurs && !_backdropLeaving && _backdrop is { IsVisible: true, DrawsBar: true } backdrop)
+        if (_sheetWanted && !_backdropLeaving && _backdrop is { IsVisible: true, DrawsBar: true } backdrop)
         {
             var held = _holdBackdrop;
             _holdBackdrop = true;

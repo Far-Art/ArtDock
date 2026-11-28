@@ -196,7 +196,7 @@ internal sealed class PreviewWindow : IDisposable
         // the desktop needs its shadow to stand off it either way.
         _shadow = compositor.CreateShapeVisual();
         _shadow.Size = _root.Size;
-        _shadow.Opacity = (float)BarShadow.Opacity(BarShadow.DefaultStrength);
+        _shadow.Opacity = (float)(BarShadow.CardStrongest * BarShadow.DefaultStrength);
         _rings = new CompositionRoundedRectangleGeometry[BarShadow.RingCount];
         Span<BarShadow.Ring> layout = stackalloc BarShadow.Ring[BarShadow.RingCount];
         BarShadow.Rings(default, 0, 1, layout);

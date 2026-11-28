@@ -819,8 +819,33 @@ public sealed class DockBar : Canvas
 
             field = value;
             InvalidateVisual();
+
+            // Announced as a change of the bar's shape is, once it has been drawn: whatever
+            // takes the bar over, or gives it back, does so on the frame this one reaches the
+            // screen — see RenderedDrawsBar.
+            if (BarRectChanged is null)
+            {
+                RenderedDrawsBar = value;
+                return;
+            }
+
+            var drawnIn = _inFrame ? _frame : _frame + 1;
+            _announceAt = Math.Max(_announceAt ?? 0, drawnIn + 1);
+            EnsureRendering();
         }
     } = true;
+
+    /// <summary>
+    /// <see cref="DrawsBar"/> as of the frames already drawn — what is on the screen, announced
+    /// with <see cref="BarRectChanged"/> as the bar's shape is.
+    /// </summary>
+    /// <remarks>
+    /// For the blur's sheet, which hands the bar over by it. The dock's frames reach the screen
+    /// up to two frames after the sheet's changes do, so a hand-over made in the one step showed:
+    /// switching the blur on, frames with no bar at all, the dock's gone and the sheet's not yet
+    /// there; switching it off, frames with both, the shadow and a translucent fill twice over.
+    /// </remarks>
+    public bool RenderedDrawsBar { get; private set; } = true;
 
     /// <summary>
     /// Whether each icon casts a shadow of its own onto the bar — see
@@ -4094,10 +4119,13 @@ public sealed class DockBar : Canvas
 
         _announceAt = null;
 
+        var handedOver = RenderedDrawsBar != DrawsBar;
+        RenderedDrawsBar = DrawsBar;
+
         var rect = BarRect;
         var radius = Metrics.BarRadius;
         var corners = Metrics.Corners;
-        if (corners == RenderedBarCorners && SameShape(rect, radius, RenderedBarRect, RenderedBarRadius))
+        if (!handedOver && corners == RenderedBarCorners && SameShape(rect, radius, RenderedBarRect, RenderedBarRadius))
         {
             return;
         }
@@ -4266,13 +4294,18 @@ public sealed class DockBar : Canvas
             DrawShadow(drawingContext, bar, radius, ShadowStrength);
         }
 
-        // Inset by half the pen so the rim lands inside the bar's bounds.
+        // The fill to the bar's edge, and the rim over it, inset by half the pen so it lands
+        // inside the bar's bounds. Not the one inset shape filled and stroked, as it was: that
+        // stopped the fill at the rim's middle, so the rim's outer half lay on the desktop — on a
+        // white one, a light line round a dark bar.
+        drawingContext.DrawGeometry(_barFill, pen: null, BarOutline.Geometry(bar, radius, Metrics.Corners));
+
         var pen = RimPen();
         var inset = pen.Thickness / 2;
         var bounds = new Rect(
             bar.X + inset, bar.Y + inset,
             Math.Max(0, bar.Width - pen.Thickness), Math.Max(0, bar.Height - pen.Thickness));
-        drawingContext.DrawGeometry(_barFill, pen, BarOutline.Geometry(bounds, radius, Metrics.Corners));
+        drawingContext.DrawGeometry(brush: null, pen, BarOutline.Geometry(bounds, radius, Metrics.Corners));
     }
 
     /// <summary>The rim's pen at the scale the dock is drawn at, made when either has changed.</summary>
@@ -4364,6 +4397,7 @@ public sealed class DockBar : Canvas
 
         Span<BarShadow.Ring> rings = stackalloc BarShadow.Ring[BarShadow.RingCount];
         var (caster, castRadius) = BarOutline.RoundedInside(bar, radius, Metrics.Corners);
+        caster = BarShadow.CastFrom(caster, _pixelScale > 0 ? 1 / _pixelScale : 1);
         BarShadow.Rings(caster, castRadius, scale: 1, rings);
 
         for (var i = 0; i < rings.Length; i++)
