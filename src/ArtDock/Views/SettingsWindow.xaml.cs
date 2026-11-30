@@ -326,6 +326,7 @@ public sealed partial class SettingsWindow : Window
         GradientCheck.IsChecked = settings.BarGradient;
         ShowStoredColor(settings.ExactBarGradientColor, GradientColorBox, GradientChannels);
         GradientAngleSlider.Value = settings.GradientAngle;
+        ShowAngle();
         GradientShapeBox.SelectedIndex = GradientShapes.IndexOf(settings.GradientShape);
         GradientInvertCheck.IsChecked = settings.BarGradientInverted;
         ShowGradientRows();
@@ -497,7 +498,21 @@ public sealed partial class SettingsWindow : Window
         };
         GradientOpacitySlider.ValueChanged += (_, _) => Preview();
         GradientMidpointSlider.ValueChanged += (_, _) => Preview();
-        GradientAngleSlider.ValueChanged += (_, _) => Preview();
+        GradientAngleSlider.ValueChanged += (_, _) =>
+        {
+            ShowAngle();
+            Preview();
+        };
+        GradientAngleBox.LostKeyboardFocus += (_, _) => CommitAngle();
+        GradientAngleBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                CommitAngle();
+                GradientAngleBox.SelectAll();
+                e.Handled = true;
+            }
+        };
         GradientInvertCheck.Checked += (_, _) => Preview();
         GradientInvertCheck.Unchecked += (_, _) => Preview();
         GradientShapeBox.SelectionChanged += (_, _) =>
@@ -1160,6 +1175,34 @@ public sealed partial class SettingsWindow : Window
         }
 
         GradientShapeBox.SelectedIndex = selected;
+    }
+
+    /// <summary>Puts the slider's angle in the box beside it — not under the user's typing.</summary>
+    private void ShowAngle()
+    {
+        if (!GradientAngleBox.IsKeyboardFocusWithin)
+        {
+            GradientAngleBox.Text = Localizer.Format("Settings.Appearance.GradientAngle.Value", GradientAngleSlider.Value);
+        }
+    }
+
+    /// <summary>
+    /// Takes the angle typed in the box: a number of degrees, with its degree sign or without, in
+    /// this language's way of writing numbers or with a full stop, brought into a turn — so −90 is
+    /// 270 — and to the slider's whole degrees. Anything else puts the angle back as it was.
+    /// </summary>
+    private void CommitAngle()
+    {
+        var text = GradientAngleBox.Text.Replace("\u00b0", "", StringComparison.Ordinal).Trim();
+        if (double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.CurrentCulture, out var degrees)
+            || double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out degrees))
+        {
+            // 359.6 rounds to a whole turn, which is 0.
+            GradientAngleSlider.Value = BarPalette.Angle(Math.Round(BarPalette.Angle(degrees)));
+        }
+
+        // The slider takes what it was given and says it back, here, in its own form.
+        GradientAngleBox.Text = Localizer.Format("Settings.Appearance.GradientAngle.Value", GradientAngleSlider.Value);
     }
 
     /// <summary>Shows the angle's row for a line, which is all that has an angle.</summary>

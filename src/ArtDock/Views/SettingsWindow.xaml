@@ -1071,11 +1071,15 @@
                                                     SmallChange="1"
                                                     LargeChange="15"
                                                     TickFrequency="1" />
-                                                <TextBlock
+                                                <!-- The angle, to type as well as to drag: Enter or leaving the box
+                                                     takes it, wrapped into a turn (CommitAngle). -->
+                                                <TextBox
+                                                    x:Name="GradientAngleBox"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientAngle}"
                                                     Grid.Column="2"
-                                                    Style="{StaticResource RowValue}"
-                                                    loc:Localized.Key="Settings.Appearance.GradientAngle.Value"
-                                                    loc:Localized.Value="{Binding ElementName=GradientAngleSlider, Path=Value}" />
+                                                    Margin="4,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    TextAlignment="Right" />
                                             </Grid>
 
                                             <controls:ColorChannels x:Name="GradientChannels" Margin="0,16,0,0" />
