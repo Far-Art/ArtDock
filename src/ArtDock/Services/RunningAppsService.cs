@@ -135,6 +135,15 @@ public sealed class RunningAppsService : IDisposable
 
     private long _nextSeen;
 
+    /// <summary>
+    /// The window in front, as last heard, and the window at the end of its chain of owners — the
+    /// one in the census when the one in front is a dialog of it. Another program's only: the
+    /// dock's own windows taking the foreground are not heard, and leave it as it was.
+    /// </summary>
+    private nint _foreground;
+
+    private nint _foregroundRoot;
+
     /// <summary>Volatile, being read on the thread that reads Explorer's folders as well.</summary>
     private volatile bool _disposed;
 
@@ -171,7 +180,7 @@ public sealed class RunningAppsService : IDisposable
         };
     }
 
-    /// <summary>Raised after the set of running applications changes.</summary>
+    /// <summary>Raised after the set of running applications changes, or the window in front does.</summary>
     public event EventHandler? Changed;
 
     /// <summary>Begins watching, and takes a first census of what is already open.</summary>
@@ -191,7 +200,45 @@ public sealed class RunningAppsService : IDisposable
         Hook(WindowsApi.EVENT_SYSTEM_FOREGROUND, WindowsApi.EVENT_SYSTEM_FOREGROUND);
         Hook(WindowsApi.EVENT_OBJECT_CREATE, WindowsApi.EVENT_OBJECT_DESTROY);
         Hook(WindowsApi.EVENT_OBJECT_NAMECHANGE, WindowsApi.EVENT_OBJECT_NAMECHANGE);
+
+        var foreground = WindowsApi.GetForegroundWindow();
+        if (foreground != 0
+            && WindowsApi.GetWindowThreadProcessId(foreground, out var processId) != 0
+            && processId != Environment.ProcessId)
+        {
+            NoteForeground(foreground);
+        }
+
         Rescan();
+    }
+
+    /// <summary>
+    /// True when the window in front is one of <paramref name="target"/>'s open windows, or a
+    /// dialog of one.
+    /// </summary>
+    public bool IsForeground(RunningTarget? target)
+    {
+        if (_foreground == 0)
+        {
+            return false;
+        }
+
+        var windows = FindWindows(target);
+        return IndexOf(windows, _foreground) >= 0 || IndexOf(windows, _foregroundRoot) >= 0;
+    }
+
+    /// <summary>Notes the window in front.</summary>
+    /// <returns>Whether it is not the one noted before.</returns>
+    private bool NoteForeground(nint window)
+    {
+        if (window == _foreground)
+        {
+            return false;
+        }
+
+        _foreground = window;
+        _foregroundRoot = NativeMethods.GetAncestor(window, NativeMethods.GA_ROOTOWNER);
+        return true;
     }
 
     /// <summary>True when <paramref name="target"/>, as <c>DockItem.RunningTarget</c> gives it, has at least one open window.</summary>
@@ -361,6 +408,14 @@ public sealed class RunningAppsService : IDisposable
         if (idObject != WindowsApi.OBJID_WINDOW || hwnd == 0)
         {
             return;
+        }
+
+        // The pill under the app in front follows the foreground at once, not after the
+        // debounce: a window already in the census needs no census to be found in front. One
+        // that is not is found by the rescan after it, which tells the dock again.
+        if (eventType == WindowsApi.EVENT_SYSTEM_FOREGROUND && NoteForeground(hwnd))
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
         }
 
         // Titles change all the time, everywhere. A File Explorer window's says that it may have

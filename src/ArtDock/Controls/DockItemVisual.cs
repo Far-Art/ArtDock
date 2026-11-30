@@ -110,6 +110,7 @@ public sealed class DockItemVisual : FrameworkElement
         Item = item;
         IsGhost = isGhost;
         RestingSize = restingSize;
+        Pill = WantsPill ? 1 : 0;
 
         if (isGhost)
         {
@@ -228,6 +229,40 @@ public sealed class DockItemVisual : FrameworkElement
             }
         }
 
+        return true;
+    }
+
+    /// <summary>How long the dot takes to draw out into a pill, or back, in milliseconds.</summary>
+    private const double PillMs = 200;
+
+    /// <summary>
+    /// How far the dot under the icon is drawn out into a pill, 0 to 1: the way there, at an even
+    /// pace, and eased as it is drawn (<see cref="DockBar.DrawDot"/>). 1 while its app has the
+    /// window in front (<see cref="DockItem.IsForeground"/>). A new icon starts where its item is.
+    /// </summary>
+    public double Pill { get; private set; }
+
+    private bool WantsPill => Item is { IsRunning: true, IsForeground: true };
+
+    /// <summary>True while the dot has still to reach the pill or come back from it.</summary>
+    public bool IsPillMoving => Pill != (WantsPill ? 1 : 0);
+
+    /// <summary>
+    /// Advances the dot toward the pill or back — in one step when <paramref name="instant"/>,
+    /// for reduced motion.
+    /// </summary>
+    /// <returns>True while it is on its way, including the frame it arrives on.</returns>
+    public bool AdvancePill(double deltaMs, bool instant)
+    {
+        var target = WantsPill ? 1.0 : 0.0;
+        if (Pill == target)
+        {
+            return false;
+        }
+
+        Pill = instant ? target
+            : target > Pill ? Math.Min(target, Pill + (Math.Max(deltaMs, 0) / PillMs))
+            : Math.Max(target, Pill - (Math.Max(deltaMs, 0) / PillMs));
         return true;
     }
 

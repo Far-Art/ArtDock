@@ -118,7 +118,10 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   window, bringing the folder's tab to the front if another is in front of it, on to the next
   window if there are several, and opens the folder when none shows it; a preview's card brings
   its window forward on that tab too. The Add menu's *File Explorer* is lit by every folder
-  window, as the taskbar's is.
+  window, as the taskbar's is. **The app in front has a pill** in place of its dot, as on
+  Windows' taskbar: the dot draws out sideways as one of its windows, or a dialog of one, takes
+  the foreground, and back as it loses it — at once under reduced motion. A group or the
+  overflow item has it while what is in front is inside.
 - **Floats above other windows**, or not — a dock that can be covered like any other window
   is one setting away. Either way it is **over the taskbar**: the bar's shadow falls on it, and
   an auto-hiding taskbar slides up behind the dock rather than over it. Not floating, the dock

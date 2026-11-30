@@ -738,7 +738,9 @@ public sealed partial class DockWindow : Window
         var running = hidden.Any(pin => pin.IsRunning);
         var elevated = running && hidden.Any(pin => pin.IsElevated);
         var closing = !running && hidden.Any(pin => pin.IsClosing);
-        if (overflow.IsRunning == running && overflow.IsElevated == elevated && overflow.IsClosing == closing)
+        var foreground = running && hidden.Any(pin => pin.IsForeground);
+        if (overflow.IsRunning == running && overflow.IsElevated == elevated && overflow.IsClosing == closing
+            && overflow.IsForeground == foreground)
         {
             return false;
         }
@@ -746,6 +748,7 @@ public sealed partial class DockWindow : Window
         overflow.IsRunning = running;
         overflow.IsElevated = elevated;
         overflow.IsClosing = closing;
+        overflow.IsForeground = foreground;
         return true;
     }
 
@@ -5377,11 +5380,14 @@ public sealed partial class DockWindow : Window
             var running = _runningApps.IsRunning(item.RunningTarget);
             var elevated = running && _runningApps.IsElevated(item.RunningTarget);
             var closing = !running && _runningApps.IsClosing(item.RunningTarget);
-            if (item.IsRunning != running || item.IsElevated != elevated || item.IsClosing != closing)
+            var foreground = running && _runningApps.IsForeground(item.RunningTarget);
+            if (item.IsRunning != running || item.IsElevated != elevated || item.IsClosing != closing
+                || item.IsForeground != foreground)
             {
                 item.IsRunning = running;
                 item.IsElevated = elevated;
                 item.IsClosing = closing;
+                item.IsForeground = foreground;
                 changed = true;
             }
         }
@@ -5393,11 +5399,14 @@ public sealed partial class DockWindow : Window
             var running = group.Children.Any(child => child.IsRunning);
             var elevated = running && group.Children.Any(child => child.IsElevated);
             var closing = !running && group.Children.Any(child => child.IsClosing);
-            if (group.IsRunning != running || group.IsElevated != elevated || group.IsClosing != closing)
+            var foreground = running && group.Children.Any(child => child.IsForeground);
+            if (group.IsRunning != running || group.IsElevated != elevated || group.IsClosing != closing
+                || group.IsForeground != foreground)
             {
                 group.IsRunning = running;
                 group.IsElevated = elevated;
                 group.IsClosing = closing;
+                group.IsForeground = foreground;
                 changed = true;
             }
         }
