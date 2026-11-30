@@ -246,6 +246,15 @@ public sealed partial class SettingsWindow : Window
         GradientChannels.ColorPicked += (_, color) => GradientColorBox.Text = BarPalette.ToHex(color);
         FillGradientShapeBox();
 
+        // Keep the chosen page's name in view when the list scrolls: Ctrl+Tab, or opening on
+        // a page further down than a short window shows. Changes inside a page bubble up here
+        // too, so only the TabControl's own count.
+        Tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.OriginalSource == Tabs && Tabs.SelectedItem is TabItem page)
+                Dispatcher.InvokeAsync(() => page.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        };
+
         LoadFrom(store.Current);
         WireEvents();
 

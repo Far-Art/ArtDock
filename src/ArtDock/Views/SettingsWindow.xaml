@@ -395,7 +395,13 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel IsItemsHost="True" Margin="0,4,0,0" />
+                            <!-- Scrolls when the window is too short for every page name. -->
+                            <ScrollViewer
+                                Focusable="False"
+                                HorizontalScrollBarVisibility="Disabled"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel IsItemsHost="True" Margin="0,4,0,0" />
+                            </ScrollViewer>
 
                             <!-- Named as the theme's own template names it, and not for looks:
                                  UI Automation finds a page's contents through the TabControl's
