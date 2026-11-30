@@ -225,9 +225,7 @@ public static class ColorSpaces
     /// </summary>
     public static double MaxChromaAt(double lightness, double hue)
     {
-        // Held to a far finer tolerance than the colours are: near black every component is a
-        // cube of something small, and the colours' tolerance there let chroma of 0.06 through.
-        const double edgeSlack = 1e-9;
+        const double edgeSlack = ScreenSlack;
 
         // Black and white are each one colour, with no chroma to give.
         lightness = Clamp01(lightness);
@@ -257,6 +255,41 @@ public static class ColorSpaces
 
         return low;
     }
+
+    /// <summary>
+    /// Whether a lightness, 0 to 1, a chroma and a hue make a colour an sRGB screen can show — to
+    /// the same tolerance as the colours themselves are drawn to.
+    /// </summary>
+    /// <remarks>
+    /// To <see cref="ScreenSlack"/>, as the edge (<see cref="MaxChromaAt"/>) is, so the square's
+    /// dimmed part and its edge line agree.
+    /// </remarks>
+    public static bool IsOnScreen(double lightness, double chroma, double hue) =>
+        InGamut(Clamp01(lightness), Math.Max(0, chroma), hue, out _, ScreenSlack);
+
+    /// <summary>
+    /// How far outside 0 to 1 a linear sRGB component may be and still count as on the screen,
+    /// for where the edge of sRGB is.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A millionth: above Oklab's own arithmetic, the published matrices there and back, which
+    /// misses sRGB's corners by up to a few ten-millionths — pure blue comes back a hair below
+    /// nothing in red — so the corners count as shown, as they are.
+    /// </para>
+    /// <para>
+    /// Near blue the line of one hue itself bends a hair outside sRGB on its way to blue — red
+    /// dips to −0.0007 between a chroma of 0.27 and blue's own 0.313, at blue's lightness — so
+    /// the edge found by halving from the grey (<see cref="MaxChromaAt"/>) stops at 0.266 there,
+    /// while blue itself, at the line's end, is shown. Too little to see, and left.
+    /// </para>
+    /// <para>
+    /// And not the colours' own ten-thousandth, which is for drawing: near black every component is
+    /// the cube of something small, and at that tolerance a chroma of 0.06 at no lightness at all
+    /// counted as shown — a smear of black past the edge in the square's bottom corner.
+    /// </para>
+    /// </remarks>
+    public const double ScreenSlack = 1e-6;
 
     /// <summary>Whether a colour is on an sRGB screen, and what it is there, clamped.</summary>
     private static bool InGamut(

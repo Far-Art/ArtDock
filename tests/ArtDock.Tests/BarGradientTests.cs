@@ -111,11 +111,67 @@ public class BarGradientTests : IDisposable
             settings.BarPaint(settings.BarGradientColor));
     }
 
-    [Fact]
-    public void TheAxis_RunsAcrossTheBar_OrDownIt()
+    /// <summary>At a right angle to a side, the fade runs from edge to edge, as it always did.</summary>
+    [Theory]
+    [InlineData(0, 0, 0.5, 1, 0.5)]
+    [InlineData(90, 0.5, 0, 0.5, 1)]
+    [InlineData(180, 1, 0.5, 0, 0.5)]
+    [InlineData(270, 0.5, 1, 0.5, 0)]
+    public void AtARightAngle_TheFadeRunsEdgeToEdge(double angle, double x1, double y1, double x2, double y2)
     {
-        Assert.Equal((new Point(0, 0.5), new Point(1, 0.5)), BarPalette.GradientAxis(BarPalette.GradientDirection.Horizontal));
-        Assert.Equal((new Point(0.5, 0), new Point(0.5, 1)), BarPalette.GradientAxis(BarPalette.GradientDirection.Vertical));
+        var (start, end) = BarPalette.GradientEnds(angle, 900, 70);
+
+        Assert.Equal(x1, start.X, 9);
+        Assert.Equal(y1, start.Y, 9);
+        Assert.Equal(x2, end.X, 9);
+        Assert.Equal(y2, end.Y, 9);
+        Assert.True(BarPalette.AngleKeepsItsEnds(angle));
+    }
+
+    /// <summary>
+    /// The angle is the one seen on the screen: on a bar thirteen times wider than it is tall,
+    /// 30° in pixels is still 30°, and its line just reaches the bar's corners at its ends.
+    /// </summary>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(45)]
+    [InlineData(135)]
+    [InlineData(300)]
+    public void AnyOtherAngle_IsTheAngleOnTheScreen_AndReachesTheCorners(double angle)
+    {
+        const double width = 900, height = 70;
+        var (start, end) = BarPalette.GradientEnds(angle, width, height);
+
+        var dx = (end.X - start.X) * width;
+        var dy = (end.Y - start.Y) * height;
+        var seen = Math.Atan2(dy, dx) * 180 / Math.PI;
+        Assert.Equal(angle, (seen + 360) % 360, 6);
+
+        // Every corner falls between the ends — the farthest two exactly on them.
+        double Along(double x, double y) =>
+            (((x - (start.X * width)) * dx) + ((y - (start.Y * height)) * dy)) / ((dx * dx) + (dy * dy));
+        var corners = new[] { Along(0, 0), Along(width, 0), Along(0, height), Along(width, height) };
+        Assert.Equal(0, corners.Min(), 9);
+        Assert.Equal(1, corners.Max(), 9);
+        Assert.False(BarPalette.AngleKeepsItsEnds(angle));
+    }
+
+    [Theory]
+    [InlineData(-90, 270)]
+    [InlineData(720, 0)]
+    [InlineData(double.NaN, 0)]
+    public void TheAngle_IsBroughtIntoATurn(double given, double expected)
+    {
+        Assert.Equal(expected, BarPalette.Angle(given));
+    }
+
+    /// <summary>A file from before angles keeps the way its gradient ran.</summary>
+    [Fact]
+    public void AFileWithADirection_RunsAtItsAngle()
+    {
+        Assert.Equal(90, Read("""{ "BarGradientDirection": "Vertical" }""").GradientAngle);
+        Assert.Equal(0, Read("""{ "BarGradientDirection": "Horizontal" }""").GradientAngle);
+        Assert.Equal(37, Read("""{ "BarGradientDirection": "Vertical", "BarGradientAngle": 37 }""").GradientAngle);
     }
 
     [Fact]
@@ -133,12 +189,12 @@ public class BarGradientTests : IDisposable
 
         Assert.Equal(Painted(Color.FromRgb(0x10, 0x20, 0x30), 0.8), bar.BarFill);
         Assert.Equal(
-            (Painted(Color.FromRgb(0xFF, 0x88, 0x00), 0.8), BarPalette.GradientDirection.Vertical, BarPalette.DefaultMidpoint),
+            (Painted(Color.FromRgb(0xFF, 0x88, 0x00), 0.8), 90.0, BarPalette.DefaultMidpoint, BarPalette.GradientShape.Linear),
             bar.BarGradient);
 
-        // Only the direction changing is a change too.
-        bar.SetBarAppearance("#102030", 0.8, "#FF8800", BarPalette.GradientDirection.Horizontal);
-        Assert.Equal(BarPalette.GradientDirection.Horizontal, bar.BarGradient?.Direction);
+        // Only the angle changing is a change too.
+        bar.SetBarAppearance("#102030", 0.8, "#FF8800", angle: 37);
+        Assert.Equal(37, bar.BarGradient?.Angle);
 
         bar.SetBarAppearance("#102030", 0.8);
         Assert.Null(bar.BarGradient);

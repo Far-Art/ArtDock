@@ -25,16 +25,6 @@ public static class BarPalette
     public const double DefaultOpacity = 0.5;
 
     /// <summary>
-    /// Ready-made colours offered in the settings dialog, so choosing one does not require
-    /// knowing hex.
-    /// </summary>
-    public static readonly IReadOnlyList<string> Swatches =
-    [
-        "#1B1E2B", "#000000", "#2E3345", "#3A2B4C",
-        "#1E3330", "#3A2222", "#2B2418", "#E8EAF2"
-    ];
-
-    /// <summary>
     /// Reads <c>#RRGGBB</c> (or <c>#AARRGGBB</c>, or any name WPF knows), falling back to
     /// <see cref="Default"/>. Alpha is dropped: the bar's transparency is a separate setting,
     /// and letting a colour carry its own would make the two fight.
@@ -208,7 +198,10 @@ public static class BarPalette
     private static byte Shade(byte channel) =>
         (byte)Math.Round(channel * RimShade, MidpointRounding.AwayFromZero);
 
-    /// <summary>Which way a gradient bar runs, from its first colour to its second.</summary>
+    /// <summary>
+    /// Which way a gradient bar ran before it ran at any angle: read from files and presets of
+    /// then, as <see cref="AngleOf"/> turns it into one.
+    /// </summary>
     public enum GradientDirection
     {
         /// <summary>From the bar's left end to its right.</summary>
@@ -243,13 +236,114 @@ public static class BarPalette
     }
 
     /// <summary>
-    /// Where a gradient starts and ends across a box, as fractions of it, 0 to 1 — the way
-    /// WPF's relative brushes take them.
+    /// The shape a gradient bar fades in: along a line, at its angle, or out from the bar's
+    /// middle in a circle.
     /// </summary>
-    public static (System.Windows.Point Start, System.Windows.Point End) GradientAxis(GradientDirection direction) =>
-        direction == GradientDirection.Vertical
-            ? (new System.Windows.Point(0.5, 0), new System.Windows.Point(0.5, 1))
-            : (new System.Windows.Point(0, 0.5), new System.Windows.Point(1, 0.5));
+    public enum GradientShape
+    {
+        /// <summary>Along a straight line, at the gradient's angle.</summary>
+        Linear,
+
+        /// <summary>Out from the middle in a circle, round as it is seen on the screen.</summary>
+        Circle
+    }
+
+    /// <summary>
+    /// A shape by its name, as the settings file stores it; anything else is
+    /// <see cref="GradientShape.Linear"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>Ellipse</c> was offered for a day, 2026-11-30, and taken out again, asked for; a file or
+    /// preset that holds it reads as the circle, the round shape that is left.
+    /// </remarks>
+    public static GradientShape ShapeOf(string? name) =>
+        string.Equals(name, "Ellipse", StringComparison.OrdinalIgnoreCase)
+            ? GradientShape.Circle
+            : Enum.TryParse<GradientShape>(name, ignoreCase: true, out var shape) && Enum.IsDefined(shape)
+                ? shape
+                : GradientShape.Linear;
+
+    /// <summary>
+    /// The gradient's two ends, and where they meet, the way round they are painted: as they are,
+    /// or — <paramref name="inverted"/> — each end in the other's place, colour and opacity both,
+    /// with the midpoint mirrored, so the colours still meet in the same place on the bar.
+    /// </summary>
+    /// <remarks>Asked for on 2026-11-30: a switch to invert the gradient.</remarks>
+    public static (T Start, T End, double Midpoint) Inverted<T>(T start, T end, double midpoint, bool inverted) =>
+        inverted ? (end, start, Midpoint(1 - midpoint)) : (start, end, Midpoint(midpoint));
+
+    /// <summary>
+    /// The radii, in the box's own pixels, of a round gradient centred in a box
+    /// <paramref name="width"/> by <paramref name="height"/>: reaching just to its corners, as the
+    /// linear fade's ends do (<see cref="GradientEnds"/>).
+    /// </summary>
+    /// <remarks>
+    /// A circle to the corners is half the box's diagonal either way — round as it is seen, not
+    /// in fractions of the box. On a bar many times wider than tall it is a fade from the middle
+    /// out to the ends, hardly changing from top to bottom.
+    /// </remarks>
+    public static (double X, double Y) GradientRadii(GradientShape shape, double width, double height)
+    {
+        width = width > 0 && double.IsFinite(width) ? width : 1;
+        height = height > 0 && double.IsFinite(height) ? height : 1;
+        var radius = Math.Sqrt((width * width) + (height * height)) / 2;
+        return (radius, radius);
+    }
+
+    /// <summary>
+    /// Whether a gradient falls across a box the same way whatever the box's size, so its brush
+    /// need not be made again as the bar grows: a line at a right angle to a side. Not a circle,
+    /// whose radius is the box's.
+    /// </summary>
+    public static bool KeepsItsPlace(GradientShape shape, double angle) =>
+        shape == GradientShape.Linear && AngleKeepsItsEnds(angle);
+
+    /// <summary>The angle a direction of before ran at: left to right is 0°, top to bottom 90°.</summary>
+    public static double AngleOf(GradientDirection direction) =>
+        direction == GradientDirection.Vertical ? 90 : 0;
+
+    /// <summary>An angle in degrees brought to 0 up to 360; anything unreadable is 0°, left to right.</summary>
+    public static double Angle(double? degrees) =>
+        degrees is { } value && double.IsFinite(value) ? ((value % 360) + 360) % 360 : 0;
+
+    /// <summary>
+    /// Where a gradient at <paramref name="angle"/> starts and ends across a box
+    /// <paramref name="width"/> by <paramref name="height"/>, as fractions of it — the way WPF's
+    /// relative brushes take them.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The angle is turned clockwise from left to right, as the screen's are: 0° runs left to
+    /// right, 90° top to bottom, 180° right to left, 270° bottom to top.
+    /// </para>
+    /// <para>
+    /// It is the angle seen on the screen, not one in fractions of the box: a bar is many times
+    /// wider than it is tall, and 45° in fractions of it is a line far flatter than 45°. So the
+    /// line is laid at the true angle through the middle, and made just long enough for the
+    /// corners to fall at its two ends, as CSS lays a linear gradient — every point of the bar
+    /// is then on the fade, and the fade is all on the bar. Which is why the ends depend on the
+    /// box's size, and are worked out again as the bar grows.
+    /// </para>
+    /// </remarks>
+    public static (System.Windows.Point Start, System.Windows.Point End) GradientEnds(double angle, double width, double height)
+    {
+        width = width > 0 && double.IsFinite(width) ? width : 1;
+        height = height > 0 && double.IsFinite(height) ? height : 1;
+        var radians = Angle(angle) * Math.PI / 180;
+        var (cos, sin) = (Math.Cos(radians), Math.Sin(radians));
+
+        // Half the line's length, in the box's own pixels, then as fractions of each side.
+        var half = ((Math.Abs(width * cos)) + Math.Abs(height * sin)) / 2;
+        var across = cos * half / width;
+        var down = sin * half / height;
+        return (new System.Windows.Point(0.5 - across, 0.5 - down), new System.Windows.Point(0.5 + across, 0.5 + down));
+    }
+
+    /// <summary>
+    /// Whether a gradient's ends fall at the same fractions of a box whatever its size: at a
+    /// right angle to a side, the line runs from edge to edge, as the box grows or not.
+    /// </summary>
+    public static bool AngleKeepsItsEnds(double angle) => Math.Abs(Math.IEEERemainder(Angle(angle), 90)) < 1e-9;
 
     /// <summary>
     /// Formats a colour in OKLCH the way the settings file stores it, as CSS writes it:

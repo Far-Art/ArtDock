@@ -173,7 +173,10 @@ public sealed class DockBar : Canvas
     /// the stock colour: the dock did not paint what its settings said until one of them was
     /// changed, and then never went back.
     /// </summary>
-    private Brush _barFill = Fill(BarPalette.Default, BarPalette.DefaultOpacity, end: null, BarPalette.GradientDirection.Horizontal);
+    private Brush _barFill = Fill(BarPalette.Default, BarPalette.DefaultOpacity, end: null, angle: 0);
+
+    /// <summary>The bar's size <see cref="_barFill"/> was made for, while it is a gradient at an angle that depends on it.</summary>
+    private Size _barFillSize;
 
     /// <summary>The colour a gradient bar ends in, or null for a bar of one colour.</summary>
     private Color? _barEnd;
@@ -184,7 +187,11 @@ public sealed class DockBar : Canvas
     /// <summary>Where along a gradient bar its colours meet half and half, 0 to 1.</summary>
     private double _barMidpoint = BarPalette.DefaultMidpoint;
 
-    private BarPalette.GradientDirection _barDirection = BarPalette.GradientDirection.Horizontal;
+    /// <summary>The angle a gradient bar runs at, in degrees clockwise from left to right.</summary>
+    private double _barAngle;
+
+    /// <summary>The shape a gradient bar fades in.</summary>
+    private BarPalette.GradientShape _barShape;
 
     /// <summary>
     /// The bar's fill as it is painted: its colour, at its opacity — where a gradient starts.
@@ -195,8 +202,8 @@ public sealed class DockBar : Canvas
     /// Where a gradient bar's fill ends, at its own opacity, which way it runs, and where along
     /// it the colours meet; null for a bar of one colour.
     /// </summary>
-    public (Color End, BarPalette.GradientDirection Direction, double Midpoint)? BarGradient =>
-        _barEnd is { } end ? (Painted(end, _barEndOpacity), _barDirection, _barMidpoint) : null;
+    public (Color End, double Angle, double Midpoint, BarPalette.GradientShape Shape)? BarGradient =>
+        _barEnd is { } end ? (Painted(end, _barEndOpacity), _barAngle, _barMidpoint, _barShape) : null;
 
     private DockLayout _layout;
 
@@ -2293,21 +2300,33 @@ public sealed class DockBar : Canvas
 
     /// <summary>Sets the bar's fill colour and how opaque it is, 0 to 1.</summary>
     public void SetBarAppearance(string? color, double opacity) =>
-        SetBarAppearance(color, opacity, gradientEnd: null, BarPalette.GradientDirection.Horizontal);
+        SetBarAppearance(color, opacity, gradientEnd: null, angle: 0);
 
-    /// <summary>
-    /// Sets the bar's fill: a colour, or a gradient from it to <paramref name="gradientEnd"/>
-    /// along <paramref name="direction"/>, and how opaque each is, 0 to 1 — the end at
-    /// <paramref name="endOpacity"/>, or at the start's when it is not given.
-    /// </summary>
+    /// <summary>As the angled overload, for a gradient run the way <paramref name="direction"/> ran.</summary>
     public void SetBarAppearance(
         string? color,
         double opacity,
         string? gradientEnd,
         BarPalette.GradientDirection direction,
         double? endOpacity = null,
-        double? midpoint = null)
+        double? midpoint = null) =>
+        SetBarAppearance(color, opacity, gradientEnd, BarPalette.AngleOf(direction), endOpacity, midpoint);
+
+    /// <summary>
+    /// Sets the bar's fill: a colour, or a gradient from it to <paramref name="gradientEnd"/> at
+    /// <paramref name="angle"/> degrees, clockwise from left to right, and how opaque each is, 0
+    /// to 1 — the end at <paramref name="endOpacity"/>, or at the start's when it is not given.
+    /// </summary>
+    public void SetBarAppearance(
+        string? color,
+        double opacity,
+        string? gradientEnd,
+        double angle,
+        double? endOpacity = null,
+        double? midpoint = null,
+        BarPalette.GradientShape shape = BarPalette.GradientShape.Linear)
     {
+        angle = BarPalette.Angle(angle);
         var resolved = BarPalette.Parse(color);
         var clamped = Math.Clamp(opacity, 0, 1);
         var endClamped = Math.Clamp(endOpacity ?? opacity, 0, 1);
@@ -2324,7 +2343,8 @@ public sealed class DockBar : Canvas
             && Math.Abs(clamped - _barOpacity) < 0.001
             && end == _barEnd
             && (end is null
-                || (direction == _barDirection
+                || (Math.Abs(angle - _barAngle) < 0.001
+                    && shape == _barShape
                     && Math.Abs(endClamped - _barEndOpacity) < 0.001
                     && Math.Abs(middle - _barMidpoint) < 0.001)))
         {
@@ -2335,9 +2355,10 @@ public sealed class DockBar : Canvas
         _barOpacity = clamped;
         _barEnd = end;
         _barEndOpacity = endClamped;
-        _barDirection = direction;
+        _barAngle = angle;
+        _barShape = shape;
         _barMidpoint = middle;
-        _barFill = Fill(resolved, clamped, end, direction, endClamped, middle);
+        _barFill = Fill(resolved, clamped, end, angle, endClamped, middle, _barFillSize, shape);
         _rimPen = null;
         InvalidateVisual();
     }
@@ -2357,18 +2378,26 @@ public sealed class DockBar : Canvas
         Color color,
         double opacity,
         Color? end,
-        BarPalette.GradientDirection direction,
+        double angle,
         double? endOpacity = null,
-        double midpoint = BarPalette.DefaultMidpoint)
+        double midpoint = BarPalette.DefaultMidpoint,
+        Size size = default,
+        BarPalette.GradientShape shape = BarPalette.GradientShape.Linear)
     {
         if (end is not { } last)
         {
             return Frozen(Painted(color, opacity));
         }
 
+        if (shape != BarPalette.GradientShape.Linear)
+        {
+            return Round(color, opacity, last, endOpacity ?? opacity, midpoint, size, shape);
+        }
+
         // Relative to the bar's own bounds, so the gradient stretches with the bar as the wave
-        // grows it rather than being cut off at its resting width.
-        var (start, finish) = BarPalette.GradientAxis(direction);
+        // grows it rather than being cut off at its resting width — at the angle seen on the
+        // screen, for the bar's size (BarPalette.GradientEnds).
+        var (start, finish) = BarPalette.GradientEnds(angle, size.Width, size.Height);
         // Three stops: the ends, and the colour halfway between them where the slider puts the
         // middle — which, at the middle, is the even fade two stops make.
         var first = Painted(color, opacity);
@@ -2386,6 +2415,56 @@ public sealed class DockBar : Canvas
         };
         brush.Freeze();
         return brush;
+    }
+
+    /// <summary>
+    /// A round gradient's brush: out from the bar's middle to its corners, in a circle or in an
+    /// ellipse of the bar's proportions (<see cref="BarPalette.GradientRadii"/>), through the same
+    /// three stops as the linear one.
+    /// </summary>
+    private static Brush Round(
+        Color color, double opacity, Color last, double endOpacity, double midpoint, Size size, BarPalette.GradientShape shape)
+    {
+        var first = Painted(color, opacity);
+        var final = Painted(last, endOpacity);
+        var width = size.Width > 0 ? size.Width : 1;
+        var height = size.Height > 0 ? size.Height : 1;
+        var (radiusX, radiusY) = BarPalette.GradientRadii(shape, width, height);
+        var brush = new RadialGradientBrush(
+            [
+                new GradientStop(first, 0),
+                new GradientStop(BarPalette.Midway(first, final), midpoint),
+                new GradientStop(final, 1)
+            ])
+        {
+            MappingMode = BrushMappingMode.RelativeToBoundingBox,
+            Center = new Point(0.5, 0.5),
+            GradientOrigin = new Point(0.5, 0.5),
+            RadiusX = radiusX / width,
+            RadiusY = radiusY / height
+        };
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// The bar's fill for a bar of <paramref name="size"/>: the one made, unless it is a gradient
+    /// that falls across the bar differently as the bar grows — a line at an angle, or a circle —
+    /// when it is made again for the size, by the half pixel, so the wave's every frame does not
+    /// make one.
+    /// </summary>
+    private Brush FillFor(Size size)
+    {
+        if (_barEnd is not { } end
+            || BarPalette.KeepsItsPlace(_barShape, _barAngle)
+            || (Math.Abs(size.Width - _barFillSize.Width) < 0.5 && Math.Abs(size.Height - _barFillSize.Height) < 0.5))
+        {
+            return _barFill;
+        }
+
+        _barFillSize = size;
+        _barFill = Fill(_barColor, _barOpacity, end, _barAngle, _barEndOpacity, _barMidpoint, size, _barShape);
+        return _barFill;
     }
 
     /// <summary>
@@ -4444,7 +4523,7 @@ public sealed class DockBar : Canvas
         // inside the bar's bounds. Not the one inset shape filled and stroked, as it was: that
         // stopped the fill at the rim's middle, so the rim's outer half lay on the desktop — on a
         // white one, a light line round a dark bar.
-        drawingContext.DrawGeometry(_barFill, pen: null, BarOutline.Geometry(bar, radius, Metrics.Corners));
+        drawingContext.DrawGeometry(FillFor(bar.Size), pen: null, BarOutline.Geometry(bar, radius, Metrics.Corners));
 
         var pen = RimPen();
         var inset = pen.Thickness / 2;

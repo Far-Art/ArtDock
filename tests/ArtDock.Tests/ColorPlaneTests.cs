@@ -46,6 +46,22 @@ public class ColorPlaneTests
         Assert.True(mappedChroma <= edge + 0.002);
     }
 
+    /// <summary>
+    /// sRGB's corners count as shown — pure blue, whose Oklab round trip misses by a few
+    /// ten-millionths — and near-black colours past the edge do not, so the square dims them.
+    /// </summary>
+    [Fact]
+    public void SrgbsCorners_AreShown_AndNoBlackPastTheEdgeIs()
+    {
+        foreach (var (r, g, b) in new[] { (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 1.0, 1.0) })
+        {
+            var (l, chroma, hue) = ColorSpaces.ToOklch(r, g, b);
+            Assert.True(ColorSpaces.IsOnScreen(l, chroma, hue));
+        }
+
+        Assert.False(ColorSpaces.IsOnScreen(0.02, 0.05, 30));
+    }
+
     [Fact]
     public void TheOklchSquare_HasAnEdge_AndTheHslSquareDoesNot() => OnStaThread(() =>
     {

@@ -9,10 +9,11 @@ namespace ArtDock.Services;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Each part but the colour may be missing, and a missing part is left as it is when the preset
-/// is applied: a colour saved before presets held the whole look — in
-/// <see cref="DockSettings.CustomColors"/>, which every older dock wrote — comes back as a
-/// preset of its colour alone, and does what it always did.
+/// Each part but the colour may be missing. A preset of a colour alone — a ready-made colour, or
+/// one saved before presets held the whole look, in <see cref="DockSettings.CustomColors"/>,
+/// which every older dock wrote — is a bar of that colour: applied, it sets the colour and takes
+/// the gradient off, as asked on 2026-11-30, when it had left a gradient running from the new
+/// colour into the old end. Its opacity and blur are not a colour's, and are left as they are.
 /// </para>
 /// <para>
 /// A record, so two presets of the same look are equal, and saving a look already kept moves it
@@ -30,8 +31,26 @@ public sealed record AppearancePreset
     /// <summary>The colour the gradient ends in, written as <see cref="Color"/> is; null to leave it.</summary>
     public string? GradientColor { get; set; }
 
-    /// <summary>Which way the gradient runs, by name, as <see cref="DockSettings.BarGradientDirection"/>.</summary>
+    /// <summary>
+    /// Which way the gradient ran, by name, in a preset saved before it ran at any angle; read
+    /// where <see cref="GradientAngle"/> is missing.
+    /// </summary>
     public string? GradientDirection { get; set; }
+
+    /// <summary>The angle the gradient runs at, in degrees clockwise from left to right; null to leave it.</summary>
+    public double? GradientAngle { get; set; }
+
+    /// <summary>
+    /// Whether the gradient is painted the other way round; null to leave it — and, in a look
+    /// saved before it could be, not.
+    /// </summary>
+    public bool? GradientInverted { get; set; }
+
+    /// <summary>
+    /// The shape the gradient fades in, by name, as <see cref="DockSettings.BarGradientShape"/>;
+    /// null to leave it — and, in a look saved before there were shapes, a line.
+    /// </summary>
+    public string? GradientShape { get; set; }
 
     /// <summary>The bar's opacity, 0 to 1 — where a gradient starts; null to leave it.</summary>
     public double? Opacity { get; set; }
@@ -60,7 +79,9 @@ public sealed record AppearancePreset
         Color = settings.ExactBarColor,
         Gradient = settings.BarGradient,
         GradientColor = settings.ExactBarGradientColor,
-        GradientDirection = settings.GradientDirection.ToString(),
+        GradientAngle = Math.Round(settings.GradientAngle),
+        GradientShape = settings.GradientShape.ToString(),
+        GradientInverted = settings.BarGradientInverted,
 
         // To the slider's own step, so the same look saved twice is the same preset.
         Opacity = Math.Round(Math.Clamp(settings.BarOpacity, 0, 1), 2),
@@ -82,19 +103,35 @@ public sealed record AppearancePreset
     {
         SetColor(Color, hex => settings.BarColor = hex, oklch => settings.BarColorOklch = oklch);
 
-        if (Gradient is { } gradient)
-        {
-            settings.BarGradient = gradient;
-        }
+        // A colour alone is a bar of that colour, with no gradient.
+        settings.BarGradient = Gradient ?? false;
 
         if (GradientColor is { } end)
         {
             SetColor(end, hex => settings.BarGradientColor = hex, oklch => settings.BarGradientColorOklch = oklch);
         }
 
-        if (GradientDirection is { } direction)
+        if ((GradientShape ?? (IsWholeLook ? nameof(BarPalette.GradientShape.Linear) : null)) is { } shape)
         {
-            settings.BarGradientDirection = direction;
+            settings.BarGradientShape = BarPalette.ShapeOf(shape).ToString();
+        }
+
+        if ((GradientInverted ?? (IsWholeLook ? false : null)) is { } inverted)
+        {
+            settings.BarGradientInverted = inverted;
+        }
+
+        // The angle, or — for a look saved before there was one — the way it ran then.
+        if (GradientAngle is { } angle)
+        {
+            settings.BarGradientAngle = BarPalette.Angle(angle);
+        }
+        else if (GradientDirection is { } direction)
+        {
+            settings.BarGradientAngle = BarPalette.AngleOf(
+                Enum.TryParse<BarPalette.GradientDirection>(direction, ignoreCase: true, out var ran)
+                    ? ran
+                    : BarPalette.GradientDirection.Horizontal);
         }
 
         if (Opacity is { } opacity)

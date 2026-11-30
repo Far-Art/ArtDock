@@ -134,8 +134,10 @@ public sealed class ColorPlane : FrameworkElement
                 if (oklch)
                 {
                     var chroma = across * ColorSpaces.MaxChroma;
-                    outside = chroma > reach[row];
-                    (r, g, b) = ColorSpaces.FromOklch(lightness, Math.Min(chroma, reach[row]), hue);
+                    // Past the row's edge and not a colour the screen shows: near blue, whose hue
+                    // bends, a little of what lies past the edge can still be shown, and picked.
+                    outside = chroma > reach[row] && !ColorSpaces.IsOnScreen(lightness, chroma, hue);
+                    (r, g, b) = ColorSpaces.FromOklch(lightness, outside ? reach[row] : chroma, hue);
                 }
                 else
                 {

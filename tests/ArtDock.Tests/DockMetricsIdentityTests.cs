@@ -64,6 +64,6 @@ public class DockMetricsIdentityTests
     [Fact]
     public void SavedColours_AreCappedAtTheWidthOfTheStockRow()
     {
-        Assert.Equal(DockSettings.MaxCustomColors, BarPalette.Swatches.Count);
+        Assert.All(ReadyMadeLooks.Sections, section => Assert.Equal(DockSettings.MaxCustomColors, section.Looks.Count));
     }
 }

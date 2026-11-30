@@ -35,6 +35,10 @@ public static class SettingsFingerprint
             copy.PinnedApps = [];
         }
 
+        // Saved as they are made and removed (SettingsWindow.KeepPresetsNow), so never unsaved.
+        copy.AppearancePresets = null;
+        copy.CustomColors = [];
+
         return JsonSerializer.Serialize(copy, DockSettingsContext.Default.DockSettings);
     }
 }

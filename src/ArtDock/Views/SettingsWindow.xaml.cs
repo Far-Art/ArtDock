@@ -235,7 +235,7 @@ public sealed partial class SettingsWindow : Window
         // is the one source of truth without the picker walking away from the pointer.
         BarChannels.ColorPicked += (_, color) => BarColorBox.Text = BarPalette.ToHex(color);
         GradientChannels.ColorPicked += (_, color) => GradientColorBox.Text = BarPalette.ToHex(color);
-        FillGradientDirectionBox();
+        FillGradientShapeBox();
 
         LoadFrom(store.Current);
         WireEvents();
@@ -325,7 +325,10 @@ public sealed partial class SettingsWindow : Window
         TaskbarColorCheck.IsChecked = settings.UseTaskbarColor;
         GradientCheck.IsChecked = settings.BarGradient;
         ShowStoredColor(settings.ExactBarGradientColor, GradientColorBox, GradientChannels);
-        GradientDirectionBox.SelectedIndex = GradientDirections.IndexOf(settings.GradientDirection);
+        GradientAngleSlider.Value = settings.GradientAngle;
+        GradientShapeBox.SelectedIndex = GradientShapes.IndexOf(settings.GradientShape);
+        GradientInvertCheck.IsChecked = settings.BarGradientInverted;
+        ShowGradientRows();
         GradientOpacitySlider.Value = settings.GradientOpacity;
         GradientMidpointSlider.Value = settings.GradientMidpoint;
         BlurCheck.IsChecked = settings.BlurBackground;
@@ -494,9 +497,12 @@ public sealed partial class SettingsWindow : Window
         };
         GradientOpacitySlider.ValueChanged += (_, _) => Preview();
         GradientMidpointSlider.ValueChanged += (_, _) => Preview();
-        GradientDirectionBox.SelectionChanged += (_, _) =>
+        GradientAngleSlider.ValueChanged += (_, _) => Preview();
+        GradientInvertCheck.Checked += (_, _) => Preview();
+        GradientInvertCheck.Unchecked += (_, _) => Preview();
+        GradientShapeBox.SelectionChanged += (_, _) =>
         {
-            RefreshGradientPreview();
+            ShowGradientRows();
             Preview();
         };
         SaveColorButton.Click += (_, _) => SaveCurrentLook();
@@ -696,7 +702,9 @@ public sealed partial class SettingsWindow : Window
             BarGradient = GradientCheck.IsChecked == true,
             BarGradientColorOklch = StoredColor(GradientChannels),
             BarGradientColor = BarPalette.ToHex(BarPalette.Parse(StoredColor(GradientChannels))),
-            BarGradientDirection = SelectedGradientDirection.ToString(),
+            BarGradientAngle = Math.Round(GradientAngleSlider.Value),
+            BarGradientShape = SelectedGradientShape.ToString(),
+            BarGradientInverted = GradientInvertCheck.IsChecked == true,
             BarGradientOpacity = GradientOpacitySlider.Value,
 
             // To the slider's step, as the edge offset is: its sum of hundredths carries residue.
@@ -978,17 +986,45 @@ public sealed partial class SettingsWindow : Window
     }
 
     /// <summary>Fills the colour swatches from the shared palette.</summary>
+    /// <summary>
+    /// Fills the ready-made rows, one for each mood, headed by its name in the language in force:
+    /// four solids, a gap, and four gradients.
+    /// </summary>
     private void BuildSwatches()
     {
-        foreach (var hex in BarPalette.Swatches)
+        ReadyMadePanel.Children.Clear();
+
+        foreach (var section in ReadyMadeLooks.Sections)
         {
-            SwatchPanel.Children.Add(BuildSwatch(hex));
+            ReadyMadePanel.Children.Add(new TextBlock
+            {
+                Text = Localizer.Get(section.NameKey),
+                Margin = new Thickness(0, 8, 0, 6),
+                Style = (Style)FindResource("Hint")
+            });
+
+            var row = new WrapPanel();
+            for (var i = 0; i < section.Looks.Count; i++)
+            {
+                var ready = section.Looks[i];
+                var swatch = BuildSwatch(ready.Look, removable: false, Localizer.Get(ready.NameKey));
+
+                // The gradients set a little apart from the solids, so the row reads as two halves.
+                if (i == ReadyMadeSection.SolidCount)
+                {
+                    swatch.Margin = new Thickness(swatch.Margin.Left + 12, swatch.Margin.Top, swatch.Margin.Right, swatch.Margin.Bottom);
+                }
+
+                row.Children.Add(swatch);
+            }
+
+            ReadyMadePanel.Children.Add(row);
         }
     }
 
     /// <summary>
-    /// One swatch button: a ready-made colour, or — <paramref name="preset"/> given — a look the
-    /// user has kept, which puts back the whole look and can also be removed.
+    /// One swatch button, which puts its look on the bar exactly: a ready-made one, named, or one
+    /// the user has kept, which can also be removed.
     /// </summary>
     /// <remarks>
     /// Removal is on the right-click menu rather than on a delete button beside every
@@ -996,12 +1032,13 @@ public sealed partial class SettingsWindow : Window
     /// it to carry an affordance used once in a while would cost more than it gives. The
     /// tooltip says so, since a gesture nothing mentions is a gesture nobody finds.
     /// </remarks>
-    private Button BuildSwatch(string hex, AppearancePreset? preset = null)
+    private Button BuildSwatch(AppearancePreset preset, bool removable, string? title = null)
     {
-        var saved = preset is not null;
-        var fill = preset is null ? new SolidColorBrush(BarPalette.Parse(hex)) : PresetFill(preset);
+        var fill = PresetFill(preset);
         fill.Freeze();
-        var name = preset is null ? hex : Describe(preset);
+        var name = title is null
+            ? Describe(preset)
+            : Localizer.Format("Settings.Appearance.ReadyMade.Tip", title, Describe(preset));
 
         var swatch = new Button
         {
@@ -1011,7 +1048,7 @@ public sealed partial class SettingsWindow : Window
             Height = 40,
             Margin = new Thickness(0, 0, 8, 8),
             Padding = new Thickness(0),
-            ToolTip = saved ? Localizer.Format("Settings.Appearance.SavedSwatch.Tip", name) : name,
+            ToolTip = removable ? Localizer.Format("Settings.Appearance.SavedSwatch.Tip", name) : name,
 
             // The colour lives in a child rather than in the button's own Background,
             // which the default template repaints on hover. Sized explicitly because the
@@ -1019,30 +1056,20 @@ public sealed partial class SettingsWindow : Window
             // nothing — which is exactly as visible as it sounds.
             Content = new Border
             {
-                Width = 50,
-                Height = 30,
+                Width = SwatchFill.Width,
+                Height = SwatchFill.Height,
                 Background = fill,
                 CornerRadius = new CornerRadius(5)
             }
         };
 
-        swatch.Click += (_, _) =>
-        {
-            if (preset is null)
-            {
-                BarColorBox.Text = hex;
-            }
-            else
-            {
-                ApplyPreset(preset);
-            }
-        };
+        swatch.Click += (_, _) => ApplyPreset(preset);
 
         // A swatch shows nothing but its colours, so a screen reader has only this to say: the
-        // colour as the box beside it takes one, or the look, and for a saved one how to remove it.
+        // look's name and colours, and for a saved one how to remove it.
         System.Windows.Automation.AutomationProperties.SetName(swatch, name);
 
-        if (preset is not null)
+        if (removable)
         {
             System.Windows.Automation.AutomationProperties.SetHelpText(
                 swatch, Localizer.Format("Settings.Appearance.SavedSwatch.Tip", name));
@@ -1110,28 +1137,36 @@ public sealed partial class SettingsWindow : Window
 
     // ---- the gradient --------------------------------------------------------
 
-    /// <summary>The directions the list offers, in the order it shows them.</summary>
-    private static readonly List<BarPalette.GradientDirection> GradientDirections =
-        [BarPalette.GradientDirection.Horizontal, BarPalette.GradientDirection.Vertical];
+    /// <summary>The shapes the list offers, in the order it shows them.</summary>
+    private static readonly List<BarPalette.GradientShape> GradientShapes =
+        [BarPalette.GradientShape.Linear, BarPalette.GradientShape.Circle];
 
-    private BarPalette.GradientDirection SelectedGradientDirection =>
-        GradientDirections[Math.Clamp(GradientDirectionBox.SelectedIndex, 0, GradientDirections.Count - 1)];
+    private BarPalette.GradientShape SelectedGradientShape =>
+        GradientShapes[Math.Clamp(GradientShapeBox.SelectedIndex, 0, GradientShapes.Count - 1)];
 
-    /// <summary>Fills the direction list in the language in force, keeping its choice.</summary>
-    private void FillGradientDirectionBox()
+    /// <summary>Fills the shape list in the language in force, keeping its choice.</summary>
+    private void FillGradientShapeBox()
     {
-        var selected = Math.Max(0, GradientDirectionBox.SelectedIndex);
+        var selected = Math.Max(0, GradientShapeBox.SelectedIndex);
 
-        GradientDirectionBox.Items.Clear();
-        foreach (var direction in GradientDirections)
+        GradientShapeBox.Items.Clear();
+        foreach (var shape in GradientShapes)
         {
-            GradientDirectionBox.Items.Add(Localizer.Get(direction == BarPalette.GradientDirection.Vertical
-                ? "Settings.Appearance.GradientDirection.Vertical"
-                : "Settings.Appearance.GradientDirection.Horizontal"));
+            GradientShapeBox.Items.Add(Localizer.Get(shape switch
+            {
+                BarPalette.GradientShape.Circle => "Settings.Appearance.GradientShape.Circle",
+                _ => "Settings.Appearance.GradientShape.Linear"
+            }));
         }
 
-        GradientDirectionBox.SelectedIndex = selected;
+        GradientShapeBox.SelectedIndex = selected;
     }
+
+    /// <summary>Shows the angle's row for a line, which is all that has an angle.</summary>
+    private void ShowGradientRows() =>
+        GradientAngleRow.Visibility = SelectedGradientShape == BarPalette.GradientShape.Linear
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
     /// <summary>
     /// Shows the end colour itself beside its box, as the colour's swatch shows the colour, and
@@ -1175,6 +1210,10 @@ public sealed partial class SettingsWindow : Window
         // while it is on.
         GradientCard.IsEnabled = manual;
         PresetsCard.IsEnabled = manual;
+
+        // And the card they are in, header and all, as the presets' is: what it holds is set
+        // aside, so it does not open either.
+        CustomizationCard.IsEnabled = manual;
         GradientPanel.Visibility = GradientCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         UpdateNoGpuControls();
     }
@@ -1216,7 +1255,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         BuildSavedSwatches();
-        Preview();
+        KeepPresetsNow();
     }
 
     private void RemovePreset(AppearancePreset preset)
@@ -1227,6 +1266,42 @@ public sealed partial class SettingsWindow : Window
         }
 
         BuildSavedSwatches();
+        KeepPresetsNow();
+    }
+
+    /// <summary>
+    /// Writes the kept looks to the settings at once, and nothing else of the page: saving or
+    /// removing a look is done when it is clicked, as asked on 2026-11-30 — Cancel used to take a
+    /// look just saved away with everything else.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The settings as stored, with these looks put in, so whatever else is changed on the page is
+    /// still the user's to save or cancel. The dialog's own following of the store — for pins the
+    /// dock changes — is told this is no change of its (<see cref="_loading"/>), or it would clear
+    /// the Items page's history for nothing.
+    /// </para>
+    /// <para>
+    /// The dock puts on what is saved, which is not what is being previewed, so the preview is
+    /// handed back straight after, in the same pass — before anything is drawn.
+    /// </para>
+    /// </remarks>
+    private void KeepPresetsNow()
+    {
+        var stored = _store.Current.Clone();
+        stored.KeepPresets(_presets);
+
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            _store.Save(stored);
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+
         Preview();
     }
 
@@ -1243,7 +1318,10 @@ public sealed partial class SettingsWindow : Window
         ShowStoredColor(look.ExactBarColor, BarColorBox, BarChannels);
         GradientCheck.IsChecked = look.BarGradient;
         ShowStoredColor(look.ExactBarGradientColor, GradientColorBox, GradientChannels);
-        GradientDirectionBox.SelectedIndex = GradientDirections.IndexOf(look.GradientDirection);
+        GradientAngleSlider.Value = look.GradientAngle;
+        GradientShapeBox.SelectedIndex = GradientShapes.IndexOf(look.GradientShape);
+        GradientInvertCheck.IsChecked = look.BarGradientInverted;
+        ShowGradientRows();
         OpacitySlider.Value = look.BarOpacity;
         GradientOpacitySlider.Value = look.GradientOpacity;
         GradientMidpointSlider.Value = look.GradientMidpoint;
@@ -1274,21 +1352,44 @@ public sealed partial class SettingsWindow : Window
             return new SolidColorBrush(start);
         }
 
-        var last = At(end, preset.GradientOpacity ?? preset.Opacity);
-        return new LinearGradientBrush(
-            [
-                new GradientStop(start, 0),
-                new GradientStop(BarPalette.Midway(start, last), BarPalette.Midpoint(preset.GradientMidpoint)),
-                new GradientStop(last, 1)
-            ],
-            DirectionOf(preset));
+        // At the angle as the swatch shows it, as the bar's is laid at the angle the bar shows,
+        // and the way round the bar has it.
+        var (first, last, midpoint) = BarPalette.Inverted(
+            start,
+            At(end, preset.GradientOpacity ?? preset.Opacity),
+            BarPalette.Midpoint(preset.GradientMidpoint),
+            preset.GradientInverted == true);
+        start = first;
+        var stops = new GradientStopCollection
+        {
+            new GradientStop(start, 0),
+            new GradientStop(BarPalette.Midway(start, last), midpoint),
+            new GradientStop(last, 1)
+        };
+        if (BarPalette.ShapeOf(preset.GradientShape) is var shape and not BarPalette.GradientShape.Linear)
+        {
+            var (radiusX, radiusY) = BarPalette.GradientRadii(shape, SwatchFill.Width, SwatchFill.Height);
+            return new RadialGradientBrush(stops)
+            {
+                RadiusX = radiusX / SwatchFill.Width,
+                RadiusY = radiusY / SwatchFill.Height
+            };
+        }
+
+        var (from, to) = BarPalette.GradientEnds(AngleOf(preset), SwatchFill.Width, SwatchFill.Height);
+        return new LinearGradientBrush(stops, from, to);
     }
 
-    /// <summary>The angle a swatch's fade runs at, as the bar's runs.</summary>
-    private static double DirectionOf(AppearancePreset preset) =>
-        string.Equals(preset.GradientDirection, nameof(BarPalette.GradientDirection.Vertical), StringComparison.OrdinalIgnoreCase)
-            ? 90
-            : 0;
+    /// <summary>The size of a swatch's colour, which a preset's fade is laid across.</summary>
+    private static readonly Size SwatchFill = new(50, 30);
+
+    /// <summary>The angle a preset's fade runs at: its own, or the way it ran before there were angles.</summary>
+    private static double AngleOf(AppearancePreset preset)
+    {
+        var settings = new DockSettings { BarGradientDirection = preset.GradientDirection ?? "" };
+        settings.BarGradientAngle = preset.GradientAngle;
+        return settings.GradientAngle;
+    }
 
     /// <summary>
     /// A kept look in words, for its tooltip and a screen reader: its colour, or the two it fades
@@ -1320,6 +1421,22 @@ public sealed partial class SettingsWindow : Window
                 "Settings.Appearance.Preset.Join", said, Localizer.Format("Settings.Appearance.Preset.Midpoint", midpoint));
         }
 
+        var round = BarPalette.ShapeOf(preset.GradientShape);
+        if (preset is { Gradient: true } && round != BarPalette.GradientShape.Linear)
+        {
+            said = Localizer.Format("Settings.Appearance.Preset.Join", said, Localizer.Get("Settings.Appearance.Preset.Circle"));
+        }
+        else if (preset is { Gradient: true } && AngleOf(preset) is var angle and not 0)
+        {
+            said = Localizer.Format(
+                "Settings.Appearance.Preset.Join", said, Localizer.Format("Settings.Appearance.Preset.Angle", angle));
+        }
+
+        if (preset is { Gradient: true, GradientInverted: true })
+        {
+            said = Localizer.Format("Settings.Appearance.Preset.Join", said, Localizer.Get("Settings.Appearance.Preset.Inverted"));
+        }
+
         if (preset.Blur == true)
         {
             said = Localizer.Format("Settings.Appearance.Preset.Join", said, Localizer.Get("Settings.Appearance.Preset.Blurred"));
@@ -1335,7 +1452,7 @@ public sealed partial class SettingsWindow : Window
 
         foreach (var preset in _presets)
         {
-            CustomSwatchPanel.Children.Add(BuildSwatch(preset.Color, preset));
+            CustomSwatchPanel.Children.Add(BuildSwatch(preset, removable: true));
         }
 
         // The row is empty on a fresh install, and an empty strip of nothing does not
@@ -1425,7 +1542,10 @@ public sealed partial class SettingsWindow : Window
         TaskbarColorCheck.IsChecked = defaults.UseTaskbarColor;
         GradientCheck.IsChecked = defaults.BarGradient;
         ShowStoredColor(defaults.BarGradientColor, GradientColorBox, GradientChannels);
-        GradientDirectionBox.SelectedIndex = GradientDirections.IndexOf(defaults.GradientDirection);
+        GradientAngleSlider.Value = defaults.GradientAngle;
+        GradientShapeBox.SelectedIndex = GradientShapes.IndexOf(defaults.GradientShape);
+        GradientInvertCheck.IsChecked = defaults.BarGradientInverted;
+        ShowGradientRows();
         GradientOpacitySlider.Value = defaults.GradientOpacity;
         GradientMidpointSlider.Value = defaults.GradientMidpoint;
         BlurCheck.IsChecked = defaults.BlurBackground;
@@ -2808,8 +2928,9 @@ public sealed partial class SettingsWindow : Window
             _relabelling = true;
 
             FillThemeBox();
-            FillGradientDirectionBox();
             FillCornersBox();
+            FillGradientShapeBox();
+            BuildSwatches();
             FillScreenBox();
             BuildLanguageList(SelectedLanguage);
             BuildIconSetList(SelectedIconSet);

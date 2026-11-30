@@ -63,14 +63,17 @@ public class AppearancePresetTests : IDisposable
         Assert.Equal("oklch(24.123% 0.03456 248.5)", other.BarColorOklch);
         Assert.True(other.BarGradient);
         Assert.Equal("#FF8800", other.ExactBarGradientColor);
-        Assert.Equal(BarPalette.GradientDirection.Vertical, other.GradientDirection);
+        Assert.Equal(90, other.GradientAngle);
         Assert.Equal(0.6, other.BarOpacity);
         Assert.True(other.BlurBackground);
     }
 
-    /// <summary>A colour saved before presets held the whole look changes the colour, and nothing else.</summary>
+    /// <summary>
+    /// A colour saved before presets held the whole look — or a ready-made one — is a bar of that
+    /// colour: the gradient goes off; opacity and blur, which are not a colour's, are left.
+    /// </summary>
     [Fact]
-    public void AColourSavedBefore_ChangesOnlyTheColour()
+    public void AColourAlone_IsABarOfThatColour_WithNoGradient()
     {
         var settings = Read("""{ "CustomColors": ["#AABBCC", "#DDEEFF"] }""");
 
@@ -83,7 +86,7 @@ public class AppearancePresetTests : IDisposable
 
         Assert.Equal("#AABBCC", look.ExactBarColor);
         Assert.Null(look.BarColorOklch);
-        Assert.True(look.BarGradient);
+        Assert.False(look.BarGradient);
         Assert.Equal(0.6, look.BarOpacity);
         Assert.True(look.BlurBackground);
     }
@@ -124,6 +127,20 @@ public class AppearancePresetTests : IDisposable
 
         Assert.Equal(["#FF0000", "#00FF00"], settings.CustomColors);
         Assert.Equal(3, settings.Presets.Count);
+    }
+
+    [Fact]
+    public void APreset_KeepsTheAngle_AndOneFromBeforeRunsTheWayItDid()
+    {
+        var preset = AppearancePreset.Of(new DockSettings { BarGradient = true, BarGradientAngle = 37 });
+        var other = new DockSettings { BarGradientAngle = 200 };
+        preset.ApplyTo(other);
+        Assert.Equal(37, preset.GradientAngle);
+        Assert.Equal(37, other.GradientAngle);
+
+        var before = new AppearancePreset { Color = "#102030", Gradient = true, GradientColor = "#FF8800", GradientDirection = "Vertical" };
+        before.ApplyTo(other);
+        Assert.Equal(90, other.GradientAngle);
     }
 
     [Fact]

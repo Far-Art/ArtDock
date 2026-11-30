@@ -193,18 +193,15 @@
 
         <BooleanToVisibilityConverter x:Key="ShowWhenOpen" />
 
-        <!-- A part of a card that is greyed on its own: a rule above it rather than a box round
-             it, so a card of sections does not read as cards inside a card. Dims as a card does. -->
+        <!-- A part of a card: a rule above it rather than a box round it, so a card of sections
+             does not read as cards inside a card. It does not dim by itself: it is greyed with
+             its card, whose dimming covers it, and a second one on top would leave it darker
+             than a card greyed alone. -->
         <Style x:Key="Section" TargetType="Border">
             <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
             <Setter Property="BorderThickness" Value="0,1,0,0" />
             <Setter Property="Padding" Value="0,12,0,0" />
             <Setter Property="Margin" Value="0,12,0,0" />
-            <Style.Triggers>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Opacity" Value="0.45" />
-                </Trigger>
-            </Style.Triggers>
         </Style>
 
         <!-- Each page ends with its own reset. Deliberately on the page rather than in the
@@ -820,7 +817,9 @@
                                     Margin="0,8,0,4"
                                     Visibility="{Binding IsChecked, ElementName=PresetsToggle, Converter={StaticResource ShowWhenOpen}}">
                                     <TextBlock Style="{StaticResource Hint}" Text="{DynamicResource Settings.Appearance.Swatches}" />
-                                    <WrapPanel x:Name="SwatchPanel" Margin="0,8,0,0" />
+                                    <!-- A row for each mood — muted, soft, vivid — of four solids and
+                                         then four gradients, built in code (BuildSwatches). -->
+                                    <StackPanel x:Name="ReadyMadePanel" />
 
                                     <TextBlock
                                         Margin="0,10,0,0"
@@ -1023,18 +1022,60 @@
                                                     loc:Localized.Value="{Binding ElementName=GradientMidpointSlider, Path=Value}" />
                                             </Grid>
 
+                                            <!-- The fade along a line, at the angle below, or out from the bar's middle in a circle
+                                                 or an ellipse of its proportions; the angle is a line's alone, and hidden otherwise. -->
                                             <Grid Margin="0,12,0,0">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientDirection}" />
+                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientShape}" />
                                                 <ComboBox
-                                                    x:Name="GradientDirectionBox"
-                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientDirection}"
+                                                    x:Name="GradientShapeBox"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientShape}"
                                                     Grid.Column="1"
                                                     MinWidth="180"
                                                     VerticalAlignment="Center" />
+                                            </Grid>
+
+                                            <!-- The two ends the other way round, colour and opacity both;
+                                                 the colours still meet where the midpoint puts them. -->
+                                            <Grid Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientInvert}" />
+                                                <CheckBox
+                                                    x:Name="GradientInvertCheck"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientInvert}"
+                                                    Grid.Column="1"
+                                                    VerticalAlignment="Center" />
+                                            </Grid>
+
+                                            <Grid x:Name="GradientAngleRow" Margin="0,12,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="220" />
+                                                    <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.GradientAngle}" />
+                                                <!-- Clockwise from left to right: 90° runs top to bottom. -->
+                                                <Slider
+                                                    x:Name="GradientAngleSlider"
+                                                    AutomationProperties.Name="{DynamicResource Settings.Appearance.GradientAngle}"
+                                                    Grid.Column="1"
+                                                    Style="{StaticResource RowSlider}"
+                                                    Maximum="359"
+                                                    Minimum="0"
+                                                    SmallChange="1"
+                                                    LargeChange="15"
+                                                    TickFrequency="1" />
+                                                <TextBlock
+                                                    Grid.Column="2"
+                                                    Style="{StaticResource RowValue}"
+                                                    loc:Localized.Key="Settings.Appearance.GradientAngle.Value"
+                                                    loc:Localized.Value="{Binding ElementName=GradientAngleSlider, Path=Value}" />
                                             </Grid>
 
                                             <controls:ColorChannels x:Name="GradientChannels" Margin="0,16,0,0" />

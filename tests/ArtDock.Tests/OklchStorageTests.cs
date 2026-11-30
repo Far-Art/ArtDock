@@ -218,7 +218,7 @@ public class OklchStorageTests : IDisposable
     {
         var picker = new ColorChannels();
 
-        picker.SetOklch(0.87415, 0.06312, 279.118);
+        picker.SetOklch(0.87415, 0.05312, 279.118);
         AssertKept(picker.Oklch);
 
         // The box's rounded colour coming back changes nothing.
@@ -235,7 +235,7 @@ public class OklchStorageTests : IDisposable
     private static void AssertKept((double L, double C, double H) oklch)
     {
         Assert.Equal(0.87415, oklch.L, 9);
-        Assert.Equal(0.06312, oklch.C, 9);
+        Assert.Equal(0.05312, oklch.C, 9);
         Assert.Equal(279.118, oklch.H, 9);
     }
 

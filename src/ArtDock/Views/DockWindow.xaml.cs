@@ -522,14 +522,22 @@ public sealed partial class DockWindow : Window
             else
             {
                 // A gradient's end is painted as its start is, each at its own opacity — so a
-                // solid bar mixes each with grey by its own.
+                // solid bar mixes each with grey by its own — and the two change places when the
+                // gradient is inverted.
+                (string Color, double Alpha) start = (settings.BarPaint(settings.BarColor), settings.BarAlpha);
+                (string Color, double Alpha) end = settings.BarGradient
+                    ? (settings.BarPaint(settings.BarGradientColor, settings.GradientOpacity), settings.GradientAlpha)
+                    : start;
+                var (first, last, midpoint) = BarPalette.Inverted(
+                    start, end, settings.GradientMidpoint, settings.BarGradient && settings.BarGradientInverted);
                 _dock.SetBarAppearance(
-                    settings.BarPaint(settings.BarColor),
-                    settings.BarAlpha,
-                    settings.BarGradient ? settings.BarPaint(settings.BarGradientColor, settings.GradientOpacity) : null,
-                    settings.GradientDirection,
-                    settings.GradientAlpha,
-                    settings.GradientMidpoint);
+                    first.Color,
+                    first.Alpha,
+                    settings.BarGradient ? last.Color : null,
+                    settings.GradientAngle,
+                    last.Alpha,
+                    midpoint,
+                    settings.GradientShape);
             }
 
             _dock.IconShadows = settings.CastsIconShadows && !Bench.NoIconShadows;

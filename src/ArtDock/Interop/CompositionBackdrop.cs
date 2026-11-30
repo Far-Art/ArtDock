@@ -110,7 +110,12 @@ internal sealed class CompositionBackdrop : IDisposable
     private CompositionColorGradientStop? _gradientStart;
     private CompositionColorGradientStop? _gradientMiddle;
     private CompositionColorGradientStop? _gradientEnd;
-    private BarPalette.GradientDirection _gradientDirection;
+    private double _gradientAngle;
+
+    /// <summary>The bar's fill while it is a round gradient, with stops of its own: a stop is one brush's.</summary>
+    private CompositionRadialGradientBrush? _radial;
+    private CompositionColorGradientStop[]? _radialStops;
+    private BarPalette.GradientShape _gradientShape;
 
     /// <summary>
     /// The sheet's clip and the bar's face as paths, for the bar's corners —
@@ -364,19 +369,20 @@ internal sealed class CompositionBackdrop : IDisposable
 
     /// <summary>The bar's fill, at its opacity, and its rim.</summary>
     public void SetColors(Color fill, Color rim) =>
-        SetColors(fill, end: null, BarPalette.GradientDirection.Horizontal, rim, middle: null, BarPalette.DefaultMidpoint);
+        SetColors(fill, end: null, angle: 0, rim, middle: null, BarPalette.DefaultMidpoint, BarPalette.GradientShape.Linear);
 
     /// <summary>
     /// The bar's fill — one colour, or a gradient from <paramref name="fill"/> to
-    /// <paramref name="end"/> along <paramref name="direction"/>, each at its own opacity,
-    /// passing through <paramref name="middle"/> at <paramref name="midpoint"/> — and its rim.
+    /// <paramref name="end"/> at <paramref name="angle"/> degrees, each at its own opacity,
+    /// passing through <paramref name="middle"/> at <paramref name="midpoint"/>, along a line or
+    /// out from the middle as <paramref name="shape"/> has it — and its rim.
     /// </summary>
     /// <remarks>
     /// Drawn by the compositor, so the fade is blended at the precision the display composes in —
     /// ten bits a channel and more under Windows' advanced colour — where WPF would band it in eight.
     /// </remarks>
     public void SetColors(
-        Color fill, Color? end, BarPalette.GradientDirection direction, Color rim, Color? middle, double midpoint)
+        Color fill, Color? end, double angle, Color rim, Color? middle, double midpoint, BarPalette.GradientShape shape)
     {
         _rim.Color = rim;
 
@@ -384,6 +390,34 @@ internal sealed class CompositionBackdrop : IDisposable
         {
             _fill.Color = fill;
             _fillShape.FillBrush = _fill;
+            return;
+        }
+
+        _gradientShape = shape;
+        if (shape != BarPalette.GradientShape.Linear)
+        {
+            if (_radial is null)
+            {
+                _radial = _compositor.CreateRadialGradientBrush();
+                _radial.MappingMode = CompositionMappingMode.Absolute;
+                _radialStops =
+                [
+                    _compositor.CreateColorGradientStop(0, fill),
+                    _compositor.CreateColorGradientStop((float)midpoint, middle ?? fill),
+                    _compositor.CreateColorGradientStop(1, last)
+                ];
+                foreach (var stop in _radialStops)
+                {
+                    _radial.ColorStops.Add(stop);
+                }
+            }
+
+            _radialStops![0].Color = fill;
+            _radialStops[1].Color = middle ?? fill;
+            _radialStops[1].Offset = (float)midpoint;
+            _radialStops[2].Color = last;
+            PlaceGradient();
+            _fillShape.FillBrush = _radial;
             return;
         }
 
@@ -405,21 +439,35 @@ internal sealed class CompositionBackdrop : IDisposable
         _gradientMiddle!.Color = middle ?? fill;
         _gradientMiddle.Offset = (float)midpoint;
         _gradientEnd!.Color = last;
-        _gradientDirection = direction;
+        _gradientAngle = angle;
         PlaceGradient();
         _fillShape.FillBrush = _gradient;
     }
 
-    /// <summary>Lays the gradient's ends across the bar, the way <see cref="BarPalette.GradientAxis"/> has them.</summary>
+    /// <summary>Lays the gradient's ends across the bar at its angle, as <see cref="BarPalette.GradientEnds"/> has them.</summary>
     private void PlaceGradient()
     {
+        var (x, y, width, height, _) = _bar;
+
+        // A round one centred on the bar, reaching its corners, as the dock's own is.
+        if (_gradientShape != BarPalette.GradientShape.Linear)
+        {
+            if (_radial is not null)
+            {
+                var (radiusX, radiusY) = BarPalette.GradientRadii(_gradientShape, width, height);
+                _radial.EllipseCenter = new Vector2((float)(x + (width / 2)), (float)(y + (height / 2)));
+                _radial.EllipseRadius = new Vector2((float)radiusX, (float)radiusY);
+            }
+
+            return;
+        }
+
         if (_gradient is null)
         {
             return;
         }
 
-        var (x, y, width, height, _) = _bar;
-        var (start, end) = BarPalette.GradientAxis(_gradientDirection);
+        var (start, end) = BarPalette.GradientEnds(_gradientAngle, width, height);
         _gradient.StartPoint = new Vector2((float)(x + (start.X * width)), (float)(y + (start.Y * height)));
         _gradient.EndPoint = new Vector2((float)(x + (end.X * width)), (float)(y + (end.Y * height)));
     }
@@ -741,6 +789,13 @@ internal sealed class CompositionBackdrop : IDisposable
         _gradientMiddle?.Dispose();
         _gradientEnd?.Dispose();
         _gradient?.Dispose();
+        _radial?.ColorStops.Clear();
+        foreach (var stop in _radialStops ?? [])
+        {
+            stop.Dispose();
+        }
+
+        _radial?.Dispose();
         _rim.Dispose();
         _face.Dispose();
         _sheet.Children.RemoveAll();

@@ -633,14 +633,14 @@ public sealed class BackdropWindow : IDisposable
     }
 
     /// <summary>The colours last painted, so unchanged ones are not painted again.</summary>
-    private (Color Fill, Color Rim, (Color End, BarPalette.GradientDirection Direction, double Midpoint)? Gradient)? _paint;
+    private (Color Fill, Color Rim, (Color End, double Angle, double Midpoint, BarPalette.GradientShape Shape)? Gradient)? _paint;
 
     /// <summary>
     /// Paints the bar's face: <paramref name="fill"/>, or a gradient from it to the end
     /// <paramref name="gradient"/> gives, and its rim.
     /// </summary>
     private void Paint(
-        Color fill, Color rim, (Color End, BarPalette.GradientDirection Direction, double Midpoint)? gradient = null)
+        Color fill, Color rim, (Color End, double Angle, double Midpoint, BarPalette.GradientShape Shape)? gradient = null)
     {
         if (_paint == (fill, rim, gradient))
         {
@@ -651,10 +651,11 @@ public sealed class BackdropWindow : IDisposable
         _composition?.SetColors(
             ToComposition(fill),
             gradient is { } fade ? ToComposition(fade.End) : null,
-            gradient?.Direction ?? BarPalette.GradientDirection.Horizontal,
+            gradient?.Angle ?? 0,
             ToComposition(rim),
             gradient is { } meet ? ToComposition(BarPalette.Midway(fill, meet.End)) : null,
-            gradient?.Midpoint ?? BarPalette.DefaultMidpoint);
+            gradient?.Midpoint ?? BarPalette.DefaultMidpoint,
+            gradient?.Shape ?? BarPalette.GradientShape.Linear);
     }
 
     private static Windows.UI.Color ToComposition(Color color) =>

@@ -507,6 +507,40 @@ public sealed class DockSettings
     [JsonIgnore]
     public double GradientOpacity => Math.Clamp(BarGradientOpacity ?? BarOpacity, 0, 1);
 
+    /// <summary>
+    /// The angle the gradient runs at, in degrees, clockwise from left to right — 90° is top to
+    /// bottom — or null where a file has none, and <see cref="BarGradientDirection"/> says which
+    /// way it ran. Read through <see cref="GradientAngle"/>.
+    /// </summary>
+    /// <remarks>Asked for on 2026-11-30, in place of left to right or top to bottom alone.</remarks>
+    public double? BarGradientAngle { get; set; }
+
+    /// <summary>
+    /// The angle the gradient runs at, 0 up to 360: <see cref="BarGradientAngle"/>, or the
+    /// direction a file from before it holds.
+    /// </summary>
+    [JsonIgnore]
+    public double GradientAngle =>
+        BarGradientAngle is { } angle && double.IsFinite(angle) ? BarPalette.Angle(angle) : BarPalette.AngleOf(GradientDirection);
+
+    /// <summary>
+    /// The shape the gradient fades in, by <see cref="BarPalette.GradientShape"/>'s name: along a
+    /// line, or out from the middle in a circle. Read through <see cref="GradientShape"/>.
+    /// </summary>
+    /// <remarks>Asked for on 2026-11-30.</remarks>
+    public string BarGradientShape { get; set; } = nameof(BarPalette.GradientShape.Linear);
+
+    /// <summary>
+    /// Whether the gradient is painted the other way round: the end colour, at its opacity, where
+    /// the start is, and the start where the end is (<see cref="BarPalette.Inverted"/>).
+    /// </summary>
+    /// <remarks>Asked for on 2026-11-30.</remarks>
+    public bool BarGradientInverted { get; set; }
+
+    /// <summary>The gradient's shape, read from <see cref="BarGradientShape"/>.</summary>
+    [JsonIgnore]
+    public BarPalette.GradientShape GradientShape => BarPalette.ShapeOf(BarGradientShape);
+
     /// <summary>The gradient's direction, read from <see cref="BarGradientDirection"/>.</summary>
     [JsonIgnore]
     public BarPalette.GradientDirection GradientDirection =>
@@ -1517,6 +1551,9 @@ public sealed class DockSettings
         BarGradientColorOklch = BarGradientColorOklch,
         BarGradientOpacity = BarGradientOpacity,
         BarGradientMidpoint = BarGradientMidpoint,
+        BarGradientAngle = BarGradientAngle,
+        BarGradientShape = BarGradientShape,
+        BarGradientInverted = BarGradientInverted,
         BarGradientDirection = BarGradientDirection,
         UseTaskbarColor = UseTaskbarColor,
         CustomColors = [.. CustomColors],

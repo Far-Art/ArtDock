@@ -181,7 +181,10 @@ public class TaskbarMatchTests : IDisposable
     [Fact]
     public void TheRim_IsLighterThanADarkBar_AndDeeperThanALightOne()
     {
-        foreach (var swatch in BarPalette.Swatches.Append(BarPalette.ToHex(BarPalette.Default)))
+        var readyMade = ReadyMadeLooks.All
+            .SelectMany(ready => new[] { ready.Look.Color, ready.Look.GradientColor })
+            .OfType<string>();
+        foreach (var swatch in readyMade.Append(BarPalette.ToHex(BarPalette.Default)))
         {
             var colour = BarPalette.Parse(swatch);
             var rim = BarPalette.Rim(colour);
@@ -250,7 +253,7 @@ public class TaskbarMatchTests : IDisposable
             page.Descendants().Single(element => (string?)element.Attribute(x + "Name") == name);
 
         var checkbox = Named("TaskbarColorCheck");
-        foreach (var greyed in new[] { "OpacityCard", "ColorCard", "BlurCard", "PresetsCard", "GradientCard" })
+        foreach (var greyed in new[] { "OpacityCard", "ColorCard", "BlurCard", "PresetsCard", "GradientCard", "CustomizationCard" })
         {
             Assert.DoesNotContain(Named(greyed), checkbox.Ancestors());
         }
@@ -268,6 +271,7 @@ public class TaskbarMatchTests : IDisposable
         Assert.Contains(Named("BarColorBox"), Named("ColorCard").Descendants());
         Assert.Contains(Named("ManualColorPanel"), Named("PresetsCard").Descendants());
         Assert.Contains("PresetsCard.IsEnabled = manual", code);
+        Assert.Contains("CustomizationCard.IsEnabled = manual", code);
 
         // The page as asked for on 2026-11-22: the blur, then the presets, then the bar's own look
         // - opacity, colour and gradient - in one section that opens and closes.
