@@ -101,6 +101,35 @@ public class BarCornersTests
     }
 
     [Fact]
+    public void EachShapeKeepsItsOwnRoundness()
+    {
+        var settings = new DockSettings
+        {
+            BarCorners = nameof(BarCorners.Beveled),
+            BarRoundness = 0.7,
+            RoundnessByCorners = new() { ["Round"] = 0.9, ["Beveled"] = 0.1 }
+        };
+
+        // The shape in use goes by the slider's own value, the other by the one it kept.
+        Assert.Equal(0.7, settings.RoundnessFor(BarCorners.Beveled));
+        Assert.Equal(0.9, settings.RoundnessFor(BarCorners.Round));
+
+        var json = JsonSerializer.Serialize(settings);
+        Assert.Equal(0.9, JsonSerializer.Deserialize<DockSettings>(json)!.RoundnessFor(BarCorners.Round));
+        Assert.Equal(0.9, settings.Clone().RoundnessFor(BarCorners.Round));
+    }
+
+    [Fact]
+    public void AShapeNeverGivenARoundnessHasTheDefault()
+    {
+        var settings = new DockSettings { BarRoundness = 0.9 };
+
+        Assert.Equal(0.9, settings.RoundnessFor(BarCorners.Round));
+        Assert.Equal(DockSettings.DefaultBarRoundness, settings.RoundnessFor(BarCorners.Beveled));
+        Assert.Equal(1, new DockSettings { RoundnessByCorners = new() { ["Beveled"] = 3 } }.RoundnessFor(BarCorners.Beveled));
+    }
+
+    [Fact]
     public void ChangingTheShapeChangesTheGeometry() =>
         Assert.NotEqual(
             new DockSettings().Metrics,

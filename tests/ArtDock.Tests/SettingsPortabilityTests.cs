@@ -305,6 +305,11 @@ public class SettingsPortabilityTests : IDisposable
             return new Dictionary<string, string> { ["Keyboard"] = "Win+Ctrl+Q", ["ShowHide"] = "" };
         }
 
+        if (type == typeof(Dictionary<string, double>))
+        {
+            return new Dictionary<string, double> { ["Round"] = 0.25, ["Beveled"] = 0.75 };
+        }
+
         if (type == typeof(List<PinnedAppSetting>))
         {
             var pin = new PinnedAppSetting();

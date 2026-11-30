@@ -709,8 +709,34 @@ public sealed class DockSettings
     /// <summary>
     /// How rounded the bar's ends are: 1 is a full stadium, 0 the subtle rounding a flat
     /// bar wants. Deliberately never square — see <see cref="DockMetrics.MinBarRadius"/>.
+    /// The roundness of the shape in use; the others keep theirs in <see cref="RoundnessByCorners"/>.
     /// </summary>
-    public double BarRoundness { get; set; } = 0.40;
+    public double BarRoundness { get; set; } = DefaultBarRoundness;
+
+    /// <summary>The roundness a new dock starts with, and a shape never given one of its own.</summary>
+    public const double DefaultBarRoundness = 0.40;
+
+    /// <summary>
+    /// The roundness each corner shape was last given, by its name, so that switching shapes in
+    /// the settings brings back each one's own. <see cref="BarRoundness"/> wins for the shape in use.
+    /// </summary>
+    public Dictionary<string, double> RoundnessByCorners
+    {
+        get;
+        set => field = value ?? [];
+    } = [];
+
+    /// <summary>
+    /// The roundness <paramref name="shape"/> has: <see cref="BarRoundness"/> for the shape in
+    /// use, the one it was last given for another, and the default for one never given any.
+    /// </summary>
+    public double RoundnessFor(BarCorners shape)
+    {
+        var value = shape == CornerShape
+            ? BarRoundness
+            : RoundnessByCorners.TryGetValue(shape.ToString(), out var kept) ? kept : DefaultBarRoundness;
+        return double.IsFinite(value) ? Math.Clamp(value, 0, 1) : DefaultBarRoundness;
+    }
 
     /// <summary>
     /// The shape of the bar's corners, by name: <c>Round</c> or <c>Beveled</c>. A string, as
@@ -1559,6 +1585,7 @@ public sealed class DockSettings
         CustomColors = [.. CustomColors],
         AppearancePresets = AppearancePresets?.Select(preset => preset.Copy()).ToList(),
         BarRoundness = BarRoundness,
+        RoundnessByCorners = new Dictionary<string, double>(RoundnessByCorners, StringComparer.Ordinal),
         BarCorners = BarCorners,
         BlurBackground = BlurBackground,
         ShadowStrength = ShadowStrength,
