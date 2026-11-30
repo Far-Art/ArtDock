@@ -683,6 +683,30 @@ public sealed class DockBar : Canvas
     /// </summary>
     public bool GroupDropEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Whether an icon pulled far off the dock can be let go of to remove it — not while the
+    /// dock's items are locked, when it lifts and drops back instead (<see cref="DragOff.Removable"/>).
+    /// Arriving mid-drag, as the settings dialog's checkbox can, it takes <i>Remove</i> away
+    /// from an icon already showing it.
+    /// </summary>
+    public bool RemoveEnabled
+    {
+        get => _dragOff.Removable;
+        set
+        {
+            if (_dragOff.Removable == value)
+            {
+                return;
+            }
+
+            _dragOff.Removable = value;
+            if (_dragging && _dragOff.State != _dragOffShown)
+            {
+                AnnounceDragOff(_dragOff.State);
+            }
+        }
+    }
+
     /// <summary>True from a press becoming a drag until it ends.</summary>
     public bool IsDragging => _dragging;
 

@@ -449,6 +449,7 @@ public sealed partial class DockWindow : Window
         // what the dock will let you do rather than about how it looks.
         _dock.ReorderEnabled = !settings.LockItemOrder;
         _dock.GroupDropEnabled = !settings.LockItemContents;
+        _dock.RemoveEnabled = !settings.LockItemContents;
 
         // The hotkeys in force, which the settings dialog previews like everything else — so a
         // new one can be tried before Save, and Cancel puts the old one back. Nothing is asked
