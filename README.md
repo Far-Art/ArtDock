@@ -695,7 +695,7 @@ lands; bring it back into the
   opacity and blur together, put back with one click; kept in the settings file as CSS's
   `oklch()`, unrounded, with hex beside it for older copies of the dock), a gradient from it into a second colour, each at an opacity of its own and meeting where you set, along a line at any
   angle or out from the middle in a circle, either way round, the corners' shape (round, eased smoothly into the edges, or beveled) and
-  roundness, the blurred backdrop, which display the dock
+  roundness, each shape keeping its own, the blurred backdrop, which display the dock
   lives on — remembered by the monitor itself, so it stays put when Windows renames its
   displays — and where along its edge, always-on-top, hide/reveal delays, how fast the dock
   slides away and back (half to twice the standard pace), the excluded apps
@@ -1502,7 +1502,7 @@ that open as a grid instead are built); and built-in translations beyond English
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand six hundred and fifty-nine tests cover the cosine falloff (peak, range boundary,
+One thousand six hundred and sixty-one tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the

@@ -53,6 +53,15 @@ public sealed partial class SettingsWindow : Window
     private bool _loading = true;
 
     /// <summary>
+    /// The roundness each corner shape has, so switching shapes brings back each one's own. The
+    /// slider holds the shown shape's; this holds the rest.
+    /// </summary>
+    private readonly Dictionary<BarCorners, double> _roundness = [];
+
+    /// <summary>The corner shape whose roundness the slider is showing.</summary>
+    private BarCorners _shownCorners;
+
+    /// <summary>
     /// Keeps the autostart checkbox in step with Windows while the dialog is open — see
     /// <see cref="ShowAutostart"/>. Made when the dialog is shown, so one built and never shown
     /// watches nothing.
@@ -318,8 +327,12 @@ public sealed partial class SettingsWindow : Window
         InfluenceSlider.Value = settings.Neighbours;
         GapSlider.Value = settings.GapFraction;
         OpacitySlider.Value = settings.BarOpacity;
-        RoundnessSlider.Value = Math.Clamp(settings.BarRoundness, 0, 1);
-        CornersBox.SelectedIndex = (int)settings.CornerShape;
+        foreach (var shape in Enum.GetValues<BarCorners>())
+        {
+            _roundness[shape] = settings.RoundnessFor(shape);
+        }
+
+        ShowCorners(settings.CornerShape);
         ShadowSlider.Value = double.IsFinite(settings.ShadowStrength) ? Math.Clamp(settings.ShadowStrength, 0, 1) : BarShadow.DefaultStrength;
         ShowStoredColor(settings.ExactBarColor, BarColorBox, BarChannels);
         TaskbarColorCheck.IsChecked = settings.UseTaskbarColor;
@@ -454,7 +467,20 @@ public sealed partial class SettingsWindow : Window
         // refills in a new language choose nothing, and pass while the pages are loading.
         LabelFontBox.SelectionChanged += (_, _) => Preview();
         LabelStyleBox.SelectionChanged += (_, _) => Preview();
-        CornersBox.SelectionChanged += (_, _) => Preview();
+        // Each shape keeps its own roundness: the slider's goes back to the shape left, and the
+        // chosen one's comes up. Not while the picker is refilled in a new language.
+        CornersBox.SelectionChanged += (_, _) =>
+        {
+            if (!_loading && SelectedCorners != _shownCorners)
+            {
+                _roundness[_shownCorners] = RoundnessSlider.Value;
+                _loading = true;
+                ShowCorners(SelectedCorners);
+                _loading = false;
+            }
+
+            Preview();
+        };
         PerformanceSlider.ValueChanged += (_, _) =>
         {
             if (PerformanceStop >= DockSettings.PerformanceLight)
@@ -728,6 +754,12 @@ public sealed partial class SettingsWindow : Window
             CustomColors = DockSettings.ColorsOf(_presets),
             BarRoundness = RoundnessSlider.Value,
             BarCorners = SelectedCorners.ToString(),
+            RoundnessByCorners = Enum.GetValues<BarCorners>().ToDictionary(
+                shape => shape.ToString(),
+                shape => shape == SelectedCorners
+                    ? RoundnessSlider.Value
+                    : _roundness.GetValueOrDefault(shape, DockSettings.DefaultBarRoundness),
+                StringComparer.Ordinal),
 
             // To the slider's own step, for the same reason as the offset along the edge below.
             ShadowStrength = Math.Round(ShadowSlider.Value, 2),
@@ -1578,8 +1610,12 @@ public sealed partial class SettingsWindow : Window
 
         _loading = true;
         OpacitySlider.Value = defaults.BarOpacity;
-        RoundnessSlider.Value = Math.Clamp(defaults.BarRoundness, 0, 1);
-        CornersBox.SelectedIndex = (int)defaults.CornerShape;
+        foreach (var shape in Enum.GetValues<BarCorners>())
+        {
+            _roundness[shape] = defaults.RoundnessFor(shape);
+        }
+
+        ShowCorners(defaults.CornerShape);
         ShadowSlider.Value = defaults.ShadowStrength;
         ShowStoredColor(defaults.BarColor, BarColorBox, BarChannels);
         TaskbarColorCheck.IsChecked = defaults.UseTaskbarColor;
@@ -2713,6 +2749,14 @@ public sealed partial class SettingsWindow : Window
         "Settings.Appearance.Corners.Round",
         "Settings.Appearance.Corners.Beveled"
     ];
+
+    /// <summary>Puts the picker on <paramref name="shape"/> and the slider on that shape's roundness.</summary>
+    private void ShowCorners(BarCorners shape)
+    {
+        CornersBox.SelectedIndex = (int)shape;
+        _shownCorners = shape;
+        RoundnessSlider.Value = _roundness.GetValueOrDefault(shape, DockSettings.DefaultBarRoundness);
+    }
 
     /// <summary>Fills the corner shape picker in the current language, keeping its selection.</summary>
     private void FillCornersBox()
