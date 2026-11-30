@@ -151,7 +151,7 @@
 
     "Settings.Behaviour.Title": "Behavior",
     "Settings.Behaviour.AlwaysOnTop": "Always on top",
-    "Settings.Behaviour.AlwaysOnTop.Hint": "Keeps the dock above other windows — except a window in front that is maximized or fullscreen on the dock's screen: then the dock slides away, and comes back when the pointer reaches the bottom of the screen under it. Turned off, it can be covered like any other window, and holding the pointer against the bottom edge under it brings it to the front until you move away.",
+    "Settings.Behaviour.AlwaysOnTop.Hint": "Keeps the dock above other windows — except a window in front that is maximized or fullscreen on the dock's screen: then the dock slides away, and comes back when the pointer reaches the bottom of the screen under it. Turned off, it can be covered like any other window, though never by the taskbar, and holding the pointer against the bottom edge under it brings it to the front until you move away.",
     "Settings.Behaviour.AutoHide": "Hide the dock until needed",
     "Settings.Behaviour.AutoHide.Hint": "The dock slides away, and returns when the pointer reaches the bottom of the screen under it. It does this anyway while a maximized or fullscreen window is in front.",
     "Settings.Behaviour.HideDelay": "Hide delay",

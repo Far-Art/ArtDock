@@ -211,6 +211,10 @@ public sealed partial class DockWindow : Window
         {
             WatchWinCtrl();
             _previews?.Poll(PreviewsAllowed());
+
+            // As often as the pointer is looked at, since an auto-hiding taskbar slides up over the
+            // dock as the pointer reaches the edge, and a window dragged onto the dock goes over it.
+            KeepOverTaskbar(thorough: false);
         };
 
         // A press that has become a drag is moving an icon, not choosing a window.
@@ -1160,6 +1164,7 @@ public sealed partial class DockWindow : Window
         if (floats)
         {
             _heldAbove = false;
+            _overTaskbar = false;
         }
 
         _backdrop?.SetTopmost(floats || _heldAbove);
@@ -2683,7 +2688,10 @@ public sealed partial class DockWindow : Window
             chrome.Hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
 
+        // A lift's or a reveal's hold from here, even if the taskbar's had the dock up already:
+        // the window in front does not take it back (KeepOverTaskbar), the pointer leaving does.
         _heldAbove = true;
+        _overTaskbar = false;
         RestackBackdrop();
         KeepOverDock();
     }
@@ -2697,6 +2705,7 @@ public sealed partial class DockWindow : Window
         }
 
         _heldAbove = false;
+        _overTaskbar = false;
 
         if (_backdrop is { IsVisible: true } backdrop && backdrop.Hwnd != 0)
         {
@@ -2732,6 +2741,14 @@ public sealed partial class DockWindow : Window
     /// </remarks>
     public void Lower(nint window)
     {
+        // Nothing to go back under, and the taskbar's hold would take the dock straight back into
+        // the band: kept there instead, so no frame shows the taskbar over it in between.
+        if (window == 0 && KeepsHoldForTaskbar())
+        {
+            CheckFront();
+            return;
+        }
+
         LetDown();
 
         if (_chrome is { } chrome && chrome.CanGoUnder(window))
@@ -2886,6 +2903,7 @@ public sealed partial class DockWindow : Window
             _previews?.ForegroundChanged();
         }
 
+        KeepOverTaskbar(thorough: true);
         KeepOverDock();
         KeepHiddenInPlace();
     }
@@ -3005,6 +3023,274 @@ public sealed partial class DockWindow : Window
 
         _asideFor = 0;
         ApplyAlwaysOnTop(_applied.AlwaysOnTop);
+    }
+
+    // ---- over the taskbar -----------------------------------------------------------------
+
+    /// <summary>
+    /// True while a dock not set to float is in the topmost band all the same, held there to be
+    /// over the taskbar — the taskbar's hold, which the window in front takes back by coming over
+    /// the dock. Never true without <see cref="_heldAbove"/>; a lift's hold clears it.
+    /// </summary>
+    private bool _overTaskbar;
+
+    /// <summary>The taskbar last found on the dock's display, so the poll need not look again.</summary>
+    private nint _taskbar;
+
+    /// <summary>When the dock was last put back over the taskbar, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
+    private long _putOverTaskbar;
+
+    /// <summary>
+    /// Keeps the dock over the taskbar of its display — the bar's shadow, which falls on it, and
+    /// the whole dock while an auto-hiding taskbar is up under it — whether or not it is set to
+    /// float. Asked on 2026-11-30.
+    /// </summary>
+    /// <param name="thorough">
+    /// True from <see cref="CheckFront"/>, a few times a second, which may also take a dock not set
+    /// to float into the band; false from the poll, which only keeps it where it belongs there.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// The taskbar floats, and the z-order is one stack: a window that ordinary windows can come
+    /// over is under every window that floats, the taskbar included. So a dock not set to float
+    /// cannot be over the taskbar and under the windows over it at once — it is in the topmost
+    /// band while no window covers it, put straight over the taskbar there, under every other
+    /// window that floats, and leaves the band under the window in front the moment that comes
+    /// over it, as it would have come over a dock that does not float. Back out from under it, the
+    /// dock is taken into the band again, a few times a second, once nothing covers it.
+    /// </para>
+    /// <para>
+    /// Set to float, or held up by a lift, the dock is already in the band; all there is to do is
+    /// put it back over the taskbar after the taskbar comes forward — clicked, or sliding up as an
+    /// auto-hiding one does as the pointer reaches the edge — since it comes forward to the top of
+    /// the band. Straight over it, not to the top: what floats over the taskbar, its own previews
+    /// among them, floats over the dock as well.
+    /// </para>
+    /// <para>
+    /// Nothing while the dock stands aside for a program on the Exclusions page, which it is to be
+    /// under, nor while it is hidden, which there is nothing to see of.
+    /// </para>
+    /// </remarks>
+    private void KeepOverTaskbar(bool thorough)
+    {
+        if (_closed || _chrome is not { } chrome || _asideFor != 0
+            || _autoHide?.Visibility is DockVisibility.Hidden)
+        {
+            return;
+        }
+
+        var taskbar = Taskbars.On(chrome.Hwnd, ref _taskbar);
+        if (taskbar == 0)
+        {
+            return;
+        }
+
+        if (!WindowChrome.IsTopmostWindow(chrome.Hwnd))
+        {
+            // Only a dock not set to float is out of the band, and only one no window covers is
+            // taken into it — the taskbar passed over, which would otherwise count where an
+            // auto-hiding one comes up over the bar.
+            if (thorough && !_applied.AlwaysOnTop && !_heldAbove
+                && !chrome.IsCovered(RestingBarOnScreen(), passOver: taskbar))
+            {
+                HoldAbove();
+                _overTaskbar = true;
+                PutOver(taskbar, chrome);
+            }
+
+            return;
+        }
+
+        if (_overTaskbar && WindowInFrontOver(chrome) is { } window)
+        {
+            GiveWay(window, chrome);
+            return;
+        }
+
+        if (!Taskbars.IsAbove(taskbar, chrome.Hwnd))
+        {
+            return;
+        }
+
+        // The poll does not try again within a look of the front's after a move that did not take,
+        // so a taskbar that kept coming back over the dock would not be fought thirty times a second.
+        if (!thorough && System.Diagnostics.Stopwatch.GetElapsedTime(_putOverTaskbar) < TimeSpan.FromMilliseconds(250))
+        {
+            return;
+        }
+
+        PutOver(taskbar, chrome);
+    }
+
+    /// <summary>
+    /// True when the dock, held up by a lift that has nothing to go back under, is to stay in the
+    /// band for the taskbar — and if so, makes the hold the taskbar's, put straight over it.
+    /// </summary>
+    private bool KeepsHoldForTaskbar()
+    {
+        if (!_heldAbove || _applied.AlwaysOnTop || _asideFor != 0 || _chrome is not { } chrome)
+        {
+            return false;
+        }
+
+        var taskbar = Taskbars.On(chrome.Hwnd, ref _taskbar);
+        if (taskbar == 0 || WindowInFrontOver(chrome) is not null)
+        {
+            return false;
+        }
+
+        _overTaskbar = true;
+        PutOver(taskbar, chrome);
+        return true;
+    }
+
+    /// <summary>
+    /// The window in front, or the one it belongs to, when it lies over the dock as it would come
+    /// over a dock that does not float — null when it does not, or it is the shell's or this
+    /// program's own.
+    /// </summary>
+    /// <remarks>
+    /// The window it belongs to as well, since a dialog brought forward brings its owner with it:
+    /// a small one in the middle of the screen, over a window that reaches down over the dock.
+    /// </remarks>
+    private nint? WindowInFrontOver(WindowChrome chrome)
+    {
+        var front = WindowsApi.GetForegroundWindow();
+        if (front == 0 || ForegroundApp.IsShellOrDesktop(front))
+        {
+            return null;
+        }
+
+        WindowsApi.GetWindowThreadProcessId(front, out var process);
+        if (process == (uint)Environment.ProcessId)
+        {
+            return null;
+        }
+
+        var bar = RestingBarOnScreen();
+        var owner = NativeMethods.GetAncestor(front, NativeMethods.GA_ROOTOWNER);
+        if (owner != 0 && owner != front && chrome.WouldCover(owner, bar))
+        {
+            return owner;
+        }
+
+        return chrome.WouldCover(front, bar) ? front : null;
+    }
+
+    /// <summary>
+    /// Puts the dock, and the sheet behind it, straight over <paramref name="taskbar"/> — both in
+    /// one batch, so no frame has the bar on one side of the taskbar and its icons on the other.
+    /// </summary>
+    /// <remarks>
+    /// Under whatever is directly over the taskbar: that is a window that floats over it, and so
+    /// over the dock as well. The dock must be in the band already, since a window put under one
+    /// that floats is not said anywhere to be taken into the band by it.
+    /// </remarks>
+    private void PutOver(nint taskbar, WindowChrome chrome)
+    {
+        _putOverTaskbar = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var sheet = _backdrop is { IsVisible: true } backdrop ? backdrop.Hwnd : 0;
+        var after = NativeMethods.GetWindow(taskbar, NativeMethods.GW_HWNDPREV);
+
+        // Already straight over it: the dock, or the dock and then its sheet.
+        if (after == chrome.Hwnd
+            || (after != 0 && after == sheet && NativeMethods.GetWindow(sheet, NativeMethods.GW_HWNDPREV) == chrome.Hwnd))
+        {
+            return;
+        }
+
+        while (after != 0 && (after == chrome.Hwnd || after == sheet))
+        {
+            after = NativeMethods.GetWindow(after, NativeMethods.GW_HWNDPREV);
+        }
+
+        var insertAfter = after == 0 ? NativeMethods.HWND_TOPMOST : after;
+        const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+
+        // The sheet first and the dock second, both under the same window, leaves the dock over the
+        // sheet.
+        var batch = NativeMethods.BeginDeferWindowPos(sheet != 0 ? 2 : 1);
+        if (batch != 0 && sheet != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, sheet, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        if (batch != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, chrome.Hwnd, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        if (batch == 0 || !NativeMethods.EndDeferWindowPos(batch))
+        {
+            if (sheet != 0)
+            {
+                NativeMethods.SetWindowPos(sheet, insertAfter, 0, 0, 0, 0, flags);
+            }
+
+            NativeMethods.SetWindowPos(chrome.Hwnd, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        RestackBackdrop();
+        KeepOverDock();
+    }
+
+    /// <summary>
+    /// Takes the dock, and the sheet behind it, out of the band under <paramref name="window"/>,
+    /// which has come over it in front — the taskbar's hold given up, as a dock that does not
+    /// float would have been covered.
+    /// </summary>
+    /// <remarks>
+    /// Under it in the one batch, which also takes both out of the band: a window put under one
+    /// that does not float stops floating. Under a window that floats itself there is no place in
+    /// the band for a dock that does not float, and it goes to the top of the ordinary one, as it
+    /// would have been anyway.
+    /// </remarks>
+    private void GiveWay(nint window, WindowChrome chrome)
+    {
+        _heldAbove = false;
+        _overTaskbar = false;
+
+        var floats = WindowChrome.IsTopmostWindow(window);
+        var insertAfter = floats ? NativeMethods.HWND_NOTOPMOST : window;
+        var sheet = _backdrop is { IsVisible: true } backdrop ? backdrop.Hwnd : 0;
+        const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+
+        var batch = NativeMethods.BeginDeferWindowPos(sheet != 0 ? 2 : 1);
+        if (batch != 0 && sheet != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, sheet, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        if (batch != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, chrome.Hwnd, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        var moved = batch != 0 && NativeMethods.EndDeferWindowPos(batch);
+
+        // Out of the band by hand if the batch did not do it, then under the window.
+        if (!moved || WindowChrome.IsTopmostWindow(chrome.Hwnd))
+        {
+            if (sheet != 0)
+            {
+                NativeMethods.SetWindowPos(sheet, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            }
+
+            NativeMethods.SetWindowPos(chrome.Hwnd, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            if (!floats && chrome.CanGoUnder(window))
+            {
+                if (sheet != 0)
+                {
+                    NativeMethods.SetWindowPos(sheet, window, 0, 0, 0, 0, flags);
+                }
+
+                chrome.GoUnder(window);
+            }
+        }
+
+        _backdrop?.SetTopmost(false);
+        RestackBackdrop();
     }
 
     private void HookForeground()

@@ -259,6 +259,13 @@ internal sealed class ForegroundApp
         return window != 0 && IsPassingShell(window);
     }
 
+    /// <summary>
+    /// Whether a window is the shell's — one of its passing surfaces (<see cref="IsPassingShellInFront"/>)
+    /// or the desktop — rather than a program's: none of them comes over the dock as a program's
+    /// window does, though the desktop covers the whole of every display.
+    /// </summary>
+    public static bool IsShellOrDesktop(nint window) => IsPassingShell(window) || IsDesktop(window);
+
     /// <summary>Whether a window is one of the shell's passing surfaces — see <see cref="IsPassingShellInFront"/>.</summary>
     private static bool IsPassingShell(nint window) =>
         WindowsApi.GetWindowClass(window) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"

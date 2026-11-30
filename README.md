@@ -120,7 +120,11 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   its window forward on that tab too. The Add menu's *File Explorer* is lit by every folder
   window, as the taskbar's is.
 - **Floats above other windows**, or not — a dock that can be covered like any other window
-  is one setting away. Either way it is **never over a window that fills its display** — a
+  is one setting away. Either way it is **over the taskbar**: the bar's shadow falls on it, and
+  an auto-hiding taskbar slides up behind the dock rather than over it. Not floating, the dock
+  is in the topmost band all the same while no window covers it, straight over the taskbar and
+  under everything else that floats, and leaves it under the window in front as soon as one
+  comes over it — so windows cover it as before (since 2026-11-30). Either way it is **never over a window that fills its display** — a
   game, a video, a presentation, borderless or not, or any window maximized there with the
   taskbar showing: while one is in front the dock **slides away, as auto-hide does**, pops
   back up over it when the pointer reaches the bottom edge, and slides off again once the

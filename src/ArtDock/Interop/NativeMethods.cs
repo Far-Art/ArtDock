@@ -210,6 +210,12 @@ internal static partial class NativeMethods
 
     [DllImport("user32.dll")]
     internal static extern nint GetWindow(nint hWnd, uint uCmd);
+
+    /// <summary>For <see cref="GetAncestor"/>: the window at the end of the chain of owners.</summary>
+    internal const uint GA_ROOTOWNER = 3;
+
+    [DllImport("user32.dll")]
+    internal static extern nint GetAncestor(nint hwnd, uint gaFlags);
     internal const int WM_CAPTURECHANGED = 0x0215;
 
     // ---- mouse capture -------------------------------------------------------

@@ -168,7 +168,8 @@ public sealed class WindowChrome
     /// the dock over.
     /// </para>
     /// </remarks>
-    public bool IsCovered(Rect bar)
+    /// <param name="passOver">A window not to count — the taskbar, which the dock is to be over.</param>
+    public bool IsCovered(Rect bar, nint passOver = 0)
     {
         if (!NativeMethods.GetWindowRect(_hwnd, out var dock))
         {
@@ -180,7 +181,7 @@ public sealed class WindowChrome
 
         for (var window = Above(_hwnd); window != 0; window = Above(window))
         {
-            if (!NativeMethods.GetWindowRect(window, out var rect) || !TakesThePointer(window))
+            if (window == passOver || !NativeMethods.GetWindowRect(window, out var rect) || !TakesThePointer(window))
             {
                 continue;
             }
@@ -205,6 +206,35 @@ public sealed class WindowChrome
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// True when <paramref name="window"/> would cover the dock if it were above it, by the rule
+    /// <see cref="IsCovered"/> has for a dock that does not float: a window of the ordinary band
+    /// wherever it lies over the dock's window, one that floats only where it lies over the bar.
+    /// </summary>
+    /// <param name="window">The window asked about, wherever it is in the z-order.</param>
+    /// <param name="bar">The bar at rest, in physical screen pixels.</param>
+    /// <remarks>
+    /// For a dock that does not float but is in the topmost band all the same, to be over the
+    /// taskbar: there no window of the ordinary band is ever above it, so what it asks is whether
+    /// the window in front would have been.
+    /// </remarks>
+    public bool WouldCover(nint window, Rect bar)
+    {
+        if (!NativeMethods.GetWindowRect(_hwnd, out var dock)
+            || !NativeMethods.GetWindowRect(window, out var rect)
+            || !TakesThePointer(window))
+        {
+            return false;
+        }
+
+        return IsTopmostWindow(window)
+            ? !bar.IsEmpty
+              && rect.Left < bar.Right && rect.Right > bar.Left
+              && rect.Top < bar.Bottom && rect.Bottom > bar.Top
+            : rect.Left < dock.Right && rect.Right > dock.Left
+              && rect.Top < dock.Bottom && rect.Bottom > dock.Top;
     }
 
     /// <summary>
