@@ -266,7 +266,7 @@
                     <ControlTemplate TargetType="TabControl">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="188" />
+                                <ColumnDefinition Width="212" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
@@ -314,10 +314,19 @@
                                     Background="{DynamicResource AccentFillColorDefaultBrush}"
                                     CornerRadius="2"
                                     Opacity="0" />
-                                <ContentPresenter
-                                    Margin="16,0,0,0"
-                                    VerticalAlignment="Center"
-                                    ContentSource="Header" />
+                                <!-- The page's picture before its name, in colour, as the
+                                     Settings app draws its own (views:PageIcon.Source). -->
+                                <StackPanel Margin="16,0,0,0" Orientation="Horizontal">
+                                    <Image
+                                        Width="20"
+                                        Height="20"
+                                        VerticalAlignment="Center"
+                                        Source="{TemplateBinding views:PageIcon.Source}" />
+                                    <ContentPresenter
+                                        Margin="12,0,0,0"
+                                        VerticalAlignment="Center"
+                                        ContentSource="Header" />
+                                </StackPanel>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -342,9 +351,12 @@
         </Grid.RowDefinitions>
 
         <TabControl x:Name="Tabs">
+            <TabControl.Resources>
+                <ResourceDictionary Source="/Views/SettingsPageIcons.xaml" />
+            </TabControl.Resources>
 
             <!-- ==================== SIZE AND MOTION ==================== -->
-            <TabItem x:Name="SizePage" Header="{DynamicResource Settings.Page.Size}">
+            <TabItem x:Name="SizePage" Header="{DynamicResource Settings.Page.Size}" views:PageIcon.Source="{StaticResource PageIcon.Size}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Size.Title}" />
@@ -527,7 +539,7 @@
             </TabItem>
 
             <!-- ==================== THE BAR ==================== -->
-            <TabItem x:Name="AppearancePage" Header="{DynamicResource Settings.Page.Appearance}">
+            <TabItem x:Name="AppearancePage" Header="{DynamicResource Settings.Page.Appearance}" views:PageIcon.Source="{StaticResource PageIcon.Appearance}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Appearance.Title}" />
@@ -760,7 +772,7 @@
             </TabItem>
 
             <!-- ==================== BEHAVIOUR ==================== -->
-            <TabItem x:Name="BehaviourPage" Header="{DynamicResource Settings.Page.Behaviour}">
+            <TabItem x:Name="BehaviourPage" Header="{DynamicResource Settings.Page.Behaviour}" views:PageIcon.Source="{StaticResource PageIcon.Behaviour}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Behaviour.Title}" />
@@ -972,7 +984,7 @@
                  all of them. Named so the code can tell when it is open: the dock holds
                  an icon up with its label showing while it is, since the lettering is meant to be
                  judged where it is used. -->
-            <TabItem x:Name="IconsPage" Header="{DynamicResource Settings.Page.Icons}">
+            <TabItem x:Name="IconsPage" Header="{DynamicResource Settings.Page.Icons}" views:PageIcon.Source="{StaticResource PageIcon.Icons}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Icons.Title}" />
@@ -1135,7 +1147,7 @@
             <!-- ==================== ITEMS ==================== -->
             <!-- Named so the code can tell when it is open: the row selected here is held up on
                  the dock, but only while this page is the one being looked at. -->
-            <TabItem x:Name="ItemsPage" Header="{DynamicResource Settings.Page.Items}">
+            <TabItem x:Name="ItemsPage" Header="{DynamicResource Settings.Page.Items}" views:PageIcon.Source="{StaticResource PageIcon.Items}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -1426,7 +1438,7 @@
                  the action's name — KeyboardHotkey, KeyboardHotkeyClear, KeyboardHotkeyStatus —
                  so a row added here is a row the code finds. While a box records, the dock lets
                  its hotkeys go, or pressing the one being changed would fire it. -->
-            <TabItem x:Name="HotkeysPage" Header="{DynamicResource Settings.Page.Hotkeys}">
+            <TabItem x:Name="HotkeysPage" Header="{DynamicResource Settings.Page.Hotkeys}" views:PageIcon.Source="{StaticResource PageIcon.Hotkeys}">
                 <!-- Focusable, and so the first place on the page to take the keyboard: a click
                      on a page's tab, with the keyboard anywhere but on another tab, hands it to the
                      first control on the page (TabItem does it, through PART_SelectedContentHost),
@@ -1926,7 +1938,7 @@
                  rather than Fullscreen, which read as a setting for going fullscreen. No page
                  reset — the list is the user's own, like the pinned items, and Remove is how
                  an entry goes. -->
-            <TabItem x:Name="ExclusionsPage" Header="{DynamicResource Settings.Page.Exclusions}">
+            <TabItem x:Name="ExclusionsPage" Header="{DynamicResource Settings.Page.Exclusions}" views:PageIcon.Source="{StaticResource PageIcon.Exclusions}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -2052,7 +2064,7 @@
             </TabItem>
 
             <!-- ==================== POSITION ==================== -->
-            <TabItem x:Name="PositionPage" Header="{DynamicResource Settings.Page.Position}">
+            <TabItem x:Name="PositionPage" Header="{DynamicResource Settings.Page.Position}" views:PageIcon.Source="{StaticResource PageIcon.Position}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Position.Title}" />
@@ -2128,7 +2140,7 @@
             </TabItem>
 
             <!-- ==================== SYSTEM ==================== -->
-            <TabItem x:Name="SystemPage" Header="{DynamicResource Settings.Page.System}">
+            <TabItem x:Name="SystemPage" Header="{DynamicResource Settings.Page.System}" views:PageIcon.Source="{StaticResource PageIcon.System}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.System.Title}" />
@@ -2326,7 +2338,7 @@
                  configuration is called out deliberately: the dock that runs here is the
                  Release one, and "this fix did not work" has more than once turned out to be a
                  Debug binary. -->
-            <TabItem x:Name="AboutPage" Header="{DynamicResource Settings.Page.About}">
+            <TabItem x:Name="AboutPage" Header="{DynamicResource Settings.Page.About}" views:PageIcon.Source="{StaticResource PageIcon.About}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.About.Title}" />
