@@ -261,7 +261,7 @@
     "Settings.System.Theme": "App theme",
     "Settings.System.Theme.Hint": "How these windows look. The dock keeps its own color.",
     "Settings.System.Language": "Language",
-    "Settings.System.Language.Hint": "The language of these windows, the dock's menus and its messages. The names on the dock are the apps' own.",
+    "Settings.System.Language.Hint": "The language of the dock's menus, messages and settings.",
     "Settings.System.Language.FollowWindows": "Windows display language ({0})",
     "Settings.System.Language.Missing": "{0} (not installed)",
     "Settings.System.RunAtLogin": "Start ArtDock when I sign in",
