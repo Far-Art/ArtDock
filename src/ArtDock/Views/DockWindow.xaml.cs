@@ -345,7 +345,7 @@ public sealed partial class DockWindow : Window
         // Not by an open group of its own, though: it reaches down over the group's place on the
         // dock, and counted, it switched the wave off while open and on again once it closed.
         var chrome = _chrome;
-        _dock.IsCoveredAt = (x, y) => !IsSettled || chrome.IsCoveredAt(x, y, OpenGroupWindow());
+        _dock.IsCoveredAt = (x, y) => !IsSettled || chrome.IsCoveredAt(x, y, IsGroupWindow);
 
         // Clicks have to come from the window procedure: the dock is deliberately
         // WS_EX_NOACTIVATE, and WPF does not route mouse input to a non-activating window.
@@ -2910,6 +2910,19 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>The open group's window, or 0 while no group is open.</summary>
+    /// <summary>
+    /// Whether a window is one of the dock's groups': the open one, or one on its way down into
+    /// its icon as the next opens. The one going down reaches over the next group's place — its
+    /// window keeps room at the sides — and counted as covering the dock, it had the wave start
+    /// to fall flat under the group just opened, and come back up: the dock jumping at each
+    /// change of group, recorded frame by frame on 2026-11-30.
+    /// </summary>
+    private bool IsGroupWindow(nint window) =>
+        window != 0
+        && (window == OpenGroupWindow()
+            || _leavingGroups.Any(left => left.IsOpen
+                && PresentationSource.FromVisual(left.Popup.Child) is HwndSource source && source.Handle == window));
+
     private nint OpenGroupWindow() =>
         _flyout is { IsOpen: true } open && PresentationSource.FromVisual(open.Popup.Child) is HwndSource source
             ? source.Handle
@@ -3981,6 +3994,12 @@ public sealed partial class DockWindow : Window
     private GroupFlyout? _flyout;
 
     /// <summary>
+    /// Groups on their way down into their icons while another has opened in their place: left to
+    /// land, and turned back up should the pointer come back to one before it has.
+    /// </summary>
+    private readonly List<GroupFlyout> _leavingGroups = [];
+
+    /// <summary>
     /// An icon the pointer may rest on without the open group closing (<see cref="WatchGroupLeft"/>):
     /// one just let go on the dock from the group, under the pointer as it lands. Spared until
     /// the pointer is on it no longer.
@@ -4079,8 +4098,36 @@ public sealed partial class DockWindow : Window
 
             if (under is { IsSeparator: false } && under.Id != flyout.Group.Id && under.Id != _groupLeftSpared)
             {
+                // The group beside it on the dock, only once the pointer is well onto it: just
+                // over the line between the two, the wave held for the next stood on that line,
+                // and the least move back went over it again — the two groups trading places on
+                // every wobble, seen as the new one held up and the dock jumping (2026-11-30).
+                var next = AdjacentGroup(flyout, under);
+                if (next is not null && !WellOnto(next, flyout.Group))
+                {
+                    return;
+                }
+
                 Stop();
+                WaveTrace.Event($"close {flyout.Group.Id} for {under.Id}{(next is null ? "" : " (next)")}");
                 flyout.Close();
+
+                // That one opens out of its icon at once, as a click on it would open it, while
+                // this one is still closing down into its own. Not at Input, below the frames:
+                // with both groups moving it waited a quarter of a second for a turn (recorded
+                // 2026-11-30).
+                if (next is not null)
+                {
+                    Dispatcher.BeginInvoke(
+                        () =>
+                        {
+                            if (_flyout is not { IsClosing: false } && _pins.Contains(next))
+                            {
+                                ShowGroup(next);
+                            }
+                        },
+                        DispatcherPriority.Normal);
+                }
             }
         }
 
@@ -4088,6 +4135,57 @@ public sealed partial class DockWindow : Window
         _dock.Polled += OnPolled;
         flyout.Closed += (_, _) => Stop();
         watch.Start();
+    }
+
+    /// <summary>
+    /// The group of the dock's that <paramref name="under"/> is, when it stands right beside the
+    /// open one on the dock — nothing between them, a separator included — and both open out of
+    /// their icons; null otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Asked for on 2026-11-30: the pointer gone on to it opens it at once, as the open one closes.
+    /// Only beside it: the pointer on its way to one further off crosses other icons, and the
+    /// group closes on the first of them. A glide of the open card over to the next group, as the
+    /// window previews glide, was built first and set aside the same day; then the next group
+    /// opened only once the first had landed, and that was too slow.
+    /// </remarks>
+    private DockItem? AdjacentGroup(GroupFlyout flyout, DockItem under)
+    {
+        if (!flyout.Morphs || _groupDrag is not null || !under.IsGroup
+            || _pins.FirstOrDefault(pin => pin.Id == under.Id) is not { IsGroup: true } next
+            || !ReferenceEquals(Shown(next), next))
+        {
+            return null;
+        }
+
+        var ids = _items.Select(item => item.Id).ToList();
+        var open = ids.IndexOf(flyout.Group.Id);
+        var other = ids.IndexOf(next.Id);
+        return open >= 0 && other >= 0 && Math.Abs(open - other) == 1 ? next : null;
+    }
+
+    /// <summary>
+    /// How far onto the group beside the open one the pointer must be for that one to open, as a
+    /// share of its place's width, from the side the open one is on.
+    /// </summary>
+    private const double OntoNextGroup = 0.25;
+
+    /// <summary>
+    /// Whether the pointer is on <paramref name="next"/>'s place by at least <see cref="OntoNextGroup"/>
+    /// of it, from the side <paramref name="open"/> is on; true when either place cannot be found.
+    /// </summary>
+    private bool WellOnto(DockItem next, DockItem open)
+    {
+        if (PresentationSource.FromVisual(_dock) is null || !NativeMethods.GetCursorPos(out var cursor)
+            || _dock.ItemBounds(next) is not { Width: > 0 } slot
+            || _dock.ItemBounds(_pins.FirstOrDefault(pin => pin.Id == open.Id) ?? open) is not { } from)
+        {
+            return true;
+        }
+
+        var x = _dock.PointFromScreen(new Point(cursor.X, cursor.Y)).X;
+        var onto = from.Left < slot.Left ? x - slot.Left : slot.Right - x;
+        return onto >= slot.Width * OntoNextGroup;
     }
 
     /// <summary>The open group's hold on its icon (<see cref="DockBar.FocusItem"/>).</summary>
@@ -4277,7 +4375,30 @@ public sealed partial class DockWindow : Window
     /// <param name="naming">Opened for a group just made, its title to be typed over (<see cref="GroupFlyout"/>).</param>
     private bool ShowGroup(DockItem group, Action<bool>? closed = null, bool naming = false)
     {
-        _flyout?.CloseNow();
+        WaveTrace.Event($"show {group.Id}");
+        // One on its way down into its icon is left to land there while this one opens — the
+        // group beside it, gone on to (WatchGroupLeft); anything else open goes at once.
+        if (_flyout is { IsOpen: true, Morphs: true, IsClosing: true } leaving)
+        {
+            _leavingGroups.Add(leaving);
+            _flyout = null;
+        }
+        else
+        {
+            _flyout?.CloseNow();
+        }
+
+        // This very group still on its way down, gone back to before it has landed: turned back up.
+        if (_leavingGroups.FirstOrDefault(left => left.Group.Id == group.Id && left.IsOpen) is { } back
+            && back.Reopen())
+        {
+            _leavingGroups.Remove(back);
+            _flyout = back;
+            NativeMethods.SetForegroundWindow(new WindowInteropHelper(_menus).Handle);
+            KeepGroupOnTop();
+            WatchGroupLeft(back);
+            return true;
+        }
 
         var shown = Shown(group);
         _previews?.Dismiss();
@@ -4332,7 +4453,7 @@ public sealed partial class DockWindow : Window
                 : new Int32Rect((int)reach.Left, (int)reach.Top, (int)Math.Ceiling(reach.Width), (int)Math.Ceiling(reach.Height)));
         };
         // The wave was let go as the closing began (Closing, below).
-        flyout.Landed += (_, _) => _dock.HideItem(null);
+        flyout.Landed += (_, _) => _dock.HideItem(group.Id, hidden: false);
 
         // Measured as it is drawn, at both ends of the way.
         flyout.IconOnScreen = () =>
@@ -4352,7 +4473,13 @@ public sealed partial class DockWindow : Window
         // As it starts to close, the wave is let go, and goes to the pointer while the card comes
         // down; the card is drawn against the icon's place on every frame, so it lands on the icon
         // wherever that has taken it.
-        flyout.Closing += (_, _) => _dock.HoldForGroup(null);
+        flyout.Closing += (_, _) =>
+        {
+            if (_flyout is null || ReferenceEquals(_flyout, flyout))
+            {
+                _dock.HoldForGroup(null);
+            }
+        };
 
         // A click on the group's place that the flyout, over it, took itself.
         flyout.PlaceClicked += (_, _) => ToggleGroup(flyout);
@@ -4399,11 +4526,17 @@ public sealed partial class DockWindow : Window
                 _flyout = null;
             }
 
+            _leavingGroups.Remove(flyout);
             if (morphs)
             {
-                _dock.HideItem(null);
-                _dock.ShadowOf(null, 1);
-                _dock.HoldForGroup(null);
+                _dock.HideItem(group.Id, hidden: false);
+                _dock.ShadowOf(group.Id, 1);
+
+                // Not the wave held for the group that opened as this one went down.
+                if (_flyout is null)
+                {
+                    _dock.HoldForGroup(null);
+                }
             }
 
             // Closed by a press still going on — a click elsewhere taken by the group itself, when

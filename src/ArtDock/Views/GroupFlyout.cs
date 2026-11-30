@@ -185,18 +185,29 @@ public sealed class GroupFlyout
     private bool _takingShadow;
 
     /// <summary>
-    /// Whether the dock is drawing the group's icon under the card: as the card leaves the icon,
-    /// until the icon has lifted, and again once the card has landed. Meanwhile the card draws no
-    /// tile face of its own, only the icons over the dock's.
+    /// The well as the dock draws it — its wash and its lit rim, no icons (<see cref="GroupArt.Empty"/>)
+    /// — over the card while the card is within <see cref="WellUntil"/> of the icon: the card
+    /// arrives on the icon as the very picture the dock has there, and stays it while it hands
+    /// the place over and fades off.
     /// </summary>
     /// <remarks>
-    /// The tile's face lets most of what is under it through. Over the dock's icon — its face,
-    /// and the shadow under it — the card's made the tile two faces deep, a good deal darker:
-    /// measured frame by frame on 2026-11-30, the tile went from 215 to 192 the moment the dock
-    /// drew the icon under the landed card, and back as the card faded off it — a blink at the
-    /// end of every closing. The icons over the dock's own change nothing, whatever their opacity.
+    /// <para>
+    /// Until 2026-11-30 the card drew only a face — the wash, without the rim — and, once landed,
+    /// not even that, leaving the well to the dock. But the dock's window shows what it was asked
+    /// for anything from one frame to some 45 ms later, and recorded frame by frame that day, the
+    /// place had the icons alone for that long, and then the well and its rim came in: a blink at
+    /// the end of every closing. With the well on the card, when the dock catches up changes nothing.
+    /// </para>
+    /// <para>
+    /// Only so near the icon: grown with the card, the picture's rimmed tile stood inside the
+    /// card's own as a tile within a tile (seen 2026-11-21) — so the face takes the way, and
+    /// gives way to the well in its last stretch.
+    /// </para>
     /// </remarks>
-    private bool DockHasIcon { get; set; }
+    private Image? _well;
+
+    /// <summary>The openness under which the well is drawn over the card, all of it by the icon.</summary>
+    private const double WellUntil = 0.05;
 
     /// <summary>How long the icon's shadow takes to pass from the dock to the flyout as the icon lifts.</summary>
     private const double ShadowHandMs = 50;
@@ -333,6 +344,20 @@ public sealed class GroupFlyout
 
     private const double ContentFrom = 0.12;
 
+    /// <summary>
+    /// The openness by which the card's ground — a menu's, and the blur under it — has come in on
+    /// the way up, and below which it goes on the way down: the card nearer the icon than this is
+    /// the well's dark wash and its icons, as the icon on the dock is.
+    /// </summary>
+    /// <remarks>
+    /// It was <see cref="TileWholeUntil"/>, 0.08, until 2026-11-30, and the last eight hundredths
+    /// of the way down are the slow end of the ease, some 70 ms of the 200: the card came down
+    /// onto the icon a pale square — the ground is a menu's, light in the light theme — and only
+    /// in its last frames turned into the dark well, which read as a blink as the group closed.
+    /// Recorded frame by frame that day, beside the card's own steps.
+    /// </remarks>
+    private const double GroundBy = 0.3;
+
     private const double ContentWholeBy = 0.7;
 
     /// <summary>
@@ -467,6 +492,7 @@ public sealed class GroupFlyout
             System.Windows.Threading.DispatcherPriority.Input);
         _popup.Closed += (_, _) =>
         {
+            WaveTrace.Event($"card gone {Group.Id}");
             StopStepping();
             StopResizing();
             StopSliding();
@@ -643,49 +669,91 @@ public sealed class GroupFlyout
     private const double GroundOnBlur = 0.72;
 
     /// <summary>
-    /// The blurred sheet under the open group: a window of its own straight under the flyout's,
+    /// The blurred sheets under open groups: a window of its own straight under each flyout's,
     /// as the dock's bar has one, since nothing composes a blur behind a see-through WPF window.
-    /// One for the life of the program — only one group is open at a time, and making one takes
-    /// long enough to hold a group up as it opens (<see cref="WarmUp"/>).
+    /// Kept for the life of the program — making one takes long enough to hold a group up as it
+    /// opens (<see cref="WarmUp"/>) — and more than one: a group closing into its icon while the
+    /// one beside it opens out of its own has one under each (asked for on 2026-11-30).
     /// </summary>
-    private static BackdropWindow? _sheet;
+    private static readonly List<BackdropWindow> _sheets = [];
+
+    /// <summary>Which flyout each sheet is under now; a sheet not here is free.</summary>
+    private static readonly Dictionary<BackdropWindow, GroupFlyout> _sheetOwners = [];
 
     private static bool _sheetTried;
 
-    /// <summary>The flyout the sheet is under now, so one closing late does not take it from the next.</summary>
-    private static GroupFlyout? _sheetOwner;
+    /// <summary>The sheet under this flyout, while it has one.</summary>
+    private BackdropWindow? _ownSheet;
 
     /// <summary>Where the sheet's window is, in device pixels: over the display the group is on.</summary>
     private NativeMethods.NativeRect _sheetAt;
 
-    /// <summary>The sheet, made the first time it is asked for; null where it cannot be cut to a shape.</summary>
+    /// <summary>The first sheet, made the first time it is asked for; null where it cannot be cut to a shape.</summary>
     private static BackdropWindow? Sheet()
     {
-        if (_sheetTried)
+        if (!_sheetTried)
         {
-            return _sheet;
+            _sheetTried = true;
+            MakeSheet();
         }
 
-        _sheetTried = true;
+        return _sheets.Count > 0 ? _sheets[0] : null;
+    }
+
+    /// <summary>Makes one more sheet, and keeps it; null where none can be had.</summary>
+    private static BackdropWindow? MakeSheet()
+    {
         try
         {
             // No wash and no shadow: the card over it is its tint, and casts its own.
             var sheet = new BackdropWindow(Colors.Transparent, shadow: false);
             if (sheet.DrawsBar)
             {
-                _sheet = sheet;
+                _sheets.Add(sheet);
+                return sheet;
             }
-            else
-            {
-                sheet.Dispose();
-            }
+
+            sheet.Dispose();
         }
         catch (System.ComponentModel.Win32Exception)
         {
             // No window to be had: the card keeps its plain ground.
         }
 
-        return _sheet;
+        return null;
+    }
+
+    /// <summary>A sheet for this flyout: the one it has, or one no other flyout is using, made if need be.</summary>
+    private BackdropWindow? TakeSheet()
+    {
+        if (_ownSheet is { } own)
+        {
+            return own;
+        }
+
+        var sheet = _sheets.FirstOrDefault(free => !_sheetOwners.ContainsKey(free)) ?? MakeSheet();
+        if (sheet is not null)
+        {
+            _sheetOwners[sheet] = this;
+            _ownSheet = sheet;
+
+            // One kept spare, made once nothing else is to be done: the next group gone on to,
+            // in a quick sweep along a run of them, does not wait for one to be made.
+            if (_sheets.All(_sheetOwners.ContainsKey))
+            {
+                _popup.Dispatcher.BeginInvoke(
+                    () =>
+                    {
+                        if (_sheets.All(_sheetOwners.ContainsKey))
+                        {
+                            MakeSheet();
+                        }
+                    },
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            }
+        }
+
+        return sheet;
     }
 
     /// <summary>How long the card takes to grow or shrink to what it holds when that changes.</summary>
@@ -885,16 +953,16 @@ public sealed class GroupFlyout
     /// </remarks>
     public void KeepSheetUnder()
     {
-        if (!_blurred || _sheet is not { } sheet || !_popup.IsOpen
+        if (!_blurred || !_popup.IsOpen
             || PresentationSource.FromVisual(_popup.Child) is not HwndSource source
-            || MonitorDpi.DisplayOfWindow(source.Handle) is not { } at)
+            || MonitorDpi.DisplayOfWindow(source.Handle) is not { } at
+            || TakeSheet() is not { } sheet)
         {
             return;
         }
 
         // A pixel short of the display all round, not to be taken for a full-screen program.
         at = BackdropWindow.ShortOfFullScreen(at);
-        _sheetOwner = this;
         _sheetAt = at;
         sheet.Cover(at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, source.Handle);
     }
@@ -918,7 +986,7 @@ public sealed class GroupFlyout
     /// </remarks>
     private void DrawSheet(Rect shown, double corner, double opacity, bool nextFrame = false)
     {
-        if (!ReferenceEquals(_sheetOwner, this) || _sheet is null || _root is not { } root
+        if (_ownSheet is null || _root is not { } root
             || PresentationSource.FromVisual(root) is not { CompositionTarget: { } target }
             || ScreenSpace.ToScreen(root, shown.TopLeft) is not { } near
             || ScreenSpace.ToScreen(root, shown.BottomRight) is not { } far)
@@ -986,7 +1054,7 @@ public sealed class GroupFlyout
 
     private void Send(SheetShape shape)
     {
-        if (ReferenceEquals(_sheetOwner, this) && _sheet is { } sheet)
+        if (_ownSheet is { } sheet)
         {
             sheet.DrawSheet(shape.X, shape.Y, shape.Width, shape.Height, shape.Radius, shape.Scale, shape.Opacity);
         }
@@ -1011,10 +1079,11 @@ public sealed class GroupFlyout
     private void LetSheetGo()
     {
         _sheetDue = null;
-        if (ReferenceEquals(_sheetOwner, this))
+        if (_ownSheet is { } sheet)
         {
-            _sheetOwner = null;
-            _sheet?.Hide();
+            _ownSheet = null;
+            _sheetOwners.Remove(sheet);
+            sheet.Hide();
         }
     }
 
@@ -1132,6 +1201,7 @@ public sealed class GroupFlyout
         }
 
         // From wherever it stands: part of the way out, it turns back down.
+        WaveTrace.Event($"card closing {Group.Id} from {_openness:F3}");
         _closing = true;
         _opening = false;
         var leg = ++_journey;
@@ -1143,14 +1213,16 @@ public sealed class GroupFlyout
                 return;
             }
 
-            // The icon back on the dock, shadow and all, and in the same turn the card's tile face
-            // and shadow gone from over it (DockHasIcon): what is left of the card is the icons,
-            // on the dock's own, which fade off them unseen (HandOver).
-            DockHasIcon = true;
+            // The icon back on the dock, shadow and all, and in the same turn the card's well and
+            // shadow gone from over it, so the two windows show the change in the same frame (_well):
+            // what is left of the card is its icons, on the dock's own, which fade off them unseen
+            // (HandOver).
             _ownShadow = 0;
             _takingShadow = false;
+            _wellGone = true;
             Draw();
             TellDockShadow();
+            WaveTrace.Event($"card landed {Group.Id}");
             Landed?.Invoke(this, EventArgs.Empty);
             HandOver(leg);
         });
@@ -1162,17 +1234,30 @@ public sealed class GroupFlyout
     /// <summary>How long the card then takes to fade off the icon.</summary>
     private const double LandedFadeMs = 80;
 
+    /// <summary>Set as the card lands, its well left to the dock from then on (<see cref="_well"/>).</summary>
+    private bool _wellGone;
+
     /// <summary>
-    /// Hands the place back to the icon on the dock, the card having landed on it: the card stays
-    /// over it for a few frames, then fades off it, and only then goes.
+    /// Hands the place back to the icon on the dock, the card having landed on it: its well gone
+    /// as the dock is asked for the icon, its icons stay over the dock's for a few frames, then
+    /// fade off them, and only then does it go.
     /// </summary>
     /// <remarks>
-    /// The dock's window reaches the screen a frame or two after it is asked for the icon, and
-    /// the flyout's goes at once: closed as it landed, the place stood empty for a frame between
-    /// the two — every time, seen frame by frame on 2026-11-21, as a flicker at the end of the
-    /// closing. All the card has left by then is the icons, over the dock's own (<see cref="DockHasIcon"/>),
-    /// so the one over the other is nothing to see, and faded rather than cut, neither is the
+    /// <para>
+    /// The dock's window reaches the screen some time after it is asked for the icon: closed as it
+    /// landed, the card left the place empty for a frame between the two — every time, seen frame
+    /// by frame on 2026-11-21, as a flicker at the end of the closing. The icons over the dock's,
+    /// being opaque and the same, are nothing to see, and faded rather than cut, neither is the
     /// change between them. The card goes on being drawn on the icon, frame by frame, until it has gone.
+    /// </para>
+    /// <para>
+    /// Not the well, which is see-through: one over the other lit the rim twice as bright. Recorded
+    /// frame by frame on 2026-11-30, both windows show what they are asked for some 44 ms late —
+    /// the card no sooner than the dock — so the card lets go of its well in the very frame the
+    /// dock is asked for its own (<see cref="_well"/>), and the two change on the screen together.
+    /// Held for 50 ms, or until the dock had drawn the icon, the two wells stood over each other for
+    /// that long, and the rim lit up and went back: a blink.
+    /// </para>
     /// </remarks>
     private void HandOver(int leg)
     {
@@ -1189,11 +1274,13 @@ public sealed class GroupFlyout
                 return;
             }
 
+            WaveTrace.Event($"card fading {Group.Id}");
             var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(LandedFadeMs));
             fade.Completed += (_, _) =>
             {
                 if (leg == _journey)
                 {
+                    WaveTrace.Event($"card faded {Group.Id}");
                     _popup.IsOpen = false;
                 }
             };
@@ -1235,7 +1322,6 @@ public sealed class GroupFlyout
             }
         });
         Lifted?.Invoke(this, EventArgs.Empty);
-        DockHasIcon = false;
         TellDockShadow();
         return true;
     }
@@ -1377,7 +1463,6 @@ public sealed class GroupFlyout
         _openness = 0;
         _ownShadow = 0;
         _takingShadow = false;
-        DockHasIcon = true;
         Dress();
         Draw();
         TellDockShadow();
@@ -1398,8 +1483,6 @@ public sealed class GroupFlyout
                 if (_popup.IsOpen && !_closing)
                 {
                     Lifted?.Invoke(this, EventArgs.Empty);
-                    DockHasIcon = false;
-                    Draw();
                     _takingShadow = true;
                 }
             },
@@ -1412,7 +1495,7 @@ public sealed class GroupFlyout
     /// </summary>
     private void Dress()
     {
-        if (_card is not { } card || _picture is not { } picture || _face is not { } face)
+        if (_card is not { } card || _picture is not { } picture || _face is not { } face || _well is not { } well)
         {
             return;
         }
@@ -1425,6 +1508,8 @@ public sealed class GroupFlyout
 
         face.Background = _faceBrush;
         face.Visibility = Visibility.Visible;
+        _wellGone = false;
+        well.Visibility = Visibility.Visible;
         picture.Visibility = Visibility.Visible;
         CarryIcons(true);
         _tileLaidFor = Rect.Empty;
@@ -1540,6 +1625,13 @@ public sealed class GroupFlyout
 
         Draw();
         TellDockShadow();
+        if (WaveTrace.On)
+        {
+            WaveTrace.Event(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"card step {Group.Id} open={_openness:F3} own={_ownShadow:F2} root={_root?.Opacity:F2} frame={frame.RenderingTime.TotalMilliseconds:F2}"));
+        }
+
         arrived?.Invoke();
     }
 
@@ -1557,7 +1649,8 @@ public sealed class GroupFlyout
     private void Draw()
     {
         if (_card is not { } card || _content is not { } content || _picture is not { } picture
-            || _face is not { } face || _shadow is not { } shadow || !Measure(out var place, out var icon))
+            || _face is not { } face || _well is not { } wellImage || _shadow is not { } shadow
+            || !Measure(out var place, out var icon))
         {
             return;
         }
@@ -1591,7 +1684,7 @@ public sealed class GroupFlyout
                 _clip.Rect.Width * scale,
                 _clip.Rect.Height * scale),
             corner * scale,
-            Smooth(open / TileWholeUntil),
+            Smooth(open / GroundBy),
             nextFrame: _stepping);
 
         // The card's own shadow comes as the icon's goes, the one for the other: never neither.
@@ -1603,12 +1696,15 @@ public sealed class GroupFlyout
 
         if (_backdrop is { } backdrop)
         {
-            backdrop.Opacity = Smooth(open / TileWholeUntil);
+            backdrop.Opacity = Smooth(open / GroundBy);
         }
 
         var tile = 1 - Smooth((open - TileWholeUntil) / (TileGoneBy - TileWholeUntil));
+        // The face over the way, the well by the icon, the one for the other.
+        var well = 1 - Smooth(open / WellUntil);
         picture.Opacity = tile;
-        face.Opacity = DockHasIcon ? 0 : tile;
+        wellImage.Opacity = _wellGone ? 0 : well;
+        face.Opacity = tile * (1 - well);
         content.Opacity = Smooth((open - ContentFrom) / (ContentWholeBy - ContentFrom));
 
         // The tile's layers on the window as it is at the icon's size: the four icons where the
@@ -1622,6 +1718,10 @@ public sealed class GroupFlyout
             Canvas.SetTop(picture, window.Top - room - card.BorderThickness.Top);
             picture.Width = window.Width + (2 * room);
             picture.Height = window.Height + (2 * room);
+            Canvas.SetLeft(wellImage, Canvas.GetLeft(picture));
+            Canvas.SetTop(wellImage, Canvas.GetTop(picture));
+            wellImage.Width = picture.Width;
+            wellImage.Height = picture.Height;
             _faceBrush.StartPoint = new Point(0, window.Top - card.BorderThickness.Top);
             _faceBrush.EndPoint = new Point(0, window.Bottom - card.BorderThickness.Top);
         }
@@ -1866,6 +1966,12 @@ public sealed class GroupFlyout
         {
             face.Opacity = 0;
             face.Visibility = Visibility.Collapsed;
+        }
+
+        if (_well is { } well)
+        {
+            well.Opacity = 0;
+            well.Visibility = Visibility.Collapsed;
         }
 
         if (_shadow is { } shadow)
@@ -2696,10 +2802,20 @@ public sealed class GroupFlyout
             Opacity = 0
         };
         RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+        var wellImage = new Image
+        {
+            Source = GroupArt.Empty,
+            Stretch = Stretch.Fill,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+            Opacity = 0
+        };
+        RenderOptions.SetBitmapScalingMode(wellImage, BitmapScalingMode.HighQuality);
+        _well = wellImage;
 
         // On a canvas, which asks for no room: the picture is sized to the card, never the card
         // to the picture — a bitmap's own size would otherwise stretch the card as it shows.
-        var stage = new Canvas { Children = { picture } };
+        var stage = new Canvas { Children = { wellImage, picture } };
         _stage = stage;
         _carried.Clear();
         CarryFrom(group);
@@ -2895,6 +3011,12 @@ public sealed class GroupFlyout
         }
 
         _ = MorphFrom(new Rect(0, 0, 100, 140), new Rect(10, 10, 20, 20));
+
+        // A second sheet, for a group opening while the one beside it closes.
+        if (blurred && Sheet() is not null && _sheets.Count < 2)
+        {
+            MakeSheet();
+        }
     }
 
     /// <summary>How many icons to a row: never fewer than two, near square for a few, as many as fit for more.</summary>

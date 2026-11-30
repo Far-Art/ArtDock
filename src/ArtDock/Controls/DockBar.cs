@@ -2006,6 +2006,7 @@ public sealed class DockBar : Canvas
 
         _groupFor = id;
         _groupReach = reach;
+        ArtDock.Services.WaveTrace.Event($"hold for group {id ?? "-"}");
         EnsureRendering();
         InvalidateVisual();
     }
@@ -3320,7 +3321,11 @@ public sealed class DockBar : Canvas
         {
             ArtDock.Services.WaveTrace.Note(
                 args.RenderingTime.TotalMilliseconds, deltaMs, _progress, _rampTo, _barLeft, _barWidth,
-                System.Diagnostics.Stopwatch.GetElapsedTime(workStarted).TotalMilliseconds, _tracedRenderMs);
+                System.Diagnostics.Stopwatch.GetElapsedTime(workStarted).TotalMilliseconds, _tracedRenderMs,
+                new ArtDock.Services.WaveTrace.Wave(
+                    WaveCentre, _handoverLag, _driver.ToString(),
+                    TryGetLocalCursor(out var traced) ? traced.X - RestingBarLeft() : null,
+                    _hoveredIndex, HeldFor, _steadyCentre));
             _tracedRenderMs = 0;
         }
 
@@ -3703,21 +3708,26 @@ public sealed class DockBar : Canvas
     /// <summary>The foot of every icon, magnified or not, in this element's coordinates.</summary>
     public double IconFoot => BarBottom - Metrics.PaddingY;
 
-    /// <summary>The id of the item not drawn, its slot kept empty; null for none.</summary>
-    private string? _hiddenItemId;
+    /// <summary>The ids of the items not drawn, their slots kept empty.</summary>
+    /// <remarks>
+    /// More than one at a time: an open group closing into its icon while the group beside it
+    /// opens out of its own, both lifted off the dock for a moment (asked for on 2026-11-30).
+    /// </remarks>
+    private readonly HashSet<string> _hiddenItemIds = [];
 
     /// <summary>
-    /// Leaves an item's slot empty, or fills it again for null: an open group, which is its icon
-    /// lifted off the dock until it closes back into it.
+    /// Leaves an item's slot empty, or fills it again: an open group, which is its icon lifted off
+    /// the dock until it closes back into it.
     /// </summary>
-    public void HideItem(string? id)
+    public void HideItem(string id, bool hidden = true)
     {
-        if (id == _hiddenItemId)
+        if (!(hidden ? _hiddenItemIds.Add(id) : _hiddenItemIds.Remove(id)))
         {
             return;
         }
 
-        _hiddenItemId = id;
+        ArtDock.Services.WaveTrace.Event($"{(hidden ? "lift" : "land")} {id}");
+
         ApplyHiddenItem();
 
         // The label is the bar's to draw, not the icon's (DrawTooltipFor): drawn again, so the
@@ -3726,27 +3736,27 @@ public sealed class DockBar : Canvas
         InvalidateVisual();
     }
 
-    /// <summary>The item the dock draws only part of the shadow of; null for none.</summary>
-    private string? _shadowItemId;
-
-    /// <summary>How much of that item's shadow the dock draws, 0 to 1.</summary>
-    private double _shadowAmount = 1;
+    /// <summary>How much of each item's shadow the dock draws, 0 to 1, where that is less than all of it.</summary>
+    private readonly Dictionary<string, double> _shadowAmounts = [];
 
     /// <summary>
-    /// Has the dock draw only that much of an item's shadow, 0 to 1 — or, for null, all of every
-    /// item's again. An open group's icon's: its shadow passes to the group's card as the icon
-    /// lifts off the dock, and back as the card lands (<see cref="DockItemVisual.ShadowAmount"/>).
+    /// Has the dock draw only that much of an item's shadow, 0 to 1 — all of it at 1. An open
+    /// group's icon's: its shadow passes to the group's card as the icon lifts off the dock, and
+    /// back as the card lands (<see cref="DockItemVisual.ShadowAmount"/>).
     /// </summary>
-    public void ShadowOf(string? id, double amount)
+    public void ShadowOf(string id, double amount)
     {
-        amount = id is null ? 1 : Math.Clamp(amount, 0, 1);
-        if (id == _shadowItemId && amount == _shadowAmount)
+        amount = Math.Clamp(amount, 0, 1);
+        if (amount >= 1 ? !_shadowAmounts.Remove(id) : _shadowAmounts.TryGetValue(id, out var was) && was == amount)
         {
             return;
         }
 
-        _shadowItemId = id;
-        _shadowAmount = amount;
+        if (amount < 1)
+        {
+            _shadowAmounts[id] = amount;
+        }
+
         ApplyHiddenItem();
     }
 
@@ -3759,8 +3769,8 @@ public sealed class DockBar : Canvas
                 continue;
             }
 
-            visual.IsLifted = _hiddenItemId is not null && visual.Item.Id == _hiddenItemId;
-            visual.ShadowAmount = _shadowItemId is not null && visual.Item.Id == _shadowItemId ? _shadowAmount : 1;
+            visual.IsLifted = _hiddenItemIds.Contains(visual.Item.Id);
+            visual.ShadowAmount = _shadowAmounts.TryGetValue(visual.Item.Id, out var amount) ? amount : 1;
         }
     }
 
@@ -4640,7 +4650,7 @@ public sealed class DockBar : Canvas
     }
 
     private bool IsHiddenItem(int index) =>
-        _hiddenItemId is not null && !_items[index].IsGhost && _items[index].Item.Id == _hiddenItemId;
+        !_items[index].IsGhost && _hiddenItemIds.Contains(_items[index].Item.Id);
 
     /// <summary>
     /// Draws the label of the item wanted (<see cref="WantedLabel"/>), faded up as it comes and

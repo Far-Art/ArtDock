@@ -271,12 +271,15 @@ public sealed class WindowChrome
     /// </remarks>
     /// <param name="x">The point's left, in physical screen pixels.</param>
     /// <param name="y">The point's top, in physical screen pixels.</param>
-    /// <param name="passOver">A window of the dock's own not to count — an open group of its, which reaches over it.</param>
-    public bool IsCoveredAt(int x, int y, nint passOver = 0)
+    /// <param name="passOver">
+    /// Windows of the dock's own not to count — its open group, and any on their way down into
+    /// their icons, which reach over it.
+    /// </param>
+    public bool IsCoveredAt(int x, int y, Func<nint, bool>? passOver = null)
     {
         for (var window = Above(_hwnd); window != 0; window = Above(window))
         {
-            if (window != passOver
+            if (passOver?.Invoke(window) != true
                 && NativeMethods.GetWindowRect(window, out var rect)
                 && x >= rect.Left && x < rect.Right && y >= rect.Top && y < rect.Bottom
                 && TakesThePointer(window))

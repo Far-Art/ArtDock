@@ -495,7 +495,9 @@ lands; bring it back into the
   centred and past four a count of the rest; a click opens what it
   holds above it — the icon lifting off the dock and opening out into it, and closing back down
   into its place, unless motion is reduced — as a grid of icons with their names on a blurred, see-through ground (plain where Windows' transparency effects are off), scrolling past four rows, its title in place of
-  the icon's label; and a click on one of those opens it as a
+  the icon's label. With the pointer gone on to a group right beside it on the dock, that one
+  opens out of its icon at once while the open one closes back into its own. A click on one of
+  its icons opens it as a
   click on the dock would — Shift and the middle button for another window included. A new one
   comes from the Add menu's *Group*, named apart from the others (*Group 2*, *Group 3*), and opens
   at once with its name selected, to be typed over — the one time it is named there;
