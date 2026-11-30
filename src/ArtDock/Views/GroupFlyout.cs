@@ -470,6 +470,7 @@ public sealed class GroupFlyout
             StopStepping();
             StopResizing();
             StopSliding();
+            StopAutoScroll();
             LetSheetGo();
 
             // A name being typed when the flyout goes is kept, as a click elsewhere keeps it in
@@ -1913,18 +1914,153 @@ public sealed class GroupFlyout
     /// place under the pointer, the others sliding aside to make room; anywhere else, or for null,
     /// it goes back to where it was. Letting go over the card leaves it there (<see cref="SortedTo"/>).
     /// </summary>
+    /// <remarks>
+    /// Not while the group is scrolling under the icon (<see cref="ScrollWhileNearEdge"/>): the
+    /// icons passing under the pointer one after another each took the faded place in turn, and
+    /// the others slid about all the way (asked on 2026-11-30 to wait). It is sorted once the
+    /// scrolling stops, or where it is let go (<see cref="SortNow"/>).
+    /// </remarks>
     public void SortAt(Point? onScreen)
+    {
+        _sortPointer = onScreen;
+        ScrollWhileNearEdge();
+        if (!_autoScrolling)
+        {
+            Sort();
+        }
+    }
+
+    /// <summary>
+    /// Stops any scrolling and sorts the icon where it is carried now: for letting go of it, which
+    /// may be while the group scrolls under it.
+    /// </summary>
+    public void SortNow()
+    {
+        StopAutoScroll();
+        Sort();
+    }
+
+    private void Sort()
     {
         if (_draggedTile is not { } tile || _grid is not { } grid || _sortFrom < 0)
         {
             return;
         }
 
-        var to = onScreen is { } point && SortSlotAt(grid, point) is { } slot ? slot : _sortFrom;
+        var to = _sortPointer is { } point && SortSlotAt(grid, point) is { } slot ? slot : _sortFrom;
         var at = grid.Children.IndexOf(tile);
         if (at >= 0 && at != to)
         {
             MoveTile(grid, tile, to);
+        }
+    }
+
+    /// <summary>The scrolling part of the card, for a group too long to show at once; null otherwise.</summary>
+    private ScrollViewer? _scroller;
+
+    /// <summary>Where the icon being sorted is carried, on screen in device pixels; null while it is not over the group.</summary>
+    private Point? _sortPointer;
+
+    /// <summary>Whether the group is scrolling by itself under an icon carried near its edge.</summary>
+    private bool _autoScrolling;
+
+    private TimeSpan _autoScrollLast;
+
+    /// <summary>How far in from the top and bottom of what scrolls an icon carried there scrolls it, in DIPs.</summary>
+    private const double AutoScrollZone = 40;
+
+    /// <summary>How fast it scrolls with the icon at the edge or past it, in DIPs a second.</summary>
+    private const double AutoScrollFastest = 700;
+
+    /// <summary>
+    /// How fast, in DIPs a second, a group scrolls under an icon carried <paramref name="y"/> DIPs
+    /// down from the top of what scrolls, <paramref name="viewport"/> high: up, as a negative, near
+    /// the top or above it; down near the bottom or below it; not at all between. Slowly at the
+    /// zone's inner edge, faster the nearer the edge, and fastest at it and past it — onto the
+    /// title or the footer.
+    /// </summary>
+    public static double AutoScrollSpeed(double y, double viewport)
+    {
+        if (viewport <= 0)
+        {
+            return 0;
+        }
+
+        var zone = Math.Min(AutoScrollZone, viewport / 3);
+        var depth = y < zone ? -(zone - y) / zone
+            : y > viewport - zone ? (y - (viewport - zone)) / zone
+            : 0;
+        depth = Math.Clamp(depth, -1, 1);
+        return Math.Sign(depth) * depth * depth * AutoScrollFastest;
+    }
+
+    /// <summary>How fast the group should scroll for the icon carried over it now, and only where there is more to show that way.</summary>
+    private double AutoScrollNow()
+    {
+        if (_draggedTile is null || _scroller is not { ScrollableHeight: > 0 } scroller || _sortPointer is not { } point
+            || PresentationSource.FromVisual(scroller) is null)
+        {
+            return 0;
+        }
+
+        var card = CardOnScreen;
+        if (card.IsEmpty || !card.Contains(point))
+        {
+            return 0;
+        }
+
+        var speed = AutoScrollSpeed(scroller.PointFromScreen(point).Y, scroller.ViewportHeight);
+        return (speed < 0 && scroller.VerticalOffset <= 0) || (speed > 0 && scroller.VerticalOffset >= scroller.ScrollableHeight)
+            ? 0
+            : speed;
+    }
+
+    /// <summary>
+    /// Scrolls the group frame by frame while an icon is carried near its top or bottom edge;
+    /// stops once it is not, or the end is reached. The icon is not sorted meanwhile (<see cref="SortAt"/>).
+    /// </summary>
+    private void ScrollWhileNearEdge()
+    {
+        if (AutoScrollNow() == 0)
+        {
+            StopAutoScroll();
+        }
+        else if (!_autoScrolling)
+        {
+            _autoScrolling = true;
+            _autoScrollLast = TimeSpan.Zero;
+            CompositionTarget.Rendering += AutoScrollStep;
+        }
+    }
+
+    private void AutoScrollStep(object? sender, EventArgs e)
+    {
+        if (e is not RenderingEventArgs frame || frame.RenderingTime == _autoScrollLast)
+        {
+            return;
+        }
+
+        var passed = _autoScrollLast == TimeSpan.Zero
+            ? FirstStepMs
+            : Math.Min(50, (frame.RenderingTime - _autoScrollLast).TotalMilliseconds);
+        _autoScrollLast = frame.RenderingTime;
+
+        var speed = AutoScrollNow();
+        if (speed == 0 || _scroller is not { } scroller)
+        {
+            StopAutoScroll();
+            return;
+        }
+
+        scroller.ScrollToVerticalOffset(Math.Clamp(scroller.VerticalOffset + (speed * passed / 1000), 0, scroller.ScrollableHeight));
+    }
+
+    private void StopAutoScroll()
+    {
+        if (_autoScrolling)
+        {
+            _autoScrolling = false;
+            CompositionTarget.Rendering -= AutoScrollStep;
         }
     }
 
@@ -1951,7 +2087,17 @@ public sealed class GroupFlyout
             return null;
         }
 
-        return SlotIn(grid.PointFromScreen(onScreen), new Size(grid.ActualWidth, grid.ActualHeight), grid.Columns, count);
+        // In a group that scrolls, a point over the title or the footer is taken for the nearest
+        // row in sight, not for one scrolled out of it.
+        var local = grid.PointFromScreen(onScreen);
+        if (_scroller is { ViewportHeight: > 0 } scroller && PresentationSource.FromVisual(scroller) is not null)
+        {
+            var inView = scroller.PointFromScreen(onScreen);
+            inView.Y = Math.Clamp(inView.Y, 0, scroller.ViewportHeight - 1);
+            local = scroller.TranslatePoint(inView, grid);
+        }
+
+        return SlotIn(local, new Size(grid.ActualWidth, grid.ActualHeight), grid.Columns, count);
     }
 
     /// <summary>
@@ -2030,6 +2176,8 @@ public sealed class GroupFlyout
     {
         _draggedOut = false;
         _sortFrom = -1;
+        _sortPointer = null;
+        StopAutoScroll();
         SetOtherTilesDeaf(null, deaf: false);
 
         if (_draggedTile is { } tile)
@@ -2461,6 +2609,7 @@ public sealed class GroupFlyout
         }
 
         _grid = null;
+        _scroller = null;
         if (group.Children.Count == 0)
         {
             var hint = new TextBlock
@@ -2508,6 +2657,7 @@ public sealed class GroupFlyout
                     Margin = new Thickness(0, 0, -ScrollBarReach, 0)
                 };
                 FadeEdges(scroller);
+                _scroller = scroller;
                 content.Children.Add(scroller);
             }
             else

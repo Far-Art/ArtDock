@@ -466,7 +466,9 @@ lands; bring it back into the
   another group's middle, into that one; or away from the dock and the group until *Remove*
   shows, off the dock altogether. Dragged about over the open group itself, it is sorted there: its
   faded place moves to the one under the pointer, the others sliding aside, and let go there it
-  stays in that place. Let go anywhere else and it stays where it was, the group open again. Its
+  stays in that place. Held near the top or bottom of a group too long to show at once, it scrolls
+  the group, faster the nearer the edge, and is sorted once the scrolling stops or where it is let
+  go. Let go anywhere else and it stays where it was, the group open again. Its
   right-click menu, or the menu key, opens over the open group, which stays open under it, and
   *Move out of group* there puts it on the dock beside the group; *Remove from group* takes it off.
   An item whose program has gone is drawn faded there and does not open, but its menu and

@@ -4555,6 +4555,11 @@ public sealed partial class DockWindow : Window
         {
             flyout?.SortAt(null);
         }
+        else if (!goesSomewhere)
+        {
+            // Let go while the group scrolled under it, it is sorted where it was let go.
+            flyout?.SortNow();
+        }
 
         var sortedTo = goesSomewhere ? null : flyout?.SortedTo;
         flyout?.EndDrag(tileBack: !flies);

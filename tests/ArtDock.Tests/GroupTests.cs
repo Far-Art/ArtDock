@@ -401,6 +401,21 @@ public sealed class GroupTests : IDisposable
     public void SortingInAGroup_PutsTheIconInTheCellUnderThePointer(double x, double y, int slot) =>
         Assert.Equal(slot, GroupFlyout.SlotIn(new Point(x, y), new Size(400, 300), 4, 10));
 
+    [Theory]
+    // What scrolls 400 high, scrolling within 40 of either edge: fastest at the edge and past it,
+    // a quarter as fast half way into the zone, not at all past its inner edge.
+    [InlineData(200, 0)]
+    [InlineData(40, 0)]
+    [InlineData(360, 0)]
+    [InlineData(20, -175)]
+    [InlineData(380, 175)]
+    [InlineData(0, -700)]
+    [InlineData(-60, -700)]
+    [InlineData(400, 700)]
+    [InlineData(520, 700)]
+    public void DraggingNearAGroupsEdge_ScrollsIt_FasterTheNearer(double y, double speed) =>
+        Assert.Equal(speed, GroupFlyout.AutoScrollSpeed(y, 400), 6);
+
     [Fact]
     public void AScrollingGroup_FadesWhatScrolls_AtTheEdgeWithMorePastIt()
     {
