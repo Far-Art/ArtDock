@@ -24,7 +24,8 @@
     Upload the release and publish it. Without this, the script only builds it.
 
 .PARAMETER ReleaseNotes
-    A Markdown file of what changed, carried in the package.
+    A Markdown file of what changed, carried in the package without its empty sections. Once
+    the release is published, the file is emptied back to its headings for the next one.
 
 .PARAMETER AllowDirty
     Release from a working tree with uncommitted changes. Off by default, because a release
@@ -70,6 +71,47 @@ function Invoke-Native {
     }
 }
 
+# The notes without their empty sections: a heading with nothing under it before the next
+# heading of its level or above is left out, so a release with no fixes has no Fixes heading.
+function Get-TidyNotes {
+    param([string] $Text)
+
+    $lines = $Text -split '\r?\n'
+    $keep = New-Object 'bool[]' $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^(#+)\s') {
+            $level = $Matches[1].Length
+            for ($j = $i + 1; $j -lt $lines.Count; $j++) {
+                if ($lines[$j] -match '^(#+)\s') {
+                    if ($Matches[1].Length -le $level) { break }
+                }
+                elseif ($lines[$j].Trim()) {
+                    $keep[$i] = $true
+                    break
+                }
+            }
+        }
+        else {
+            $keep[$i] = $true
+        }
+    }
+
+    $kept = for ($i = 0; $i -lt $lines.Count; $i++) { if ($keep[$i]) { $lines[$i] } }
+    return (($kept -join "`n").Trim())
+}
+
+# The notes file emptied back to its headings, for the next release's notes, in the line
+# endings it was written with.
+function Reset-Notes {
+    param([string] $Path)
+
+    $text = [System.IO.File]::ReadAllText($Path)
+    $newline = if ($text -match "`r`n") { "`r`n" } else { "`n" }
+    $headings = @($text -split '\r?\n' | Where-Object { $_ -match '^#+\s' })
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($Path, (($headings -join $newline) + $newline), $utf8)
+}
+
 Push-Location $root
 try {
     if (-not $AllowDirty -and (git status --porcelain)) {
@@ -91,6 +133,14 @@ try {
 
     if ($ReleaseNotes -and -not (Test-Path $ReleaseNotes)) {
         throw "There are no release notes at $ReleaseNotes."
+    }
+
+    # Read before the build, so notes that say nothing stop it before it starts.
+    if ($ReleaseNotes) {
+        $notes = Get-TidyNotes ([System.IO.File]::ReadAllText((Resolve-Path $ReleaseNotes).Path))
+        if (-not ($notes -split '\n' | Where-Object { $_.Trim() -and $_ -notmatch '^#+\s' })) {
+            throw "The release notes in $ReleaseNotes say nothing: add what changed first."
+        }
     }
 
     $properties = (dotnet msbuild $project -p:Platform=x64 `
@@ -154,7 +204,9 @@ try {
         '--outputDir', $releasesDir
     )
     if ($ReleaseNotes) {
-        $pack += @('--releaseNotes', (Resolve-Path $ReleaseNotes).Path)
+        $notesFile = Join-Path $artifacts 'release-notes.md'
+        [System.IO.File]::WriteAllText($notesFile, $notes + "`n", (New-Object System.Text.UTF8Encoding($false)))
+        $pack += @('--releaseNotes', $notesFile)
     }
     Invoke-Native 'Packaging' { dotnet vpk @pack }
 
@@ -170,6 +222,11 @@ try {
     }
 
     Write-Host "Published $($properties.Product) $version to $repository/releases."
+
+    if ($ReleaseNotes) {
+        Reset-Notes (Resolve-Path $ReleaseNotes).Path
+        Write-Host "Emptied $ReleaseNotes back to its headings for the next release."
+    }
 }
 finally {
     Pop-Location
