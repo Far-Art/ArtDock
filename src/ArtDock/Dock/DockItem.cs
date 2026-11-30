@@ -144,6 +144,12 @@ public sealed class DockItem
     /// </summary>
     public bool IsClosing { get; set; }
 
+    /// <summary>
+    /// True while one of its windows is the one in front — which draws the dot out into a pill.
+    /// Means nothing unless <see cref="IsRunning"/>.
+    /// </summary>
+    public bool IsForeground { get; set; }
+
     /// <summary>What the shell should resolve for the icon and for activation.</summary>
     public string ShellTarget =>
         Aumid is { Length: > 0 } aumid ? $@"shell:AppsFolder\{aumid}" : TargetPath ?? string.Empty;

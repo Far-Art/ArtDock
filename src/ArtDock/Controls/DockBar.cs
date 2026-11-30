@@ -1666,8 +1666,56 @@ public sealed class DockBar : Canvas
         _windowSlots = slots;
     }
 
-    /// <summary>Repaints the indicator dots after a change in which apps are running.</summary>
-    public void RefreshRunningState() => InvalidateVisual();
+    /// <summary>
+    /// Repaints the indicator dots after a change in which apps are running, and sets the dot
+    /// of an app that has come to the front, or left it, on its way to the pill or back.
+    /// </summary>
+    public void RefreshRunningState()
+    {
+        InvalidateVisual();
+        if (!_items.Exists(visual => visual.IsPillMoving))
+        {
+            return;
+        }
+
+        // Drawn into a picture there are no frames to move over, and reduced motion wants none.
+        if (PresentationSource.FromVisual(this) is null || !MagnificationEnabled)
+        {
+            foreach (var visual in _items)
+            {
+                visual.AdvancePill(0, instant: true);
+            }
+
+            return;
+        }
+
+        _pillsMoving = true;
+        EnsureRendering();
+    }
+
+    /// <summary>Whether any dot is on its way to the pill or back (<see cref="AdvancePills"/>).</summary>
+    private bool _pillsMoving;
+
+    /// <summary>One frame of the dots on their way to the pill or back, drawn again for it.</summary>
+    private void AdvancePills(double deltaMs)
+    {
+        if (!_pillsMoving)
+        {
+            return;
+        }
+
+        var moving = false;
+        foreach (var visual in _items)
+        {
+            moving |= visual.AdvancePill(deltaMs, instant: !MagnificationEnabled);
+        }
+
+        _pillsMoving = moving;
+        if (moving)
+        {
+            InvalidateVisual();
+        }
+    }
 
     /// <summary>
     /// Repaints an item whose <see cref="DockItem.Icon"/> has been swapped in place.
@@ -3485,6 +3533,7 @@ public sealed class DockBar : Canvas
             AdvanceRamp(deltaMs);
             AdvanceFlash(deltaMs);
             AdvanceLabelFade(deltaMs);
+            AdvancePills(deltaMs);
             AdvanceIcons(deltaMs);
             ApplyWave();
         }
@@ -3509,7 +3558,7 @@ public sealed class DockBar : Canvas
         // nothing left to do; the cursor watch takes over until it comes back — once the last
         // shape drawn has been announced, which takes a frame after it.
         if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0 && !_labelFading
-            && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
+            && !_pillsMoving && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
             && !BarIsResizing && !_sweeping && _announceAt is null)
         {
             UnhookRendering();
@@ -4654,9 +4703,15 @@ public sealed class DockBar : Canvas
             }
 
             var centreX = _iconsLeft + _offsets[i] + (_sizes[i] / 2) + SlotShift(i);
-            DrawDot(drawingContext, new Point(centreX, y), item);
+            DrawDot(drawingContext, new Point(centreX, y), item, _items[i].Pill);
         }
     }
+
+    /// <summary>
+    /// How long the dot is drawn out to under the app in front, fill only, in DIPs: the dot's
+    /// height, and about the length of the pill Windows' taskbar draws under the app in front.
+    /// </summary>
+    private const double PillLength = 16;
 
     /// <summary>
     /// How far a dot reaches from its centre, rim and all, in DIPs: what anything drawing one
@@ -4669,7 +4724,11 @@ public sealed class DockBar : Canvas
     /// closing — or nothing, for an item that is none of them. The one place a dot's look is
     /// decided, for the bar's and for the overflow item's menu (<c>Views.RunningDot</c>).
     /// </summary>
-    public static void DrawDot(DrawingContext drawingContext, Point centre, DockItem item)
+    /// <param name="pill">
+    /// How far a running dot is drawn out into the pill under the app in front, 0 to 1, eased
+    /// here: it grows out to both sides of the centre, keeping its height and its rounded ends.
+    /// </param>
+    public static void DrawDot(DrawingContext drawingContext, Point centre, DockItem item, double pill = 0)
     {
         if (!item.IsRunning)
         {
@@ -4684,11 +4743,22 @@ public sealed class DockBar : Canvas
         // The rim's pen is centred on its circle, so the circle sits half a rim outside the
         // fill: the fill shows at its full radius, and the rim lies wholly outside it.
         var elevated = item.IsElevated;
+        var fill = elevated ? ElevatedDotBrush : DotBrush;
+        var rim = elevated ? ElevatedDotRimPen : DotRimPen;
         var radius = DotRadius + (DotRim / 2);
-        drawingContext.DrawEllipse(
-            elevated ? ElevatedDotBrush : DotBrush,
-            elevated ? ElevatedDotRimPen : DotRimPen,
-            centre,
+        if (pill <= 0)
+        {
+            drawingContext.DrawEllipse(fill, rim, centre, radius, radius);
+            return;
+        }
+
+        var t = Math.Min(pill, 1);
+        var eased = t * t * (3 - (2 * t));
+        var halfLength = radius + ((PillLength - (2 * DotRadius)) / 2 * eased);
+        drawingContext.DrawRoundedRectangle(
+            fill,
+            rim,
+            new Rect(centre.X - halfLength, centre.Y - radius, halfLength * 2, radius * 2),
             radius,
             radius);
     }
