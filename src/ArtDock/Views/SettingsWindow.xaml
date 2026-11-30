@@ -40,6 +40,79 @@
         <views:RecentRowMarkConverter x:Key="RecentRowMark" />
         <views:RecentRowMarkConverter x:Key="RecentRowStatus" AsStatus="True" />
 
+        <!-- A group's chevron on the Items page, which opens and closes it: the theme's chevron,
+             pointing right while the group is closed and turning a quarter down as it opens (the
+             row's trigger sets the Tag to Open), on a rounded ground that shows under the pointer
+             and darkens as it is pressed, as Windows' own tree views draw theirs. No tab stop: the
+             keyboard opens and closes a group with the arrow keys, as in a tree. -->
+        <Style x:Key="RowChevron" TargetType="Button">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="ToolTip" Value="{DynamicResource Settings.Items.Expand}" />
+            <Setter Property="AutomationProperties.Name" Value="{DynamicResource Settings.Items.Expand}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border
+                            x:Name="Ground"
+                            Background="Transparent"
+                            CornerRadius="4">
+                            <TextBlock
+                                x:Name="Glyph"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontFamily="{DynamicResource SymbolThemeFontFamily}"
+                                FontSize="12"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                RenderTransformOrigin="0.5,0.5"
+                                Text="&#xE76C;">
+                                <TextBlock.RenderTransform>
+                                    <RotateTransform x:Name="Turn" Angle="0" />
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="Open">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Turn" Storyboard.TargetProperty="Angle" To="90" Duration="0:0:0.2">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut" />
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Turn" Storyboard.TargetProperty="Angle" To="0" Duration="0:0:0.2">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut" />
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Ground" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Ground" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}" />
+                                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
             <Setter Property="FontSize" Value="22" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -1151,6 +1224,7 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
@@ -1164,163 +1238,333 @@
                         Style="{StaticResource PageTitle}"
                         Text="{DynamicResource Settings.Items.Title}" />
 
-                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="4">
-                        <!-- The lock reaches the rows through the Tag: a DataTemplate has a
-                             namescope of its own, so an ElementName binding to the checkbox
-                             cannot be written inside one. Here, outside the template, it can. -->
-                        <ListBox
-                            x:Name="PinnedList"
-                            AutomationProperties.Name="{DynamicResource Settings.Items.Title}"
-                            AllowDrop="True"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            HorizontalContentAlignment="Stretch"
-                            Tag="{Binding IsChecked, ElementName=LockOrderCheck}">
-                            <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <controls:AnimatedRowPanel />
-                                </ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                            <!-- What a screen reader calls a row. A row holds a pin, not a string,
-                                 and unnamed it was read as the pin's type,
-                                 ArtDock.Services.PinnedAppSetting. -->
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                                    <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
-                                    <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Converter={StaticResource RecentRowStatus}}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSeparator}" Value="True">
-                                            <Setter Property="AutomationProperties.Name" Value="{DynamicResource Preset.Separator}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ListBox.ItemContainerStyle>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <!-- Faded while the order is locked. The grip is the
-                                             row's one invitation to drag it, and an
-                                             invitation that is not being honoured is worse
-                                             than none. -->
-                                        <Path
-                                            Margin="0,0,12,0"
-                                            VerticalAlignment="Center"
-                                            Data="{StaticResource GripDots}"
-                                            Fill="{DynamicResource TextFillColorTertiaryBrush}">
-                                            <Path.Style>
-                                                <Style TargetType="Path">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
-                                                            <Setter Property="Opacity" Value="0.3" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Path.Style>
-                                        </Path>
-                                        <!-- Every row shows the icon the dock draws its item
-                                             with — from the set chosen on the Icons page,
-                                             and a folder in its own colour and symbol if it has
-                                             been customized — so an item is found here as it is
-                                             on the dock, by its icon before its name. Shrunk
-                                             from 128, so high quality, or its edges come out in
-                                             steps. -->
-                                        <Image
-                                            x:Name="ItemIcon"
-                                            Grid.Column="1"
-                                            Width="20"
-                                            Height="20"
-                                            Margin="0,0,10,0"
-                                            VerticalAlignment="Center"
-                                            RenderOptions.BitmapScalingMode="HighQuality">
-                                            <Image.Source>
-                                                <MultiBinding Converter="{StaticResource ItemRowIcon}">
-                                                    <Binding />
-                                                    <Binding Path="(views:ItemRowIconConverter.IconSet)" RelativeSource="{RelativeSource AncestorType=ListBox}" />
-                                                </MultiBinding>
-                                            </Image.Source>
-                                        </Image>
-                                        <TextBlock
-                                            x:Name="ItemLabel"
-                                            Grid.Column="2"
-                                            VerticalAlignment="Center"
-                                            Text="{Binding Label}"
-                                            TextTrimming="CharacterEllipsis" />
+                    <!-- Finds an item by its name or what it opens, in a group as well as on the
+                         dock. The words in the box are its label until something is typed; the
+                         name is for a screen reader, which does not see them. -->
+                    <Grid Grid.Row="1" Margin="0,0,0,8">
+                        <TextBox
+                            x:Name="ItemSearchBox"
+                            Padding="34,5,10,6"
+                            AutomationProperties.Name="{DynamicResource Settings.Items.Search}" />
+                        <TextBlock
+                            Margin="12,0,0,0"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False"
+                            FontFamily="{DynamicResource SymbolThemeFontFamily}"
+                            FontSize="14"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="&#xE721;" />
+                        <TextBlock
+                            x:Name="ItemSearchHint"
+                            Margin="35,0,0,1"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False"
+                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                            Text="{DynamicResource Settings.Items.Search}" />
+                    </Grid>
 
-                                        <!-- A pin that opens a folder is marked at the row's far
-                                             end: the pins the item editor offers to draw as a
-                                             folder. The icon alone does not always say so — a
-                                             folder drawn in a colour of its own, or by an icon
-                                             set, reads first as that colour or that picture. In
-                                             the theme's symbol font and at the size of the menus'
-                                             glyphs; the right margin is the separator rule's, so
-                                             the two end in line. -->
-                                        <!-- A pin added in the last day says so, in the accent,
-                                             as the Start menu marks what has just been
-                                             installed — before the folder mark, which keeps the
-                                             far end. -->
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="4">
+                        <Grid>
+                            <!-- The lock reaches the rows through the Tag: a DataTemplate has a
+                                 namescope of its own, so an ElementName binding to the checkbox
+                                 cannot be written inside one. Here, outside the template, it can.
+                                 Each row is an ItemRow (Views/ItemRow.cs): an item on the dock, or
+                                 one in a group, shown indented under it while it is open. -->
+                            <ListBox
+                                x:Name="PinnedList"
+                                AutomationProperties.Name="{DynamicResource Settings.Items.Title}"
+                                AllowDrop="True"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                HorizontalContentAlignment="Stretch"
+                                Grid.IsSharedSizeScope="True"
+                                SelectionMode="Extended"
+                                Tag="{Binding IsChecked, ElementName=LockOrderCheck}">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <controls:AnimatedRowPanel />
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <!-- What a screen reader calls a row, and what it says beside the
+                                     name: a group's count and whether it is open, the group an item
+                                     is in, anything wrong with it. A row holds an ItemRow, and
+                                     unnamed it was read as the type. -->
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Pin.Label}" />
+                                        <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Status}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                                                <Setter Property="AutomationProperties.Name" Value="{DynamicResource Preset.Separator}" />
+                                            </DataTrigger>
+                                            <!-- The rows being dragged stay where they would land,
+                                                 dimmed; the ghost is what is held. -->
+                                            <DataTrigger Binding="{Binding IsDragged}" Value="True">
+                                                <Setter Property="Opacity" Value="0.35" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <!-- Outlined in the accent while a drag would drop into
+                                             this group. -->
                                         <Border
-                                            x:Name="RecentMark"
-                                            Grid.Column="3"
-                                            Margin="12,0,0,0"
-                                            Padding="6,1,6,2"
-                                            VerticalAlignment="Center"
-                                            Background="{DynamicResource AccentFillColorDefaultBrush}"
-                                            CornerRadius="8"
-                                            Visibility="{Binding Converter={StaticResource RecentRowMark}}">
-                                            <TextBlock
-                                                FontSize="11"
-                                                FontWeight="SemiBold"
-                                                Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
-                                                Text="{DynamicResource Settings.Items.New}" />
+                                            x:Name="RowFrame"
+                                            Margin="-4,-2"
+                                            Padding="4,2"
+                                            BorderBrush="Transparent"
+                                            BorderThickness="1"
+                                            CornerRadius="4">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <!-- The marks after the name are a column each,
+                                                         as wide in every row as in the widest — the
+                                                         list box is their scope — so a New pill stands
+                                                         in line with every other, whether or not its row
+                                                         has a count, a warning or a folder mark. -->
+                                                    <ColumnDefinition Width="Auto" SharedSizeGroup="ItemCount" />
+                                                    <ColumnDefinition Width="Auto" SharedSizeGroup="ItemProblem" />
+                                                    <ColumnDefinition Width="Auto" SharedSizeGroup="ItemNew" />
+                                                    <ColumnDefinition Width="Auto" SharedSizeGroup="ItemFolder" />
+                                                </Grid.ColumnDefinitions>
+                                                <!-- Faded while the order is locked. The grip is
+                                                     the row's one invitation to drag it, and an
+                                                     invitation that is not being honoured is worse
+                                                     than none. -->
+                                                <Path
+                                                    Margin="0,0,8,0"
+                                                    VerticalAlignment="Center"
+                                                    Data="{StaticResource GripDots}"
+                                                    Fill="{DynamicResource TextFillColorTertiaryBrush}">
+                                                    <Path.Style>
+                                                        <Style TargetType="Path">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                                                                    <Setter Property="Opacity" Value="0.3" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Path.Style>
+                                                </Path>
+
+                                                <!-- A group's chevron, which opens and closes it
+                                                     here. Its room is kept on every other row, so
+                                                     the icons stand in line, and moved in by the
+                                                     same again on an item in a group, which is how
+                                                     it reads as inside. -->
+                                                <!-- The group's guide, as a tree draws one: a thin
+                                                     line down the indent of a group's items, under
+                                                     the group's chevron, with a branch out to each
+                                                     item — a T, and an L at the last, where the line
+                                                     stops. It runs through the gaps between the rows
+                                                     (the margin past the row's top and bottom), so the
+                                                     items read as one run that belongs to the group.
+                                                     Only on an item in a group, which is only shown
+                                                     while the group is open. -->
+                                                <Grid
+                                                    x:Name="GroupGuide"
+                                                    Grid.Column="1"
+                                                    Margin="0,-12,0,-12"
+                                                    IsHitTestVisible="False"
+                                                    Opacity="0.6"
+                                                    UseLayoutRounding="True"
+                                                    Visibility="Collapsed">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="*" />
+                                                        <RowDefinition Height="*" />
+                                                    </Grid.RowDefinitions>
+                                                    <Rectangle
+                                                        Width="1"
+                                                        Margin="14,0,0,0"
+                                                        HorizontalAlignment="Left"
+                                                        Fill="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                    <Rectangle
+                                                        x:Name="GuideOn"
+                                                        Grid.Row="1"
+                                                        Width="1"
+                                                        Margin="14,0,0,0"
+                                                        HorizontalAlignment="Left"
+                                                        Fill="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                    <Rectangle
+                                                        Grid.Row="1"
+                                                        Width="33"
+                                                        Height="1"
+                                                        Margin="15,0,0,0"
+                                                        HorizontalAlignment="Left"
+                                                        VerticalAlignment="Top"
+                                                        Fill="{DynamicResource TextFillColorTertiaryBrush}" />
+                                                </Grid>
+
+                                                <Button
+                                                    x:Name="Chevron"
+                                                    Grid.Column="1"
+                                                    Margin="4,0,6,0"
+                                                    Click="OnRowChevronClick"
+                                                    Style="{StaticResource RowChevron}"
+                                                    Visibility="Hidden" />
+
+                                                <!-- Every row shows the icon the dock draws its
+                                                     item with — from the set chosen on the Icons
+                                                     page, and a folder in its own colour and symbol
+                                                     if it has been customized — so an item is found
+                                                     here as it is on the dock, by its icon before
+                                                     its name. Shrunk from 128, so high quality, or
+                                                     its edges come out in steps. -->
+                                                <Image
+                                                    x:Name="ItemIcon"
+                                                    Grid.Column="2"
+                                                    Width="20"
+                                                    Height="20"
+                                                    Margin="0,0,10,0"
+                                                    VerticalAlignment="Center"
+                                                    RenderOptions.BitmapScalingMode="HighQuality">
+                                                    <Image.Source>
+                                                        <MultiBinding Converter="{StaticResource ItemRowIcon}">
+                                                            <Binding Path="Pin" />
+                                                            <Binding Path="(views:ItemRowIconConverter.IconSet)" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                                                        </MultiBinding>
+                                                    </Image.Source>
+                                                </Image>
+                                                <TextBlock
+                                                    x:Name="ItemLabel"
+                                                    Grid.Column="3"
+                                                    VerticalAlignment="Center"
+                                                    Text="{Binding Pin.Label}"
+                                                    TextTrimming="CharacterEllipsis" />
+
+                                                <!-- How many items a group holds. -->
+                                                <TextBlock
+                                                    x:Name="ItemCount"
+                                                    Grid.Column="4"
+                                                    Margin="12,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding CountText}"
+                                                    Visibility="Collapsed" />
+
+                                                <!-- Something wrong with the item — its file is
+                                                     gone, or another item opens the same — in
+                                                     Windows' caution colour, said in full by its
+                                                     tooltip. -->
+                                                <TextBlock
+                                                    x:Name="ProblemMark"
+                                                    Grid.Column="5"
+                                                    Margin="12,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Background="Transparent"
+                                                    FontFamily="{DynamicResource SymbolThemeFontFamily}"
+                                                    FontSize="14"
+                                                    Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                    Text="&#xE7BA;"
+                                                    ToolTip="{Binding Problem}"
+                                                    Visibility="Collapsed" />
+
+                                                <!-- A pin added in the last day says so, in the
+                                                     accent, as the Start menu marks what has just
+                                                     been installed — before the folder mark, which
+                                                     keeps the far end. -->
+                                                <Border
+                                                    x:Name="RecentMark"
+                                                    Grid.Column="6"
+                                                    Margin="12,0,0,0"
+                                                    Padding="6,1,6,2"
+                                                    VerticalAlignment="Center"
+                                                    Background="{DynamicResource AccentFillColorDefaultBrush}"
+                                                    CornerRadius="8"
+                                                    Visibility="{Binding Pin, Converter={StaticResource RecentRowMark}}">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
+                                                        Text="{DynamicResource Settings.Items.New}" />
+                                                </Border>
+
+                                                <!-- A pin that opens a folder is marked at the
+                                                     row's far end — the pins the item editor offers
+                                                     to draw as a folder — and a group with a mark of
+                                                     its own: the icon alone does not always say so.
+                                                     The right margin is the separator rule's, so the
+                                                     two end in line. -->
+                                                <TextBlock
+                                                    x:Name="FolderMark"
+                                                    Grid.Column="7"
+                                                    Margin="12,0,8,0"
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="{DynamicResource SymbolThemeFontFamily}"
+                                                    FontSize="16"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding Pin, Converter={StaticResource FolderRowGlyph}}"
+                                                    Visibility="{Binding Pin, Converter={StaticResource FolderRowMark}}" />
+
+                                                <!-- A separator is punctuation rather than an
+                                                     entry, and the row says so the way the dock
+                                                     does: it draws the rule instead of spelling out
+                                                     a name that would sit in the list looking like
+                                                     an app called Separator. -->
+                                                <Border
+                                                    x:Name="SeparatorRule"
+                                                    Grid.Column="2"
+                                                    Grid.ColumnSpan="2"
+                                                    Height="2"
+                                                    Margin="0,0,8,0"
+                                                    VerticalAlignment="Center"
+                                                    Background="{DynamicResource TextFillColorTertiaryBrush}"
+                                                    CornerRadius="1"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
                                         </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsSeparator}" Value="True">
+                                                <Setter TargetName="ItemLabel" Property="Visibility" Value="Collapsed" />
+                                                <Setter TargetName="SeparatorRule" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsGroup}" Value="True">
+                                                <Setter TargetName="Chevron" Property="Visibility" Value="Visible" />
+                                                <Setter TargetName="ItemCount" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                <Setter TargetName="Chevron" Property="Tag" Value="Open" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsChild}" Value="True">
+                                                <Setter TargetName="Chevron" Property="Margin" Value="28,0,6,0" />
+                                                <Setter TargetName="GroupGuide" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsLastChild}" Value="True">
+                                                <Setter TargetName="GuideOn" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding HasProblem}" Value="True">
+                                                <Setter TargetName="ProblemMark" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                                <Setter TargetName="RowFrame" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
-                                        <TextBlock
-                                            x:Name="FolderMark"
-                                            Grid.Column="4"
-                                            Margin="12,0,8,0"
-                                            VerticalAlignment="Center"
-                                            FontFamily="{DynamicResource SymbolThemeFontFamily}"
-                                            FontSize="16"
-                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                            Text="{Binding Converter={StaticResource FolderRowGlyph}}"
-                                            Visibility="{Binding Converter={StaticResource FolderRowMark}}" />
-
-                                        <!-- A separator is punctuation rather than an entry,
-                                             and the row says so the way the dock does: it
-                                             draws the rule instead of spelling out a name
-                                             that would sit in the list looking like an app
-                                             called Separator. -->
-                                        <Border
-                                            x:Name="SeparatorRule"
-                                            Grid.Column="1"
-                                            Grid.ColumnSpan="2"
-                                            Height="2"
-                                            Margin="0,0,8,0"
-                                            VerticalAlignment="Center"
-                                            Background="{DynamicResource TextFillColorTertiaryBrush}"
-                                            CornerRadius="1"
-                                            Visibility="Collapsed" />
-                                    </Grid>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding IsSeparator}" Value="True">
-                                            <Setter TargetName="ItemLabel" Property="Visibility" Value="Collapsed" />
-                                            <Setter TargetName="SeparatorRule" Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                            <!-- What a search that finds nothing says, rather than an empty card. -->
+                            <TextBlock
+                                x:Name="NoMatchHint"
+                                Margin="12"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                IsHitTestVisible="False"
+                                Style="{StaticResource Hint}"
+                                Text="{DynamicResource Settings.Items.NoMatch}"
+                                Visibility="Collapsed" />
+                        </Grid>
                     </Border>
 
                     <StackPanel
                         Grid.Row="1"
+                        Grid.RowSpan="2"
                         Grid.Column="1"
                         Margin="12,0,0,4">
                         <!-- The dropdown is built in code from the same list the dock's own
@@ -1333,9 +1577,9 @@
                             views:MenuIcons.Glyph="Add"
                             Content="{DynamicResource Settings.Items.Add}" />
 
-                        <!-- Everything pinned to Windows' taskbar that the dock does not have
-                             yet, in the taskbar's order. Reads the taskbar and leaves it as it
-                             is. -->
+                        <!-- What is pinned to Windows' taskbar, to tick what the dock should
+                             have (Views/TaskbarPickWindow). Reads the taskbar and leaves it as
+                             it is. -->
                         <Button
                             x:Name="AddFromTaskbarButton"
                             Margin="0,0,0,8"
@@ -1345,10 +1589,10 @@
                             Content="{DynamicResource Settings.Items.AddFromTaskbar}"
                             ToolTip="{DynamicResource Settings.Items.AddFromTaskbar.Tip}" />
 
-                        <!-- Add works on the list; everything below it works on whichever
-                             item is selected, and is dead until one is. Ruled apart so the
-                             one button that is always available does not read as the odd
-                             one out of five that happen to be greyed. -->
+                        <!-- Add works on the list; everything below it works on whichever items
+                             are selected, and is dead until some are. Ruled apart so the buttons
+                             that are always available do not read as the odd ones out among
+                             those that happen to be greyed. -->
                         <Border
                             Height="1"
                             Margin="4,4,4,12"
@@ -1368,6 +1612,15 @@
                             Style="{StaticResource DangerGlyphButton}"
                             views:MenuIcons.Glyph="Unpin"
                             Content="{DynamicResource Common.Remove}" />
+
+                        <!-- Group, or Ungroup when only groups are selected: the code says which. -->
+                        <Button
+                            x:Name="GroupButton"
+                            Margin="0,0,0,8"
+                            MinWidth="132"
+                            Style="{StaticResource GlyphButton}"
+                            views:MenuIcons.Glyph="NewGroup"
+                            Content="{DynamicResource Settings.Items.Group}" />
                         <Button
                             x:Name="MoveUpButton"
                             Margin="0,0,0,8"
@@ -1382,43 +1635,51 @@
                             views:MenuIcons.Glyph="MoveDown"
                             Content="{DynamicResource Settings.Items.MoveDown}" />
 
-                        <!-- What a new dock is given, added back where it is missing without
-                             touching the rest; and starting again from nothing. Neither is
-                             written until Save. -->
+                        <Border
+                            Height="1"
+                            Margin="4,12,4,12"
+                            Background="{DynamicResource CardStrokeColorDefaultBrush}" />
+
+                        <!-- Every change on this page can be taken back, until the dialog closes;
+                             Cancel still takes back all of them at once. -->
                         <Button
-                            x:Name="AddDefaultsButton"
-                            Margin="0,20,0,8"
+                            x:Name="UndoButton"
+                            Margin="0,0,0,8"
                             MinWidth="132"
                             Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="Defaults"
-                            Content="{DynamicResource Settings.Items.AddDefaults}"
-                            ToolTip="{DynamicResource Settings.Items.AddDefaults.Tip}" />
+                            views:MenuIcons.Glyph="Undo"
+                            Content="{DynamicResource Settings.Items.Undo}"
+                            ToolTip="{DynamicResource Settings.Items.Undo.Tip}" />
+
+                        <!-- Everything used less often: sorting, opening and closing the groups,
+                             tidying, the files, the defaults and clearing. Built as it opens, so
+                             each entry is greyed as things stand then. -->
                         <Button
-                            x:Name="ClearItemsButton"
+                            x:Name="MoreItemsButton"
                             MinWidth="132"
-                            Style="{StaticResource DangerGlyphButton}"
-                            views:MenuIcons.Glyph="ClearAll"
-                            Content="{DynamicResource Settings.Items.ClearAll}" />
+                            Style="{StaticResource GlyphButton}"
+                            views:MenuIcons.Glyph="More"
+                            Content="{DynamicResource Settings.Items.More}" />
                     </StackPanel>
 
                     <!-- Column 0 only, so neither the checkbox nor the hint runs under the
                          button column beside the list. -->
-                    <StackPanel Grid.Row="2" Margin="2,10,0,0">
+                    <StackPanel Grid.Row="3" Margin="2,10,0,0">
                         <CheckBox
                             x:Name="LockOrderCheck"
                             Content="{DynamicResource Settings.Items.LockOrder}"
                             ToolTip="{DynamicResource Settings.Items.LockOrder.Tip}" />
 
-                        <!-- The other half of the same idea: one fixes the arrangement of a
-                             list that is still open, this one closes the list. Both, and the
-                             dock is exactly as it stands. -->
+                        <!-- The other half of the same idea: one fixes the arrangement of a list
+                             that is still open, this one closes the list. Both, and the dock is
+                             exactly as it stands. -->
                         <CheckBox
                             x:Name="LockContentsCheck"
                             Margin="0,8,0,0"
                             Content="{DynamicResource Settings.Items.LockContents}"
                             ToolTip="{DynamicResource Settings.Items.LockContents.Tip}" />
 
-                        <!-- Named because it has two readings: an order that cannot be
+                        <!-- Named because it has more than one reading: an order that cannot be
                              dragged makes a hint about dragging to reorder a lie. -->
                         <TextBlock
                             x:Name="ItemsHint"

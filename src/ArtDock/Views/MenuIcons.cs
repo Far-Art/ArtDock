@@ -64,7 +64,40 @@ public enum MenuGlyph
     MoveOutOfGroup,
 
     /// <summary>The symbol font's <em>Feedback</em>, for what opens the feedback dialog.</summary>
-    Feedback
+    Feedback,
+
+    /// <summary>The symbol font's <em>BulletedList</em>, for what takes a group apart into its items.</summary>
+    Ungroup,
+
+    /// <summary>The symbol font's <em>Sort</em>, for what puts items in order of their names.</summary>
+    Sort,
+
+    /// <summary>The symbol font's <em>ChevronDown</em>, for what opens every group in a list.</summary>
+    Expand,
+
+    /// <summary>The symbol font's <em>ChevronUp</em>, for what closes them.</summary>
+    Collapse,
+
+    /// <summary>The symbol font's <em>Undo</em>.</summary>
+    Undo,
+
+    /// <summary>The symbol font's <em>Redo</em>.</summary>
+    Redo,
+
+    /// <summary>The symbol font's <em>More</em>, the three dots, for a dropdown of everything else.</summary>
+    More,
+
+    /// <summary>The symbol font's <em>Warning</em>, for what has to do with items something is wrong with.</summary>
+    Problem,
+
+    /// <summary>The symbol font's <em>Save</em>, for what writes something to a file.</summary>
+    Save,
+
+    /// <summary>The symbol font's <em>OpenFile</em>, for what reads something from one.</summary>
+    Open,
+
+    /// <summary>The symbol font's <em>Link</em>, for what makes shortcuts.</summary>
+    Shortcut
 }
 
 /// <summary>
@@ -182,6 +215,17 @@ public static class MenuIcons
         MenuGlyph.NewGroup => "",
         MenuGlyph.MoveOutOfGroup => "",
         MenuGlyph.Feedback => "",
+        MenuGlyph.Ungroup => "",
+        MenuGlyph.Sort => "",
+        MenuGlyph.Expand => "",
+        MenuGlyph.Collapse => "",
+        MenuGlyph.Undo => "",
+        MenuGlyph.Redo => "",
+        MenuGlyph.More => "",
+        MenuGlyph.Problem => "",
+        MenuGlyph.Save => "",
+        MenuGlyph.Open => "",
+        MenuGlyph.Shortcut => "",
         _ => throw new ArgumentOutOfRangeException(nameof(glyph), glyph, null)
     };
 

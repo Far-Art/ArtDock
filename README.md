@@ -229,6 +229,41 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   buttons carry the glyphs the dock's menus draw for the same commands — *Remove* the menu's
   unpin, *Item settings…* its pencil, *Add* its plus — with arrows for the moves, a pin for
   *Add from taskbar*, and a broom for *Clear all*.
+- **The Items page organizes the dock, groups included**: a group's row has a chevron and a
+  count, and opens to list its items indented beneath it, joined to it by a tree's guide — a
+  branch to each, the line stopping at the last — each with every command the dock's own items
+  have. A group opens and closes as an accordion, its items unfolding from under its row and
+  folding back under it while the rows below move with them, unless Windows' animations are
+  off. **Ctrl and Shift select several rows**, and every command works on all of
+  them: *Remove*, *Move up* and *Move down*, **Group** (the selection into a new group, where
+  the first of them stood) and **Ungroup** (a group's items back on the dock in its place),
+  the one button reading as whichever the selection calls for. **Rows drag together**: between
+  the rows of an open group to put them in it, above or below it to take them out, and onto a
+  closed group's row, which lights in the accent, to drop them into it. Separators and groups
+  stay out of groups, and whatever would put more on the dock than its display has room for is
+  turned down, as on the dock. **A right-click on the rows** offers the same, with *Move to
+  group* listing every group by its picture, *Move out of group*, *Sort by name* and *Add*; the
+  keys are Delete, F2 or Enter to edit (Enter there never saves the dialog), Alt+Up and
+  Alt+Down, Ctrl+G and Ctrl+Shift+G, the arrows to open and close a group, Ctrl+F for the
+  search and Ctrl+Z and Ctrl+Y. **Every change on the page can be undone** — *Undo* beside the
+  list, and Ctrl+Z — until the dialog closes; Cancel still takes back all of them, and *Clear
+  all* is the one change that asks first. Neither works past a lock. **A search box** over the
+  list finds items by name or by what they open, inside groups too; while it holds something
+  the rows cannot be dragged or moved, since the order on screen is not the order. **Sort by
+  name** sorts the selection, or a group's items, or with nothing selected each run between
+  separators, so the sections the user made stay. **Items with a problem are marked** in
+  Windows' caution colour — a file or folder that is not there any more, or an item that opens
+  the same as one before it — looked for in the background as the page opens, and *Select
+  items with problems* selects them all for *Remove*. The **More** button holds those, *Redo*,
+  *Open all groups* and *Close all groups*, *Add defaults*, *Clear all*, and the files:
+  **Save items to file…** writes the items and their groups alone, as a settings file with
+  nothing else in it; **Add items from file…** adds what such a file, or a whole settings
+  export, has that the dock does not, with new ids, and **Replace items from file…** puts it in
+  place of everything. **Export as shortcuts…** writes the items as Windows shortcuts into a
+  folder named after the dock — on the desktop unless another folder is chosen, and never into
+  one that is there already — a group as a folder of its own, each name numbered so Explorer
+  lists them in the dock's order; separators and Start are left out, and a Store app or a
+  place opens through File Explorer.
 - **Reorder from either side**: dragging a row in the settings dialog lifts it out under the
   pointer, reorders the list around it as it moves, and moves the icon on the dock at the same
   time; dragging an icon on the dock reorders the dialog's list to match, while it is open.
@@ -239,7 +274,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   not simply do nothing.
 - **Lock modification**, the other half of that, on the same page: the dock closes to
   changes, and nothing can be added to it, taken off it or edited. *Item settings…*, *Add*,
-  *Add from taskbar*, *Remove*, *Add defaults* and *Clear all* grey out in the dialog, and double-clicking a row no longer opens
+  *Add from taskbar*, *Remove*, *Group*, *Add defaults* and *Clear all* grey out in the dialog, nothing moves into or out of a group, and double-clicking a row no longer opens
   the editor either. On the dock itself the right-click menu drops its commands altogether
   rather than greying them, and says why: one greyed **Locked** where they were. The bar's
   own menu keeps *Dock settings…*, which is never taken away, so the lock is always one
@@ -274,8 +309,10 @@ lands; bring it back into the
   dock and it is a reorder again. Only pulling **away from the edge** counts — past the ends of
   the bar the icon stays on it. The icon leaves the row half an icon above the space the
   magnified icons fill, and *Remove* shows five icons above it. It does not ask: taking it
-  that far, with *Remove* showing, is the asking. While the items are
-  locked nothing drags, so nothing is removed this way either. The gesture was here once, as
+  that far, with *Remove* showing, is the asking. While the order is locked nothing drags, so
+  nothing is removed this way either; while the items are locked (*Lock modification*) an icon
+  still drags to reorder and still lifts off, but *Remove* never shows, and letting go anywhere
+  drops it back. The gesture was here once, as
   letting go anywhere clear of the bar, and was taken away because it fired on drags that only
   wandered; it came back in this form.
 - **Right-click an icon** to edit it; right-click the bar between icons to add an
@@ -496,7 +533,8 @@ lands; bring it back into the
 - **Brings the taskbar's apps along, if asked**: the same first run asks whether to add what is
   pinned to Windows' taskbar, listing it, and on a yes puts it after the places and before the
   Recycle Bin's separator, behind a separator of its own. **Add from taskbar** on the Items page
-  does the same at any time, adding after the selected row whatever the dock does not have yet.
+  lists the taskbar's apps at any time, each ticked, the ones the dock has already greyed and
+  marked *Already on the dock*, and adds the ticked ones after the selected row.
   The taskbar is only read — it keeps every pin. The list is the taskbar's own, in its order
   (`Interop/TaskbarFavorites`), so Store apps come too, by their app id; an app uninstalled
   since it was pinned is passed over. A taskbar shortcut is not pinned where it lies, since
@@ -1435,7 +1473,7 @@ that open as a grid instead are built); and built-in translations beyond English
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand four hundred and five tests cover the cosine falloff (peak, range boundary,
+One thousand five hundred and six tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -1838,6 +1876,16 @@ Fourteen cover the Items page's *New* mark (`RecentPinTests`): a pin is new for 
 was added and not a minute longer, never with no stamp, nor one stamped ahead of the clock,
 nor a separator; the stamp survives a clone, the file and its absence from an older one, and
 the set a new dock starts with carries none.
+
+Twenty cover the Items page's edits (`ItemEditsTests`): removing, moving, grouping, ungrouping,
+sorting and adding, on the dock and in groups; that none changes a pin, and only the group it
+changed is copied; that a group takes no separator or group, and the dock no more than its room;
+items from a file given new ids, less what the dock has; the problems found; and undo and redo.
+Five cover how the page lists them (`ItemRowsTests`) — a group's items under it while it is
+open, the last of them where its guide stops, the search, and each item keeping its row — one
+that a row coming into the list unfolds while the rows below slide (`AnimatedRowPanelTests`),
+and three the shortcuts it exports (`ShortcutExportTests`): the dock's order, a folder for a
+group, and a real shortcut written.
 
 Thirty-five cover fitting the display (`DockFitTests`): what fits stays at the dock's size; what
 does not is made the largest whole size that fits, never below the floor, which is never above
