@@ -20,9 +20,6 @@ responsive and built to feel at home on Windows.
   the settings dialog reaches the dock at once, so a change is judged on the dock itself
   rather than imagined. Nothing is written until Save, and Cancel puts the dock back the way
   it was found.
-- **A handle that marks a hidden dock**, if turned on. While the dock is out of sight — slid
-  away, or under other windows — a slim bar just above the taskbar shows where it will come up. It inverts
-  the colours behind it, so it stands out on any background.
 - **Blur behind the bar.** The bar sits on a sheet of Windows acrylic, which blurs whatever
   is behind it — drawn with the bar and its shadow in one piece, so the three never come apart.
 
@@ -36,8 +33,8 @@ dotnet run --project src/ArtDock
 ```
 
 The dock appears centred on the bottom edge, with a tray icon for settings. Right-click the
-tray icon for **Settings…**, **Hide dock** — **Show dock** while the dock is out of sight,
-auto-hide's slide included — and **Exit**. A dock hidden from there stays away until it is shown
+tray icon for **Settings…**, **Send feedback…**, **Hide dock** — **Show dock** while the dock
+is out of sight, auto-hide's slide included — and **Exit**. A dock hidden from there stays away until it is shown
 again, but for the settings dialog, which brings it up to show its preview and puts it away
 again when it closes. `ArtDock.exe --settings` opens the dialog directly, as the dock's
 **Win+Ctrl+I** does, and `--keyboard` and `--toggle` do what its hotkeys for the keyboard
@@ -123,7 +120,11 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   its window forward on that tab too. The Add menu's *File Explorer* is lit by every folder
   window, as the taskbar's is.
 - **Floats above other windows**, or not — a dock that can be covered like any other window
-  is one setting away. Either way it is **never over a window that fills its display** — a
+  is one setting away. Either way it is **over the taskbar**: the bar's shadow falls on it, and
+  an auto-hiding taskbar slides up behind the dock rather than over it. Not floating, the dock
+  is in the topmost band all the same while no window covers it, straight over the taskbar and
+  under everything else that floats, and leaves it under the window in front as soon as one
+  comes over it — so windows cover it as before (since 2026-11-30). Either way it is **never over a window that fills its display** — a
   game, a video, a presentation, borderless or not, or any window maximized there with the
   taskbar showing: while one is in front the dock **slides away, as auto-hide does**, pops
   back up over it when the pointer reaches the bottom edge, and slides off again once the
@@ -138,54 +139,20 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   whatever has the focus, *Always on top* or not. It used to slide up *under* the focused
   window when the dock did not float. With the setting off it still hides, as above, while a
   maximized or fullscreen window is in front. The bottom **under the dock**, that is: across
-  the bar and no wider, so it lines up with a handle as wide as the dock, and the strip below a
-  dock that is up keeps it up across the same width. Until 2026-09-30 it was the dock's whole
+  the bar and no wider, and the strip below a dock that is up keeps it up across the same
+  width. Until 2026-09-30 it was the dock's whole
   window and 80 pixels more at each end — the window keeps room beside the bar for the wave —
   about half as wide again as the dock. A dock that hides **starts hidden** — auto-hide on, or
   a window in front filling its display — rather than coming up as it starts and sliding off a
   moment later, which it did at every sign-in until 2026-10-14.
-- **Marks itself with a handle while it is out of sight**, when turned on on the Behaviour
-  page (off by default since 2026-11-22): a slim bar just above the taskbar, centred under where the dock will come up — the
-  phone's home indicator, on a desktop. Out of sight means slid away — by auto-hide, or for a
-  maximized or fullscreen window in front — or on screen with none of the bar showing for the
-  windows over it, as a dock that does not float can be; a dock only partly covered can be
-  seen, and has none. So it works with auto-hide off as well, and the setting is no longer
-  greyed without it. It fades in as the dock slides away or is covered, at the slide's pace,
-  and out in a fraction of that as it comes back — gone before the rising bar has passed it,
-  since the bar comes to rest just above it. **It is a mark only**: the pointer resting on it does nothing, and holding
-  the edge is what brings the dock up — resting on it used to, and was taken away because it
-  lies over the bottom rows of other windows, where the pointer goes on business of its own.
-  Clicks go straight through it to the window underneath, which is usually the bottom row of
-  something maximized. It is as wide as the dock, following it as
-  icons come and go, or a width of its own. It **inverts the colours behind it**, so it stands
-  out on anything; the inverse is pushed away from the colour behind, since plain inversion
-  gives mid-grey back as mid-grey and the handle would vanish into a grey status bar. What is
-  behind is read off the screen on a thread of its own: fifteen times a second while it keeps
-  still, for about half a percent of one core, and every frame while it moves, so a page
-  scrolling or a video playing under it is followed frame for frame. Reading every frame costs
-  Windows' compositor about a tenth of one core, so it is kept for movement — two changes close
-  together; a caret blinking under the handle does not count. The handle is kept out of
-  screenshots and recordings — which is
-  what keeps it out of its own reads (see *Known gaps*). There is no other look to choose: a
-  checkbox offered the bar's colour instead, and was taken away as a choice not worth a
-  setting. The bar's colour remains only as a fallback, where Windows will not keep a window
-  out of captures, and as what *No GPU* gives it, where the screen is not read at all. It
-  **floats over everything**, and climbs
-  back to the top when a window that floats comes to the front over it — the dock's own
-  included, so a dock set to float does not lay its bar's shadow across the handle while the
-  settings dialog shows one under the other. **It is not drawn over anything fullscreen**: a
-  video, a game or a presentation has the whole display, and the handle would sit on the
-  picture. A dock hidden for a maximized window is still marked, and the edge brings the dock
-  up over either. A program on the **Exclusions** page counts only when it fills the display,
-  so it never has a handle over it either — and the dock does not come up over one at all.
-  Fullscreen is the window in front covering the whole display, past the taskbar; where the
-  taskbar hides itself a maximized window covers it too, and is told apart by its title bar —
-  a game's borderless fullscreen is a maximized window without one. A dock hidden from the
-  tray has none: it was put away on
-  purpose, and only the tray brings it back for good. While the settings dialog is open it shows under
-  the dock, so its width can be seen while it is set.
 - **Blurs what is behind the bar**, with a sheet of Windows acrylic, which draws the bar and
   its shadow along with the blur, so the three move as one.
+- **Casts a soft shadow under the bar**, as light from above would: a tight shade where the bar
+  meets the desktop, and a softer one pushed down below it — darkest below the bar, lighter
+  beside it and faint above, rather than a halo the same all round, and fading out slowly and
+  wide. *Shadow* on the Appearance page sets how strong it is, from none to 100%, a little
+  stronger than the 85% a dock starts with. Its faint outer edge takes no clicks: what takes them for the shadow, as the
+  strip below the bar always has, stops where the shadow used to.
 - **Matches the taskbar**, by default since 2026-11-22 (*Match the taskbar*, first on the Appearance page): the
   bar is then painted with the taskbar's own material rather than a colour taken from it —
   Windows' acrylic, by the recipe the taskbar uses (`Dock/TaskbarMaterial`,
@@ -199,7 +166,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
 - **Follows Windows' *Transparency effects*** (Settings › Personalization › Colors). Off, Windows
   makes the taskbar solid, and the bar goes solid with it, with no blur behind it — painted as
   *No GPU* paints it, its colour at its opacity over grey, so the Opacity slider still does
-  something. Only the bar: the shadows and the handle stay as they were. The blur keeps its
+  something. Only the bar: the shadows stay as they were. The blur keeps its
   setting, greyed on the Appearance page with a line saying why, and comes back when the
   switch does; the switch is heard while the dock runs, and the dialogs and window previews,
   which are on Windows' own materials, follow it as they always have.
@@ -209,9 +176,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   what leans on one: the bar is solid, with no blur behind it — painted not in its colour
   alone, which came out far lighter than the bar had ever looked, but in its colour at its
   opacity over a fixed grey that stands in for the desktop, so it keeps about the look it was
-  chosen for and the Opacity slider still does something; the handle takes the bar's
-  colour instead of reading the screen to invert it, and is back in screenshots; and every
-  dialog goes without Mica, on the theme's plain background. It also draws less: **neither the bar nor the
+  chosen for and the Opacity slider still does something; and every dialog goes without Mica, on the theme's plain background. It also draws less: **neither the bar nor the
   icons cast a shadow**. The bar's is a stack of see-through rounded rectangles under a clip,
   drawn again on every frame of the wave, which on a graphics card is about a tenth of what the
   wave costs and in software was measured at most of it — the settings dialog's sweep at about
@@ -220,9 +185,9 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   display's own pace, as it is everywhere: for an evening it was held to thirty frames a
   second, which with the shadow gone saved three points more for two frames in three, and was
   taken out again. Magnification itself stays — *Disable magnification* is beside it
-  for a machine that cannot keep up even so. The blur and the icons' shadows keep their own
-  values underneath, greyed on their pages with a line saying why, and come back when it is
-  turned off. The
+  for a machine that cannot keep up even so. The blur, the bar's shadow and the icons' shadows
+  keep their own values underneath, greyed on their pages with a line saying why, and come back
+  when it is turned off. The
   dock turns it on by itself once only: at its first run, if WPF reports that it has no
   hardware to draw with, it starts with *No GPU* on and says so in a message — what it did, and
   that it is turned off in Settings, on the System page. A dock that already has settings is
@@ -264,6 +229,41 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   buttons carry the glyphs the dock's menus draw for the same commands — *Remove* the menu's
   unpin, *Item settings…* its pencil, *Add* its plus — with arrows for the moves, a pin for
   *Add from taskbar*, and a broom for *Clear all*.
+- **The Items page organizes the dock, groups included**: a group's row has a chevron and a
+  count, and opens to list its items indented beneath it, joined to it by a tree's guide — a
+  branch to each, the line stopping at the last — each with every command the dock's own items
+  have. A group opens and closes as an accordion, its items unfolding from under its row and
+  folding back under it while the rows below move with them, unless Windows' animations are
+  off. **Ctrl and Shift select several rows**, and every command works on all of
+  them: *Remove*, *Move up* and *Move down*, **Group** (the selection into a new group, where
+  the first of them stood) and **Ungroup** (a group's items back on the dock in its place),
+  the one button reading as whichever the selection calls for. **Rows drag together**: between
+  the rows of an open group to put them in it, above or below it to take them out, and onto a
+  closed group's row, which lights in the accent, to drop them into it. Separators and groups
+  stay out of groups, and whatever would put more on the dock than its display has room for is
+  turned down, as on the dock. **A right-click on the rows** offers the same, with *Move to
+  group* listing every group by its picture, *Move out of group*, *Sort by name* and *Add*; the
+  keys are Delete, F2 or Enter to edit (Enter there never saves the dialog), Alt+Up and
+  Alt+Down, Ctrl+G and Ctrl+Shift+G, the arrows to open and close a group, Ctrl+F for the
+  search and Ctrl+Z and Ctrl+Y. **Every change on the page can be undone** — *Undo* beside the
+  list, and Ctrl+Z — until the dialog closes; Cancel still takes back all of them, and *Clear
+  all* is the one change that asks first. Neither works past a lock. **A search box** over the
+  list finds items by name or by what they open, inside groups too; while it holds something
+  the rows cannot be dragged or moved, since the order on screen is not the order. **Sort by
+  name** sorts the selection, or a group's items, or with nothing selected each run between
+  separators, so the sections the user made stay. **Items with a problem are marked** in
+  Windows' caution colour — a file or folder that is not there any more, or an item that opens
+  the same as one before it — looked for in the background as the page opens, and *Select
+  items with problems* selects them all for *Remove*. The **More** button holds those, *Redo*,
+  *Open all groups* and *Close all groups*, *Add defaults*, *Clear all*, and the files:
+  **Save items to file…** writes the items and their groups alone, as a settings file with
+  nothing else in it; **Add items from file…** adds what such a file, or a whole settings
+  export, has that the dock does not, with new ids, and **Replace items from file…** puts it in
+  place of everything. **Export as shortcuts…** writes the items as Windows shortcuts into a
+  folder named after the dock — on the desktop unless another folder is chosen, and never into
+  one that is there already — a group as a folder of its own, each name numbered so Explorer
+  lists them in the dock's order; separators and Start are left out, and a Store app or a
+  place opens through File Explorer.
 - **Reorder from either side**: dragging a row in the settings dialog lifts it out under the
   pointer, reorders the list around it as it moves, and moves the icon on the dock at the same
   time; dragging an icon on the dock reorders the dialog's list to match, while it is open.
@@ -274,7 +274,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   not simply do nothing.
 - **Lock modification**, the other half of that, on the same page: the dock closes to
   changes, and nothing can be added to it, taken off it or edited. *Item settings…*, *Add*,
-  *Add from taskbar*, *Remove*, *Add defaults* and *Clear all* grey out in the dialog, and double-clicking a row no longer opens
+  *Add from taskbar*, *Remove*, *Group*, *Add defaults* and *Clear all* grey out in the dialog, nothing moves into or out of a group, and double-clicking a row no longer opens
   the editor either. On the dock itself the right-click menu drops its commands altogether
   rather than greying them, and says why: one greyed **Locked** where they were. The bar's
   own menu keeps *Dock settings…*, which is never taken away, so the lock is always one
@@ -284,7 +284,11 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   an application, a shortcut, or a document, which opens in whatever owns its type. **Places
   with no file behind them drop too**: This PC, the Recycle Bin or Control Panel dragged off
   the desktop or Explorer's navigation pane becomes exactly the pin the Add menu makes for
-  it, and any other place there — Network, Home, Gallery — is pinned by its shell name. Drag an
+  it, and any other place there — Network, Home, Gallery — is pinned by its shell name. **So
+  does an app dragged out of the Start menu**, which has no file to drop either: a Store app
+  is pinned by its app id, a desktop program by the Start menu's shortcut to it — the pin
+  *Search apps…* makes — under the name Start shows it by, and Settings, Control Panel and
+  File Explorer become the Add menu's own (`Services/StartApps`, `Interop/AppsFolder`). Drag an
   icon sideways to reorder: the wave stays up while you do, because the magnified
   neighbours are what make the gap the icon will land in legible. A drag held over the dock
   **opens a slot and previews the icon in it**, faded, so what the
@@ -305,8 +309,10 @@ lands; bring it back into the
   dock and it is a reorder again. Only pulling **away from the edge** counts — past the ends of
   the bar the icon stays on it. The icon leaves the row half an icon above the space the
   magnified icons fill, and *Remove* shows five icons above it. It does not ask: taking it
-  that far, with *Remove* showing, is the asking. While the items are
-  locked nothing drags, so nothing is removed this way either. The gesture was here once, as
+  that far, with *Remove* showing, is the asking. While the order is locked nothing drags, so
+  nothing is removed this way either; while the items are locked (*Lock modification*) an icon
+  still drags to reorder and still lifts off, but *Remove* never shows, and letting go anywhere
+  drops it back. The gesture was here once, as
   letting go anywhere clear of the bar, and was taken away because it fired on drags that only
   wandered; it came back in this form.
 - **Right-click an icon** to edit it; right-click the bar between icons to add an
@@ -489,17 +495,23 @@ lands; bring it back into the
   centred and past four a count of the rest; a click opens what it
   holds above it — the icon lifting off the dock and opening out into it, and closing back down
   into its place, unless motion is reduced — as a grid of icons with their names on a blurred, see-through ground (plain where Windows' transparency effects are off), scrolling past four rows, its title in place of
-  the icon's label; and a click on one of those opens it as a
+  the icon's label. With the pointer gone on to a group right beside it on the dock, that one
+  opens out of its icon at once while the open one closes back into its own. A click on one of
+  its icons opens it as a
   click on the dock would — Shift and the middle button for another window included. A new one
   comes from the Add menu's *Group*, named apart from the others (*Group 2*, *Group 3*), and opens
-  at once with its name selected, to be typed over — as a click on the open group's name does later;
+  at once with its name selected, to be typed over — the one time it is named there;
   an icon goes into one by being dragged along the dock and let go over the group's middle,
   where the group grows with a little spring and turns dark with a light rim to show it will take
   it, or from its menu's *Move to group*, which can also make a new group in its place. Files
   dragged from Explorer go in the same way, let go over its middle — and need no room on the dock
   to. Out of the open group an icon is dragged: onto the dock, where a gap opens for it; onto
   another group's middle, into that one; or away from the dock and the group until *Remove*
-  shows, off the dock altogether. Let go anywhere else and it stays, the group open again. Its
+  shows, off the dock altogether. Dragged about over the open group itself, it is sorted there: its
+  faded place moves to the one under the pointer, the others sliding aside, and let go there it
+  stays in that place. Held near the top or bottom of a group too long to show at once, it scrolls
+  the group, faster the nearer the edge, and is sorted once the scrolling stops or where it is let
+  go. Let go anywhere else and it stays where it was, the group open again. Its
   right-click menu, or the menu key, opens over the open group, which stays open under it, and
   *Move out of group* there puts it on the dock beside the group; *Remove from group* takes it off.
   An item whose program has gone is drawn faded there and does not open, but its menu and
@@ -523,7 +535,8 @@ lands; bring it back into the
 - **Brings the taskbar's apps along, if asked**: the same first run asks whether to add what is
   pinned to Windows' taskbar, listing it, and on a yes puts it after the places and before the
   Recycle Bin's separator, behind a separator of its own. **Add from taskbar** on the Items page
-  does the same at any time, adding after the selected row whatever the dock does not have yet.
+  lists the taskbar's apps at any time, each ticked, the ones the dock has already greyed and
+  marked *Already on the dock*, and adds the ticked ones after the selected row.
   The taskbar is only read — it keeps every pin. The list is the taskbar's own, in its order
   (`Interop/TaskbarFavorites`), so Store apps come too, by their app id; an app uninstalled
   since it was pinned is passed over. A taskbar shortcut is not pinned where it lies, since
@@ -594,8 +607,7 @@ lands; bring it back into the
   time the map moved. While a program on the **Exclusions** page is in front and fills the
   dock's display, fullscreen or borderless, holding the pointer against the edge does
   nothing: a hidden dock stays hidden, a covered one stays covered, and the strip under a
-  dock that was already out stops holding it up. The handle is not drawn over it either. Any
-  window filling the display sends the dock away, but only a listed one keeps it away: **the
+  dock that was already out stops holding it up. Any window filling the display sends the dock away, but only a listed one keeps it away: **the
   list outranks the pointer as well as *Always on top*** — the edge does not bring the dock
   back over such a program, and the dock goes under it as well as away, so its slide happens
   behind the game rather than over it. It comes back the moment the program is not in front,
@@ -635,7 +647,8 @@ lands; bring it back into the
   Tools" is `control.exe`) is left out, since listing it would stand the dock down over every
   console; so is anything inside a game's folder, which *Scan for games…* has. Here it finds
   seventy-three apps in about a second. Store apps are not among them — their Start menu
-  entries are not shortcuts — though one that is open is on the *Add* menu.
+  entries are not shortcuts — though one that is open is on the *Add* menu, and any of them
+  can be dragged onto the dock out of the Start menu.
 - **Both scans pin, too**: the dock's Add menu, and the settings dialog's, have *Search apps…*
   and *Search games…* under *Browse…*, which open the same dialog to put what is ticked on the
   dock, after the item the menu was opened on. A row is one pin there, not every program in
@@ -678,7 +691,7 @@ lands; bring it back into the
   presets: a ready-made colour, or a whole look you have saved, its colour, gradient,
   opacity and blur together, put back with one click; kept in the settings file as CSS's
   `oklch()`, unrounded, with hex beside it for older copies of the dock), a gradient from it into a second colour, each at an opacity of its own and meeting where you set along the bar, left to right or
-  top to bottom, corner
+  top to bottom, the corners' shape (round, eased smoothly into the edges, or beveled) and
   roundness, the blurred backdrop, which display the dock
   lives on — remembered by the monitor itself, so it stays put when Windows renames its
   displays — and where along its edge, always-on-top, hide/reveal delays, how fast the dock
@@ -738,6 +751,19 @@ lands; bring it back into the
   goes online until the button is pressed. A copy the setup did not install, such as one run
   from the source tree, says so and offers nothing. Autostart in an installed copy points at
   Velopack's launcher, which outlasts every update, and uninstalling takes the entry away.
+- **Feedback goes to GitHub, and only when you post it**: *Send feedback…*, on the About page
+  and the tray menu, takes a bug report, a feature request or a message, and *Continue on
+  GitHub* opens it in the browser as a new issue on the releases repository, filled in for you
+  to read and post. The dock sends nothing itself, and posting needs a GitHub account; *Copy
+  report* puts the same text on the clipboard instead. *Include system details* adds the
+  version, Windows, the processor, graphics and displays, and a few settings, shown word for
+  word before anything goes — no paths, item names or account details. The issue forms it fills are in
+  `tools/issue-templates`, and belong in the repository's `.github/ISSUE_TEMPLATE`.
+- **A crash is written down, and offered once**: if the dock closes on an unhandled error, the
+  error and its stack are saved in `%LOCALAPPDATA%\ArtDock\crashes` (the newest five), and the
+  next start asks whether to report it, opening *Send feedback* with the crash attached.
+  Nothing is sent unless you post it. A bug report within two weeks of a crash offers to
+  attach it too.
 
 Settings live in `%LOCALAPPDATA%\ArtDock\settings.json` and are written atomically. The
 file opens with a `Version`, which is the format rather than the application's — it is 1,
@@ -752,10 +778,8 @@ export a copy of it and import one back.
 src/ArtDock/
   Dock/        DockMagnify, DockLayout, DockMetrics, DockItem, DockEdge, BarPalette,
                BarShadow (the bar's shadow, for whichever window draws it),
-               AutoHideController, DockHandle (where the dock's handle goes),
-               HandlePace (how often it reads what is behind it),
-               DockFront (what the dock does about a fullscreen window, and when the
-               handle shows)
+               AutoHideController,
+               DockFront (what the dock does about a fullscreen window)
   Controls/    DockBar (the rendering surface), DockItemVisual, ColorWheel (the item
                editor's), ColorChannels and ColorPlane (the Appearance page's picker),
                AnimatedRowPanel
@@ -765,16 +789,18 @@ src/ArtDock/
                images, and the same glyphs on the settings dialog's buttons),
                PopupShadows (room for the shadows under drop-down lists and tooltips),
                SettingsWindow, EditPinWindow,
-               AlreadyRunningWindow, ScanWindow, HandleWindow (the handle itself)
+               AlreadyRunningWindow, ScanWindow
   Interop/     WindowChrome, NativeMethods, DesktopComposition, CompositionBackdrop,
                WindowsApi, ShellIcons, ShellLink, AppLauncher, Autostart, MonitorDpi,
-               TaskbarColour, TaskbarAcrylic, CompositionEffects, RecycleBin, RecycleBinWatch, ForegroundApp, ScreenCapture,
-               ShellIdList (what Explorer drags besides paths), ExplorerWindows (which
+               TaskbarColour, TaskbarAcrylic, CompositionEffects, RecycleBin, RecycleBinWatch, ForegroundApp,
+               ShellIdList (what Explorer drags besides paths), AppsFolder (what the
+               Start menu's folder says of an app), ExplorerWindows (which
                folder each File Explorer window shows, for the folders' dots)
   Services/    SettingsStore, DockSettings, AppTheme, PinnedAppsService,
                FolderArt (the folders the dock draws, from Assets/folder.svg),
                IconShadow (the shadow an icon casts onto the bar), SvgBlur (the blur
-               both of those use), RunningAppsService, DockPresets, DockCommands, DroppedItems, TrayIcon, Screens,
+               both of those use), RunningAppsService, DockPresets, DockCommands, DroppedItems,
+               StartApps (the pin for an app dragged out of the Start menu), TrayIcon, Screens,
                SingleInstance, MemoryTrim, FullscreenApps, ProgramScan,
                GameLibraries, InstalledApps, AppUpdater (the dock's own updates)
   Program.cs   the entry point, which hands Velopack's installer launches over first
@@ -789,7 +815,7 @@ tests/ArtDock.Tests/   DockMagnify, DockLayout, DockItemVisual, DockBar focus, m
                        pin targets, settings portability, Recycle Bin icon,
                        moving along the edge, localization, icon sets, display
                        identity, excluded apps, scanning for programs, game
-                       libraries, installed apps, the dock's handle, what
+                       libraries, installed apps, what
                        the dock does about a fullscreen window,
                        dropping shell places, the menus' glyphs, the updater's
                        install folder, the shell's images' transparency, the
@@ -887,11 +913,21 @@ since the bar is far wider than it is tall — carrying a sizing frame, collapse
 it always did, and on that path the blur can still trail the bar.
 
 **The drawn shadow.** A real `DropShadowEffect` would blur again every frame the bar changes
-width, which is every frame of a wave. Two stacked passes of rounded rectangles (a tight contact
-shadow and a displaced key shadow, spaced on a power curve) cost nothing to redraw
-(`BarShadow`). Where the dock draws the bar it draws them, clipping the bar out, because a
-shadow is not visible through the object casting it; the sheet draws the same rings, under the
-blur, which is opaque and hides them where the bar is — or, without it, with the bar cut out.
+width, which is every frame of a wave. Two stacked passes of rounded rectangles cost nothing to
+redraw (`BarShadow`): a tight contact shadow, and a key shadow drawn in a little and pushed
+down, so it falls below the bar more than beside it and hardly above it. Each pass stands for a
+Gaussian blur of the bar's shape — the rings are evenly spaced, about a DIP apart, each
+painted at the alpha that brings the stack to the blur's falloff at that distance, so the stack
+follows the blur's own curve; spaced on a power curve at one alpha, as they were until
+2026-11-28, the outermost ring was a wide band of one shade, which on a plain desktop read as an
+outline round the shadow. Rings that would lie wholly under the bar are left out. The strength is
+an opacity over all of the rings at once, 100% on the *Shadow* slider being 60% of what they are
+laid out for — the whole of it was tried on the dock and was too heavy. In WPF it is a pushed opacity, so the stack is rounded to the window's eight
+bits once rather than ring by ring, where a fraction of a step on each would be lost. With the
+blur off the dock draws them, clipping the bar out, because a shadow is not visible through the
+object casting it; with it on the sheet draws the same rings under the blur, which is opaque and
+hides them where the bar is. The window previews' cards cast the same shadow, at the strength a
+dock starts with whatever the bar's is set to.
 
 **The icons' shadow is a picture, worked out once.** An icon's shadow is made from its own
 outline the first time the icon is drawn with one — moved down, drawn in a little so that it
@@ -1200,7 +1236,7 @@ only when the row fills its room
 (`DockLayout.ReachWithin`) — equally at both ends, so placing the row and the window still
 composes — and whatever then reaches past the display's side, the slot a drop opens on a full
 dock above all, is cut off there: the dock is clipped to `DockBar.OnScreen`, the acrylic sheet to
-the same span, the handle to the work area, and the pointer is not on the dock over there. The
+the same span, and the pointer is not on the dock over there. The
 settings dialog says under *Dock size* when the dock has shrunk or overflowed.
 
 **The icons are outside WPF's hit-test.** They have to be. The window never takes focus, so
@@ -1280,10 +1316,8 @@ is looked at four times a second and at every change of foreground (`DockWindow.
 since the dock hides for any window that fills its display. That test asks a different
 question from the list's: whether the window in front covers the display's *work area*
 (`ForegroundApp.Filling`), which a window maximized with the taskbar showing does and a
-fullscreen one does too — geometry, and no program named. Only the handle tells the two
-apart, since it is not drawn over a fullscreen window: one that covers the whole display is
-fullscreen where the taskbar shows, and where it hides, unless it is maximized with a title bar
-(`FullscreenApps.IsFullscreen`). That is the only time a window's style or state is read. The shell's passing
+fullscreen one does too — geometry, and no program named; no window's style or state is read
+to tell the two apart, since nothing treats them differently. The shell's passing
 windows are not asked at all: while the taskbar, Alt+Tab's switcher, Start or the like is in
 front, the dock holds still (`ForegroundApp.IsPassingShellInFront`) — Alt+Tab's switcher is
 exactly the work area, and would otherwise slide the dock away and back on every switch.
@@ -1293,7 +1327,7 @@ non-activating and click-through windows — overlays among them — and minimiz
 keeps the dock away if any window there is fullscreen or maximized. An
 empty list — the default — stops the list's test before it reads any window at all. The hiding
 is auto-hide's own path, run while such a window is in front whatever the setting
-(`AutoHideController.Yield`), and the rules — hide, show, and when the handle shows — are
+(`AutoHideController.Yield`), and the rules — hide and show — are
 `Dock/DockFront`, apart from the windows, and unit-tested.
 
 **Memory is given back when the dock goes quiet.** The garbage collector runs when an
@@ -1373,9 +1407,9 @@ that open as a grid instead are built); and built-in translations beyond English
 
 - **The blur is Windows' own.** Its strength is DWM's and cannot be set, and the bar's colour
   is a fill over it — over a fixed wash — rather than the colour of the blur itself.
-- **Store apps can only be pinned by path.** Anything on disk can be pinned by browsing to
-  it or dropping it; AUMID pinning is modelled end to end (`DockItem.Aumid`, `ShellTarget`)
-  but there is no browser for `shell:AppsFolder` yet.
+- **There is no list of Store apps to pick from.** One is pinned by dragging it out of the
+  Start menu, by *Add from taskbar*, or from the *Add* menu while it is open; *Search apps…*
+  lists desktop programs only, and there is no browser for `shell:AppsFolder`.
 - **A folder can only be pinned by dropping it.** The Add menu's *Browse…* opens a file
   dialog, which cannot pick one.
 - **Running-app matching falls back to file name.** Several Windows 11 apps are launcher
@@ -1433,16 +1467,6 @@ that open as a grid instead are built); and built-in translations beyond English
   `SystemApps` or `SystemResources`, no parsing name that resolves to it, and the only
   Windows mark in `imageres.dll` is welded onto the system-drive icon. So the dock draws its
   own and ships it in `Assets/icons`. It will not follow a future change to the logo.
-- **The dock's handle is missing from screenshots and recordings.** It inverts what is
-  behind it, and to read that without reading itself it asks Windows to leave it out of every
-  capture of the screen — the Snipping Tool, Print Screen and recorders included. It is on the
-  monitor all the same. The price of having no other look — but for *No GPU*, under which it
-  is the bar's colour, reads nothing, and is captured like any other window.
-- **Only the window in front counts as fullscreen.** A video left playing fullscreen on the
-  dock's display while you work on the other one has the dock back over it, if the dock
-  floats, or under it with the handle drawn over the picture, if it does not. Overlays — a
-  game's frame counter, NVIDIA's — are full-display windows that are never in front, and
-  asking the window in front is what keeps them from counting.
 - **Icons are read once and kept for as long as the dock runs**, not cached to disk. The
   Recycle Bin is the exception — never kept, and re-read whenever the shell says its icon
   changed. Invisible for most applications, whose icon does not change while they are
@@ -1475,7 +1499,7 @@ that open as a grid instead are built); and built-in translations beyond English
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand four hundred and thirty tests cover the cosine falloff (peak, range boundary,
+One thousand six hundred and twenty-three tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -1578,8 +1602,8 @@ size and back, and closing without going under it, at once under reduced motion;
 group's card put on the icon's tile by its scale and offset, the tile where the picture draws it;
 and the Add menus' picture of one, a square of colour in each of its places.
 
-Twenty-five cover dropping those places, which Explorer drags as a shell ID list and no
-paths. One takes the data object the desktop itself hands to a drag of This PC and the Recycle
+Twenty-seven cover dropping those places, which Explorer drags as a shell ID list and no
+paths, and apps out of the Start menu, which are dragged the same way. One takes the data object the desktop itself hands to a drag of This PC and the Recycle
 Bin, reads it through WPF's wrapper as a real drop is read, and gets the two preset pins back.
 The rest: that a block built from the shell's own ID lists reads back as the places and files it
 holds, and that a malformed one — a count past the end, an offset past the end, an ID list
@@ -1590,7 +1614,19 @@ the target; that another place is pinned by its shell name under Explorer's name
 a CLSID registered nowhere is not pinned at all. That a mixed drag keeps its order and its
 files, that a drag of files alone is still read from its paths, and that two drags of
 different places are told apart. And that the drop answers with an effect the source
-offered — a link, for these places, which offer nothing else — and never a move.
+offered — a link, for these places, which offer nothing else — and never a move. Two are the
+apps': the data object Start's own folder hands to a drag of Settings, read through WPF to the
+Add menu's Settings; and a block holding a file, an app and a place, read back as all three in
+order.
+
+Twenty-five cover what an app dragged out of the Start menu is pinned as (`StartAppsTests`):
+that an app's name is told from a place's and from a file's, and read back out of the target
+it is given; that the Start menu's shortcut to a desktop program is the one giving the same app
+id, then the one named as Start names the app, and never another app's, found without reading
+past it; that Settings, Control Panel and File Explorer become the Add menu's own, Command
+Prompt its Start menu shortcut under Start's name — or the program itself, with no shortcut to
+be found — and an id Start does not have nothing at all; and that an app already on the dock is
+told by its app id.
 
 Four hold the line around the Recycle Bin: that the pin is recognised by its target rather
 than by the preset key it was added from — since the key is never stored, and the item editor
@@ -1679,6 +1715,15 @@ on the icon and grows with it, a photo's thumbnail included; that an icon is sha
 an empty picture not at all; that none is drawn when it is turned off; that the dock shadows
 every icon, ones added later included, and takes them all away again; and that it is on for a
 new dock, and for one whose settings were written before it existed.
+
+Twenty cover the bar's shadow and how strong it is. The one that matters is that below the
+bar, where the shadow is seen most, the stack of rings makes what a real Gaussian blur of the
+bar would, to within a step; the rest: that it falls darker below the bar than beside it, and
+darker beside than above; that no ring lies wholly under the bar; that the normal distribution
+and its inverse undo each other; that full strength is the cap chosen on the dock and the default about half the layout; that a dock starts at the default strength, and so does one
+whose settings were written before the setting existed; that the strength is written, read back
+and copied, and kept to none through full on its way to the bar; that *No GPU* draws no shadow
+and keeps the strength underneath; and that the bar keeps its own strength in range.
 
 Fifteen cover the room drop-down lists and tooltips are given for their shadows. One shows a
 combo box in a window off every display and finds it fitted with nothing but the app-wide
@@ -1778,8 +1823,7 @@ changed counts, while the open page, *Run at login* and the dock's own changes t
 not until the list is edited there — or every update would ask. Eleven cover telling Windows 11
 from what came before it (`SupportedWindowsTests`), by build, since both call themselves 10.0.
 
-Thirty-five cover the Exclusions page's two questions, the dock's own third, and the handle's
-fourth. Nine are about
+Twenty-four cover the Exclusions page's two questions and the dock's own third. Nine are about
 which program: one moved to another folder by an update is still matched, case is ignored, a
 hand-written file name
 matches as a path does — and nothing overreaches, so `mygame.exe` is not `game.exe`, a
@@ -1796,12 +1840,6 @@ matters is the maximize button with the taskbar showing, as Windows reports the 
 invisible border hanging past the work area on every side; then a window that draws its own
 frame and is the work area exactly, and a fullscreen one, which covers more. Not a snapped
 half, not a window one row short of the taskbar, and not one maximized on the other display.
-The last eleven hold the line between fullscreen and merely maximized, which only the handle
-asks, since it is not drawn over a fullscreen window: anything over the taskbar is fullscreen
-however it is styled, a maximized window is not, and where the taskbar hides itself the title
-bar decides — StarCraft II's window, maximized with no title bar over the whole main display,
-is the case that matters there. Seven held that line once before, and went when the dock came
-to hide for both alike; it came back when the handle was taken off fullscreen windows.
 
 Seventy-four cover the scans' arranging, and the case they are built around is StarCraft II's folder
 as it really is on this machine — twelve programs, three of which call themselves
@@ -1853,23 +1891,27 @@ means under it, not beside it — "StarCraft II Beta" begins with "StarCraft II"
 test reads real files: Explorer has an icon of its own, a file that is not a program and one
 that is not there have none.
 
-Twenty-two cover what the dock does about the window in front of its display, and when the handle
-marks it (`DockFront`). Nothing filling the display has the dock where the settings have it; a
+Four cover what the dock does about the window in front of its display (`DockFront`). Nothing
+filling the display has the dock where the settings have it; a
 window filling it — maximized or fullscreen — has it hide; and a program on the Exclusions page
 outranks both. Keeping a dock the pointer has brought up is not tested here: while the dock
 hides for a window, that is auto-hide's own keeping of a revealed dock under the pointer,
-reused whole. The handle comes as the dock hides and goes as it comes back, even from under a
-window; marks a dock on screen that cannot be seen, hiding or not, and not one that can; is
-not offered for a dock put away from the tray, which only the tray brings back; marks nothing
-turned off; is never drawn over a fullscreen window — a listed program among them — even for a
-hidden dock or with the settings dialog open; marks a dock hidden for a maximized window and
-not one hidden for a fullscreen one; and shows under a dock in plain sight while that dialog is
-open.
+reused whole.
 
 Fourteen cover the Items page's *New* mark (`RecentPinTests`): a pin is new for a day after it
 was added and not a minute longer, never with no stamp, nor one stamped ahead of the clock,
 nor a separator; the stamp survives a clone, the file and its absence from an older one, and
 the set a new dock starts with carries none.
+
+Twenty cover the Items page's edits (`ItemEditsTests`): removing, moving, grouping, ungrouping,
+sorting and adding, on the dock and in groups; that none changes a pin, and only the group it
+changed is copied; that a group takes no separator or group, and the dock no more than its room;
+items from a file given new ids, less what the dock has; the problems found; and undo and redo.
+Five cover how the page lists them (`ItemRowsTests`) — a group's items under it while it is
+open, the last of them where its guide stops, the search, and each item keeping its row — one
+that a row coming into the list unfolds while the rows below slide (`AnimatedRowPanelTests`),
+and three the shortcuts it exports (`ShortcutExportTests`): the dock's order, a folder for a
+group, and a real shortcut written.
 
 Thirty-five cover fitting the display (`DockFitTests`): what fits stays at the dock's size; what
 does not is made the largest whole size that fits, never below the floor, which is never above
@@ -1886,37 +1928,11 @@ more hold the row that all but fills its room to it at every alignment, its plac
 same whatever the window's width, wider than the display included, and a row with room to
 spare placed as it always was.
 
-Eleven cover where across the screen the edge brings the dock up, and the strip below a dock
+Ten cover where across the screen the edge brings the dock up, and the strip below a dock
 that is up keeps it there (`AutoHideController.IsUnderDock`), in physical pixels on both
 displays: under the bar and no wider — not a pixel past either end, nor out in the room the
-window keeps for the wave, where the edge answered until 2026-09-30 — so it lines up exactly
-with a handle as wide as the dock; a bar wider than its display cut at the display's sides, so
+window keeps for the wave, where the edge answered until 2026-09-30; a bar wider than its display cut at the display's sides, so
 a pointer on the display next door is not under it; and nothing under a dock not yet laid out.
-
-Thirty-three cover the handle itself, most in physical pixels against this
-machine's two displays at their real scales, since the handle is placed by `SetWindowPos` and
-the scale is what is likeliest to go wrong. As wide as the dock it is the bar exactly; with a
-width of its own it is centred on the bar wherever the dock sits along its edge, wider than the
-bar included, and that width is in DIPs, so it is half as wide again in pixels on the 4K
-display; it sits just above the taskbar and never on it, its thickness and lift scale too, and
-every edge is a whole pixel. A width off the slider's range is held to it, and a scale or
-width that is no number falls back rather than placing a window nowhere. (Three more held
-where the pointer counted as on it, and went when resting on it stopped bringing the dock.)
-Six more hold that the resting bar it is measured from is the bar a
-dock at rest actually draws, at either end of its edge and empty. The last seven are the
-inverted look: white comes back black and black white, a colour comes back as its opposite,
-what is shown is opaque whatever the read said of alpha, and nothing past the last whole pixel
-is touched — and the one that matters, that no grey from 0 to 255 comes back within fifty
-levels of itself, which a plain inversion fails at mid-grey.
-
-Twelve cover how often the handle reads what is behind it (`HandlePace`), against a simulated
-display at 120 Hz where a read finishes at the next frame, as a real one does. Something still
-is read about fifteen times a second; something moving every frame is read every frame, and a
-video at 24 fps is followed within a frame once it has been seen to move; the first change of
-something moving is seen at the quiet pace at worst; once it keeps still the reads slow down
-again; a read that did not wait for a frame is held to one a frame, and a slower display is
-read every frame of its own. And the one that matters for the cost: a caret blinking under the
-handle does not keep it reading every frame, which reading fast after any change at all would.
 
 Eleven cover an app counting as closing — its last window gone, its process not — measured on
 Rider, whose process outlived its window by 5.2 s: that it is closing while any of its
@@ -1996,12 +2012,11 @@ taskbar, all of which were painted as asked all along; and migrating twice chang
 
 Seventeen hold *No GPU*, and Windows' *Transparency effects*, to what they promise. With
 transparency effects off the bar is solid and unblurred, painted as *No GPU* paints it, and the
-shadows and the handle are left as chosen; the switch is the system's, on until the dock reads
+shadows are left as chosen; the switch is the system's, on until the dock reads
 it otherwise, and never written to the file. Off in a new dock and in a file written before it
 existed; turned on by the dock itself at a first run with no hardware to draw with, and at no
 other time — not with a graphics card, and not for a dock that already has settings; on, the
-bar is solid, the blur off, the handle not inverting, neither the bar nor the icons casting a
-shadow, whatever is stored; the solid bar is its colour at its opacity
+bar is solid, the blur off, neither the bar nor the icons casting a shadow, whatever is stored; the solid bar is its colour at its opacity
 over grey, from the grey itself to the colour itself; and what it overrides is kept underneath
 through a save and a load, so turning it off puts back the dock that was there. The file
 carries the setting and none of what follows from it. And the one read from the source: the
@@ -2100,13 +2115,14 @@ new one last and a closed one forgotten; the held icon drawn where the wave puts
 outward at the ends; and the setting on, and the delay 150 ms, for a new dock and a file from
 before them, both carried through an export.
 
-Thirty-five cover an app's right-click entries and *End task* (`JumpListTests`, `EndTaskTests`). Which app's
+Thirty-seven cover an app's right-click entries and *End task* (`JumpListTests`, `EndTaskTests`). Which app's
 jump list an icon reads: the Store app it is, its shortcut's id or its window's, and otherwise
 the id Windows derives from the program's path, checked against the file Windows names for
-Notepad++. The app's own file read in order, and a file cut short, with a wrong ending, of an
+Notepad++; and a name that begins with a nought written without it, as Windows writes it. The
+app's own file read in order, and a file cut short, with a wrong ending, of an
 unknown version or of random bytes giving what came before the fault and never a crash. Pinned
 files read only from a record of a known version and length. A list written through Windows'
-own interface and read back as written, its recent groups gone when recent files are off, and
+own interface and read back as written, under a name of each length, its recent groups gone when recent files are off, and
 deleted afterwards; and *End task* never offered on the shell's processes, the dock, or a
 process it cannot name.
 

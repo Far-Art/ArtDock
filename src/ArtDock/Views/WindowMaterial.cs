@@ -2,8 +2,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ArtDock.Interop;
 using ArtDock.Services;
+using Microsoft.Win32;
 
 namespace ArtDock.Views;
 
@@ -57,13 +59,129 @@ public static class WindowMaterial
         // it has drawn anything.
         EventManager.RegisterClassHandler(
             typeof(Window), FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler(OnWindowSizeChanged));
+
+        // A dialog off the material has its title bar painted in the theme's plain colour,
+        // which changes with light and dark. Windows writes that down under a key that tells
+        // when it changes. Held for as long as the process runs.
+        _themeWatch = RegistryKeyWatch.Start(Registry.CurrentUser, TaskbarColour.PersonalizeKey, OnThemeWritten);
+    }
+
+    private static RegistryKeyWatch? _themeWatch;
+
+    /// <summary>On a pool thread: the windows are the dispatcher's, and the theme goes first.</summary>
+    private static void OnThemeWritten() =>
+        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, ApplyCaptionsToOpen);
+
+    /// <summary>Set on a window whose title bar has been looked at, so it is done once as it opens.</summary>
+    private static readonly DependencyProperty CaptionSeenProperty = DependencyProperty.RegisterAttached(
+        "CaptionSeen", typeof(bool), typeof(WindowMaterial), new PropertyMetadata(false));
+
+    /// <summary>
+    /// The plain colour a dialog's title bar is painted, or null for none at all — the material
+    /// the dialog sits on, showing there as it does below.
+    /// </summary>
+    /// <param name="onMaterial">Whether the dialog is on the material and not the plain background.</param>
+    /// <param name="dark">Whether the theme in force is the dark one.</param>
+    /// <remarks>
+    /// The plain colours are what the theme's own background is; a dialog is asked for its
+    /// actual one first (<see cref="ApplyCaption"/>), and these stand in where it has none.
+    /// </remarks>
+    public static Color? CaptionFor(bool onMaterial, bool dark) =>
+        onMaterial ? null
+        : dark ? Color.FromRgb(0x20, 0x20, 0x20)
+        : Color.FromRgb(0xF3, 0xF3, 0xF3);
+
+    /// <summary>Gives every open dialog the title bar it should have, as things stand now.</summary>
+    public static void ApplyCaptionsToOpen()
+    {
+        if (Application.Current is not { } app)
+        {
+            return;
+        }
+
+        foreach (Window window in app.Windows)
+        {
+            ApplyCaption(window);
+        }
+    }
+
+    /// <summary>
+    /// Has a dialog's title bar drawn on what the dialog itself is on: the material, or the
+    /// plain background's colour.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Left to Windows, the title bar is the material only while <i>Show accent color on title
+    /// bars and window borders</i> is off. With it on, Windows painted the title bar of every
+    /// dialog here a blue of its own — <c>#0078D7</c>, whatever the accent, while the border
+    /// took the accent as it should. Reported 2026-11-28 with a yellow accent. Neither the dock
+    /// nor the theme sets it: read out of the theme's code, the only window attributes it sets
+    /// are the dark mode and the backdrop.
+    /// </para>
+    /// <para>
+    /// Windows' own windows on Mica — the Settings app — have the material behind the title
+    /// and take the accent on the border alone. So do these, by telling Windows the title bar
+    /// has no colour (<see cref="DesktopComposition.ClearCaptionColour"/>): it goes on drawing
+    /// the title, the icon and the buttons, on the material. Found by trying, in a window put
+    /// up for the purpose. The two things tried before it: a plain colour, which left a band
+    /// across the top of a dialog in front, darker than the material below it; and the dialog
+    /// drawing its own title row over the title bar, under which Windows painted the same band
+    /// — and with the window's own caption taken away altogether, the same blue.
+    /// </para>
+    /// <para>
+    /// Off the material there is nothing behind the title bar to show, so it takes the plain
+    /// background's own colour. Under a contrast theme the title bar is the theme's, and is
+    /// left to Windows.
+    /// </para>
+    /// </remarks>
+    private static void ApplyCaption(Window window)
+    {
+        // Only a window with a title bar of Windows' drawing.
+        if (window.AllowsTransparency || window.WindowStyle == WindowStyle.None)
+        {
+            return;
+        }
+
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == 0)
+        {
+            return;
+        }
+
+        if (SystemParameters.HighContrast)
+        {
+            DesktopComposition.ResetCaptionColour(hwnd);
+            return;
+        }
+
+        var onMaterial = !SoftwareRendering.IsOn && !(bool)window.GetValue(IsSolidProperty);
+        if (CaptionFor(onMaterial, IsDark()) is not { } plain)
+        {
+            DesktopComposition.ClearCaptionColour(hwnd);
+            return;
+        }
+
+        var colour = window.TryFindResource(SolidBackground) is SolidColorBrush { Color: var actual } ? actual : plain;
+        DesktopComposition.SetCaptionColour(hwnd, colour.R, colour.G, colour.B);
     }
 
     private static void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        if (sender is not Window window)
+        {
+            return;
+        }
+
+        // The title bar, once as the window opens: it has a handle by its first layout.
+        if (!(bool)window.GetValue(CaptionSeenProperty))
+        {
+            window.SetValue(CaptionSeenProperty, true);
+            ApplyCaption(window);
+        }
+
         // Every resize of every window comes through here, so: only while there is something
         // to do, and only once for each window.
-        if (sender is not Window window || !SoftwareRendering.IsOn || (bool)window.GetValue(IsSolidProperty))
+        if (!SoftwareRendering.IsOn || (bool)window.GetValue(IsSolidProperty))
         {
             return;
         }
@@ -142,6 +260,7 @@ public static class WindowMaterial
 
             window.ClearValue(Control.BackgroundProperty);
             window.ClearValue(IsSolidProperty);
+            ApplyCaption(window);
             return;
         }
 
@@ -152,6 +271,7 @@ public static class WindowMaterial
 
         window.SetResourceReference(Control.BackgroundProperty, SolidBackground);
         window.SetValue(IsSolidProperty, true);
+        ApplyCaption(window);
     }
 
     /// <summary>Whether the theme in force is the dark one, following Windows when left to.</summary>

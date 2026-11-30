@@ -1,0 +1,18 @@
+# See bug.yml.
+name: Feature request
+description: Something you would like ArtDock to do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What you would like
+      description: What the dock should do, and when you would use it.
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: System
+      description: Filled in by ArtDock's Send feedback dialog, when its box is ticked.
+      render: text

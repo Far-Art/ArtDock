@@ -8,7 +8,9 @@ namespace ArtDock.Tests;
 
 /// <summary>
 /// Covers dropping places that have no file behind them — This PC, the Recycle Bin, Control
-/// Panel — which Explorer drags as a <c>Shell IDList Array</c> and nothing else.
+/// Panel — which Explorer drags as a <c>Shell IDList Array</c> and nothing else, and apps out
+/// of the Start menu, which are dragged the same way (<see cref="StartAppsTests"/> has what
+/// each is pinned as).
 /// </summary>
 /// <remarks>
 /// The blocks are built from ID lists the shell itself parses, laid out as Explorer lays out
@@ -208,6 +210,67 @@ public class ShellDropTests : IDisposable
     }
 
     [Fact]
+    public void StartsOwnDragOfAnApp_ArrivesThroughWpf_AsThatApp()
+    {
+        // The data object the Start menu's folder itself hands to a drag of Settings, as the
+        // desktop's is asked for above. An app has no path either, and until 2026-11-28 a drop
+        // of one was refused as holding nothing to pin.
+        var settings = IdListPointer(AppsFolder.NameOf(DockPresets.SettingsAumid));
+        IShellFolder? apps = null;
+        try
+        {
+            Assert.Equal(0, SHBindToParent(settings, typeof(IShellFolder).GUID, out apps, out var child));
+            Assert.Equal(0, apps.GetUIObjectOf(
+                0, 1, [child], typeof(System.Runtime.InteropServices.ComTypes.IDataObject).GUID, 0, out var native));
+
+            var data = new DataObject(Marshal.GetObjectForIUnknown(native));
+            Marshal.Release(native);
+
+            Assert.False(data.GetDataPresent(DataFormats.FileDrop));
+            Assert.NotNull(DroppedItems.Signature(data));
+
+            var targets = DroppedItems.Targets(data);
+
+            Assert.NotNull(targets);
+            Assert.Equal(new[] { AppsFolder.NameOf(DockPresets.SettingsAumid) }, targets, StringComparer.OrdinalIgnoreCase);
+
+            var pin = DroppedItems.Pin(targets[0]);
+            Assert.NotNull(pin);
+            Assert.Equal(DockPresets.SettingsAumid, pin.Aumid, ignoreCase: true);
+            Assert.Equal(DockPresets.Create("settings")!.Label, pin.Label);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(settings);
+            if (apps is not null)
+            {
+                Marshal.ReleaseComObject(apps);
+            }
+        }
+    }
+
+    [Fact]
+    public void ADragOfAFileAnAppAndAPlace_KeepsItsOrder_AndAllThree()
+    {
+        // As a File Explorer window showing shell:AppsFolder beside one showing files could
+        // not make it, but the block allows it, and nothing dragged is to be dropped quietly.
+        var file = File("Notes.txt");
+        var app = AppsFolder.NameOf(DockPresets.SettingsAumid);
+        var data = new DataObject();
+        data.SetData(ShellIdList.Format, new MemoryStream(Cida(file, app, ThisPc)));
+
+        var targets = DroppedItems.Targets(data);
+
+        Assert.NotNull(targets);
+        Assert.Equal(new[] { file, app, ThisPc }, targets, StringComparer.OrdinalIgnoreCase);
+
+        var pins = targets.Select(DroppedItems.Pin).ToList();
+        Assert.All(pins, Assert.NotNull);
+        Assert.Equal(new[] { file, null, "shell:MyComputerFolder" }, pins.Select(pin => pin!.TargetPath), StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(DockPresets.SettingsAumid, pins[1]!.Aumid, ignoreCase: true);
+    }
+
+    [Fact]
     public void ADragOfFilesOnly_IsReadFromItsPaths_AsItAlwaysWas()
     {
         // Explorer offers both formats for files. The paths win, so that nothing about an
@@ -327,6 +390,10 @@ public class ShellDropTests : IDisposable
 
     [DllImport("shell32.dll")]
     private static extern int SHGetDesktopFolder(out IShellFolder ppshf);
+
+    /// <summary>The folder an item is in, and the item's ID list within it — a part of the one given, not to be freed.</summary>
+    [DllImport("shell32.dll")]
+    private static extern int SHBindToParent(nint pidl, in Guid riid, out IShellFolder ppv, out nint ppidlLast);
 
     /// <summary>Only as far as <c>GetUIObjectOf</c>; the slots before it hold the vtable's place.</summary>
     [ComImport]

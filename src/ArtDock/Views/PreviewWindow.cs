@@ -191,18 +191,20 @@ internal sealed class PreviewWindow : IDisposable
         _root = compositor.CreateContainerVisual();
         _root.Size = new Vector2(stage.Width, stage.Height);
 
-        // The shadow, ring for ring as the bar's, under the card.
+        // The shadow, ring for ring as the bar's, under the card — at the strength a dock starts
+        // with, whatever the bar's is set to: the setting is the bar's, and a card raised over
+        // the desktop needs its shadow to stand off it either way.
         _shadow = compositor.CreateShapeVisual();
         _shadow.Size = _root.Size;
+        _shadow.Opacity = (float)(BarShadow.CardStrongest * BarShadow.DefaultStrength);
         _rings = new CompositionRoundedRectangleGeometry[BarShadow.RingCount];
         Span<BarShadow.Ring> layout = stackalloc BarShadow.Ring[BarShadow.RingCount];
         BarShadow.Rings(default, 0, 1, layout);
-        var ringBrushes = BarShadow.Passes.Select(pass => compositor.CreateColorBrush(CompositionColor.FromArgb(pass.Alpha, 0, 0, 0))).ToArray();
         for (var i = 0; i < _rings.Length; i++)
         {
             _rings[i] = compositor.CreateRoundedRectangleGeometry();
             var ring = compositor.CreateSpriteShape(_rings[i]);
-            ring.FillBrush = ringBrushes[layout[i].Pass];
+            ring.FillBrush = compositor.CreateColorBrush(CompositionColor.FromArgb(layout[i].Alpha, 0, 0, 0));
             _shadow.Shapes.Add(ring);
         }
 
@@ -213,7 +215,7 @@ internal sealed class PreviewWindow : IDisposable
         _bodySprite = compositor.CreateSpriteShape(_bodyShape);
         _bodySprite.FillBrush = compositor.CreateColorBrush(_palette.Card);
         _bodySprite.StrokeBrush = compositor.CreateColorBrush(_palette.Rim);
-        _bodySprite.StrokeThickness = (float)place.Scale;
+        _bodySprite.StrokeThickness = (float)BarOutline.RimWidth(place.Scale);
         _body.Shapes.Add(_bodySprite);
 
         // What is on it, cut to it.
@@ -461,7 +463,7 @@ internal sealed class PreviewWindow : IDisposable
     /// <summary>The panel's windows: the one it is drawn in and the one that takes the pointer.</summary>
     public (nint Drawing, nint Input) Windows => (_hwnd, _input);
 
-    /// <summary>Keeps the panel above the dock, its sheet and its handle: topmost, and at the top of the topmost band.</summary>
+    /// <summary>Keeps the panel above the dock and its sheet: topmost, and at the top of the topmost band.</summary>
     public void BringToTop()
     {
         if (_disposed)
@@ -692,7 +694,9 @@ internal sealed class PreviewWindow : IDisposable
         if (client != _drawn)
         {
             _drawn = client;
-            SetRoundedRect(_bodyShape, client.X + (_place.Scale / 2), client.Y + (_place.Scale / 2), client.Width - _place.Scale, client.Height - _place.Scale, radius);
+            // The rim a whole number of pixels wide, as the bar's is, and wholly inside the card.
+            var rim = BarOutline.RimWidth(_place.Scale);
+            SetRoundedRect(_bodyShape, client.X + (rim / 2), client.Y + (rim / 2), client.Width - rim, client.Height - rim, radius);
             SetRoundedRect(_contentShape, client.X, client.Y, client.Width, client.Height, radius);
 
             Span<BarShadow.Ring> rings = stackalloc BarShadow.Ring[BarShadow.RingCount];

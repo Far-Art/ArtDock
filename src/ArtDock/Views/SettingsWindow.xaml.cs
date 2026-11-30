@@ -219,11 +219,12 @@ public sealed partial class SettingsWindow : Window
         _store = store;
         _bottomMargin = store.Current.BottomMargin;
         _edge = store.Current.Edge;
-        PinnedList.ItemsSource = _pinned;
+        PinnedList.ItemsSource = _rows;
         NoRevealList.ItemsSource = _noReveal;
         ShowAbout();
 
         FillThemeBox();
+        FillCornersBox();
         BuildSwatches();
         BuildAddMenu();
         FillScreenBox();
@@ -318,6 +319,8 @@ public sealed partial class SettingsWindow : Window
         GapSlider.Value = settings.GapFraction;
         OpacitySlider.Value = settings.BarOpacity;
         RoundnessSlider.Value = Math.Clamp(settings.BarRoundness, 0, 1);
+        CornersBox.SelectedIndex = (int)settings.CornerShape;
+        ShadowSlider.Value = double.IsFinite(settings.ShadowStrength) ? Math.Clamp(settings.ShadowStrength, 0, 1) : BarShadow.DefaultStrength;
         ShowStoredColor(settings.ExactBarColor, BarColorBox, BarChannels);
         TaskbarColorCheck.IsChecked = settings.UseTaskbarColor;
         GradientCheck.IsChecked = settings.BarGradient;
@@ -346,10 +349,6 @@ public sealed partial class SettingsWindow : Window
         WindowPreviewsCheck.IsChecked = settings.WindowPreviews;
         PreviewDelaySlider.Value = settings.PreviewDelayMs;
         UpdatePreviewControls();
-        HandleCheck.IsChecked = settings.ShowHandle;
-        HandleMatchDockCheck.IsChecked = settings.HandleMatchesDock;
-        HandleWidthSlider.Value = settings.HandleWidth;
-        UpdateHandleControls();
         FillNoRevealList(settings.NoRevealApps);
 
         SweepCheck.IsChecked = settings.PreviewSweep;
@@ -364,8 +363,10 @@ public sealed partial class SettingsWindow : Window
         // Read the registry rather than the stored flag: the user may have turned the dock off
         // in Task Manager's Startup tab, and the checkbox should reflect reality.
         RunAtLoginCheck.IsChecked = Autostart.IsEnabled();
-        ReduceMotionCheck.IsChecked = settings.ReduceMotion;
-        NoGpuCheck.IsChecked = settings.NoGpu;
+        _keptPerformance = Math.Clamp(settings.Performance, DockSettings.PerformanceLight, DockSettings.PerformanceFull);
+        PerformanceSlider.Value = settings.ReduceMotion || settings.NoGpu ? 0 : _keptPerformance;
+        _shownMinimal = IsMinimal;
+        ShowPerformance();
         UpdateNoGpuControls();
 
         LockOrderCheck.IsChecked = settings.LockItemOrder;
@@ -373,11 +374,10 @@ public sealed partial class SettingsWindow : Window
 
         LoadHotkeys(settings);
 
-        _pinned.Clear();
-        foreach (var app in settings.PinnedApps)
-        {
-            _pinned.Add(app);
-        }
+        // A list that arrives whole — opening, an import, a reset — is a new start, which
+        // nothing on the page can undo into.
+        SetPins(settings.PinnedApps);
+        _history.Clear();
 
         _loading = false;
         UpdateItemLocks();
@@ -388,23 +388,12 @@ public sealed partial class SettingsWindow : Window
         foreach (var slider in new[]
                  {
                      BaseSizeSlider, MinIconSizeSlider, MaxScaleSlider, InfluenceSlider, GapSlider,
-                     OpacitySlider, RoundnessSlider, LabelSizeSlider, HideDelaySlider,
-                     RevealDelaySlider, RevealSpeedSlider, PreviewDelaySlider, HandleWidthSlider
+                     OpacitySlider, RoundnessSlider, ShadowSlider, LabelSizeSlider, HideDelaySlider,
+                     RevealDelaySlider, RevealSpeedSlider, PreviewDelaySlider
                  })
         {
             slider.ValueChanged += (_, _) => Preview();
         }
-
-        foreach (var check in new[] { HandleCheck, HandleMatchDockCheck })
-        {
-            check.Checked += (_, _) => UpdateHandleControls();
-            check.Unchecked += (_, _) => UpdateHandleControls();
-        }
-
-        HandleCheck.Checked += (_, _) => Preview();
-        HandleCheck.Unchecked += (_, _) => Preview();
-        HandleMatchDockCheck.Checked += (_, _) => Preview();
-        HandleMatchDockCheck.Unchecked += (_, _) => Preview();
 
         SweepCheck.Checked += (_, _) => Preview();
         SweepCheck.Unchecked += (_, _) => Preview();
@@ -461,10 +450,26 @@ public sealed partial class SettingsWindow : Window
         // refills in a new language choose nothing, and pass while the pages are loading.
         LabelFontBox.SelectionChanged += (_, _) => Preview();
         LabelStyleBox.SelectionChanged += (_, _) => Preview();
-        ReduceMotionCheck.Checked += (_, _) => Preview();
-        ReduceMotionCheck.Unchecked += (_, _) => Preview();
-        NoGpuCheck.Checked += (_, _) => OnNoGpuToggled();
-        NoGpuCheck.Unchecked += (_, _) => OnNoGpuToggled();
+        CornersBox.SelectionChanged += (_, _) => Preview();
+        PerformanceSlider.ValueChanged += (_, _) =>
+        {
+            if (PerformanceStop >= DockSettings.PerformanceLight)
+            {
+                _keptPerformance = PerformanceStop;
+            }
+
+            ShowPerformance();
+            if (IsMinimal != _shownMinimal)
+            {
+                _shownMinimal = IsMinimal;
+                OnMinimalChanged();
+            }
+            else
+            {
+                UpdateNoGpuControls();
+                Preview();
+            }
+        };
 
         // Autostart is a system change, so it waits for Save like everything else —
         // otherwise Cancel would leave it altered.
@@ -496,57 +501,13 @@ public sealed partial class SettingsWindow : Window
         };
         SaveColorButton.Click += (_, _) => SaveCurrentLook();
 
-        // The button is the dropdown: WPF has no split button, and a menu opened from the
-        // button is closer to what the dock's own right-click Add offers than a second
-        // combo box beside it would be.
-        AddButton.Click += (_, _) =>
-        {
-            if (AddButton.ContextMenu is { } menu)
-            {
-                menu.PlacementTarget = AddButton;
-                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-                menu.IsOpen = true;
-            }
-        };
+        WireItemsPage();
 
         NoRevealAddButton.Click += (_, _) => OpenNoRevealMenu();
         NoRevealScanButton.Click += (_, _) => ScanForNoReveal(ScanKind.Games);
         NoRevealScanAppsButton.Click += (_, _) => ScanForNoReveal(ScanKind.Apps);
         NoRevealRemoveButton.Click += (_, _) => RemoveNoReveal();
         NoRevealList.SelectionChanged += (_, _) => UpdateNoRevealControls();
-
-        PinnedList.SelectionChanged += (_, _) =>
-        {
-            UpdateItemButtons();
-            AnnounceSelectedItem();
-        };
-
-        // A selection change inside any page bubbles up to here as well, which is harmless:
-        // the announcement is made only when what it says has changed.
-        Tabs.SelectionChanged += (_, _) => AnnounceSelectedItem();
-
-        // A press on nothing in particular puts the row down, and the dock lets go of it.
-        PreviewMouseDown += OnPressOutsideItems;
-
-        PinnedList.MouseDoubleClick += (_, _) => EditSelected();
-        ItemSettingsButton.Click += (_, _) => EditSelected();
-        RemoveButton.Click += (_, _) => RemoveSelected();
-        MoveUpButton.Click += (_, _) => MoveSelected(-1);
-        MoveDownButton.Click += (_, _) => MoveSelected(1);
-
-        LockOrderCheck.Checked += (_, _) => OnItemLockChanged();
-        LockOrderCheck.Unchecked += (_, _) => OnItemLockChanged();
-        LockContentsCheck.Checked += (_, _) => OnItemLockChanged();
-        LockContentsCheck.Unchecked += (_, _) => OnItemLockChanged();
-
-        // Dragging a row is the same reorder the Move buttons do, said the direct way. The
-        // dock itself has been reorderable by drag since it had icons on it; the list that
-        // describes the dock should not be the one place where it is not.
-        PinnedList.PreviewMouseLeftButtonDown += OnPinnedPress;
-        PinnedList.PreviewMouseLeftButtonUp += (_, _) => _pressedPin = -1;
-        PinnedList.PreviewMouseMove += OnPinnedMove;
-        PinnedList.DragOver += OnPinnedDragOver;
-        PinnedList.Drop += OnPinnedDrop;
 
         // The read-out follows the slider even while the pages are being filled in, which is
         // when Preview stands down — a reset has to be able to say "Centre" as well.
@@ -574,9 +535,6 @@ public sealed partial class SettingsWindow : Window
         ResetPositionButton.Click += (_, _) => ResetPositionPage();
         ResetAppearanceButton.Click += (_, _) => ResetAppearancePage();
         ResetIconsButton.Click += (_, _) => ResetIconsPage();
-        ClearItemsButton.Click += (_, _) => ClearItems();
-        AddDefaultsButton.Click += (_, _) => AddDefaults();
-        AddFromTaskbarButton.Click += (_, _) => AddFromTaskbar();
         ResetBehaviourButton.Click += (_, _) => ResetBehaviourPage();
         ResetHotkeysButton.Click += (_, _) => ResetHotkeysPage();
         QuickLaunchCheck.Checked += (_, _) => OnHotkeysEdited();
@@ -597,6 +555,7 @@ public sealed partial class SettingsWindow : Window
         ExportButton.Click += (_, _) => ExportSettings();
         ExitButton.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
         UpdateButton.Click += (_, _) => OnUpdateClicked();
+        FeedbackButton.Click += (_, _) => FeedbackWindow.Open(_store.Current, this);
         SaveButton.Click += (_, _) => Save();
         CancelButton.Click += (_, _) => Close();
 
@@ -606,9 +565,61 @@ public sealed partial class SettingsWindow : Window
         {
             if (key.Key == System.Windows.Input.Key.Escape && !IsRecordingHotkey)
             {
+                // In the Items page's search box, Escape empties the box first, as in any.
+                if (ClearItemSearch())
+                {
+                    key.Handled = true;
+                    return;
+                }
+
                 Close();
             }
         };
+    }
+
+    /// <summary>
+    /// The Performance slider's stop: 0 for no magnification, then
+    /// <see cref="DockSettings.PerformanceLight"/> to <see cref="DockSettings.PerformanceFull"/>.
+    /// </summary>
+    private int PerformanceStop => (int)Math.Round(PerformanceSlider.Value);
+
+    /// <summary>
+    /// Whether the slider is at Minimal, which is <see cref="DockSettings.ReduceMotion"/> and
+    /// <see cref="DockSettings.NoGpu"/> both.
+    /// </summary>
+    private bool IsMinimal => PerformanceStop == 0;
+
+    /// <summary>Whether the cards and the dialog's material were last set for Minimal.</summary>
+    private bool _shownMinimal;
+
+    /// <summary>
+    /// The level the slider last stood at above its lowest stop, which is what is kept while it
+    /// stands there — see <see cref="DockSettings.Performance"/>.
+    /// </summary>
+    private int _keptPerformance = DockSettings.PerformanceFull;
+
+    /// <summary>Names the Performance slider's stop and says what it does, in the language in force.</summary>
+    private void ShowPerformance()
+    {
+        // Hidden rather than collapsed, so each still takes its room — see the XAML.
+        var stop = PerformanceStop;
+        PerformanceMinimalHint.Visibility = stop == 0 ? Visibility.Visible : Visibility.Hidden;
+        PerformanceLightHint.Visibility = stop == DockSettings.PerformanceLight ? Visibility.Visible : Visibility.Hidden;
+        PerformanceBalancedHint.Visibility = stop == DockSettings.PerformanceBalanced ? Visibility.Visible : Visibility.Hidden;
+        PerformanceFullHint.Visibility = stop >= DockSettings.PerformanceFull ? Visibility.Visible : Visibility.Hidden;
+
+        // Whole keys, so the localization tests can see each is used.
+        var (name, hint) = PerformanceStop switch
+        {
+            0 => ("Settings.System.Performance.Minimal", "Settings.System.Performance.Minimal.Hint"),
+            DockSettings.PerformanceLight => ("Settings.System.Performance.Light", "Settings.System.Performance.Light.Hint"),
+            DockSettings.PerformanceBalanced => ("Settings.System.Performance.Balanced", "Settings.System.Performance.Balanced.Hint"),
+            _ => ("Settings.System.Performance.Full", "Settings.System.Performance.Full.Hint")
+        };
+
+        // References rather than text, so a change of language relabels them with the rest.
+        PerformanceValue.SetResourceReference(TextBlock.TextProperty, name);
+        PerformanceSlider.SetResourceReference(System.Windows.Automation.AutomationProperties.HelpTextProperty, hint);
     }
 
     /// <summary>Pushes the current controls onto the dock without persisting them.</summary>
@@ -693,6 +704,10 @@ public sealed partial class SettingsWindow : Window
             AppearancePresets = [.. _presets.Select(preset => preset.Copy())],
             CustomColors = DockSettings.ColorsOf(_presets),
             BarRoundness = RoundnessSlider.Value,
+            BarCorners = SelectedCorners.ToString(),
+
+            // To the slider's own step, for the same reason as the offset along the edge below.
+            ShadowStrength = Math.Round(ShadowSlider.Value, 2),
             BlurBackground = BlurCheck.IsChecked == true,
             IconShadows = IconShadowsCheck.IsChecked == true,
             IconSet = SelectedIconSet,
@@ -717,9 +732,6 @@ public sealed partial class SettingsWindow : Window
             SlideSpeed = (int)Math.Round(RevealSpeedSlider.Value),
             WindowPreviews = WindowPreviewsCheck.IsChecked == true,
             PreviewDelayMs = (int)PreviewDelaySlider.Value,
-            ShowHandle = HandleCheck.IsChecked == true,
-            HandleMatchesDock = HandleMatchDockCheck.IsChecked == true,
-            HandleWidth = Math.Round(HandleWidthSlider.Value),
             NoRevealApps = [.. NoRevealPaths],
             BottomMargin = _bottomMargin,
             Hotkeys = HotkeyActions.Store(HotkeyChoices(), _otherHotkeys),
@@ -730,8 +742,9 @@ public sealed partial class SettingsWindow : Window
             RunAtLogin = RunAtLoginCheck.IsChecked == true,
             Theme = SelectedTheme,
             Language = SelectedLanguage,
-            ReduceMotion = ReduceMotionCheck.IsChecked == true,
-            NoGpu = NoGpuCheck.IsChecked == true,
+            ReduceMotion = IsMinimal,
+            Performance = _keptPerformance,
+            NoGpu = IsMinimal,
             LockItemOrder = OrderLocked,
             LockItemContents = ContentsLocked,
             PinnedApps = [.. _pinned]
@@ -1034,7 +1047,7 @@ public sealed partial class SettingsWindow : Window
             System.Windows.Automation.AutomationProperties.SetHelpText(
                 swatch, Localizer.Format("Settings.Appearance.SavedSwatch.Tip", name));
 
-            var remove = new MenuItem
+            var remove = new MenuEntry
             {
                 Header = Localizer.Get("Common.Remove"),
                 Icon = MenuIcons.Glyph(MenuGlyph.Delete)
@@ -1044,458 +1057,6 @@ public sealed partial class SettingsWindow : Window
         }
 
         return swatch;
-    }
-
-    /// <summary>Builds the Add dropdown from the same presets the dock's own menu offers.</summary>
-    private void BuildAddMenu()
-    {
-        var menu = new ContextMenu();
-        foreach (var group in DockPresets.Menu())
-        {
-            if (menu.Items.Count > 0)
-            {
-                menu.Items.Add(new Separator());
-            }
-
-            foreach (var preset in group)
-            {
-                var key = preset.Key;
-                var entry = new MenuItem { Header = preset.Label, Icon = MenuIcons.For(preset) };
-                entry.Click += (_, _) => AddPreset(key);
-                menu.Items.Add(entry);
-            }
-        }
-
-        AddButton.ContextMenu = menu;
-    }
-
-    /// <summary>Adds a preset, or browses or searches for targets when that is what was chosen.</summary>
-    private void AddPreset(string key)
-    {
-        IReadOnlyList<PinnedAppSetting> pins = key switch
-        {
-            DockPresets.BrowseKey => BrowseForPin() is { } chosen ? [chosen] : [],
-            DockPresets.SearchAppsKey => SearchForPins(ScanKind.Apps),
-            DockPresets.SearchGamesKey => SearchForPins(ScanKind.Games),
-            _ => DockPresets.Create(key) is { } preset ? [preset] : []
-        };
-
-        AddPins(pins);
-    }
-
-    /// <summary>
-    /// Adds what is pinned to Windows' taskbar and not on the dock yet, in the taskbar's order —
-    /// or says why there is nothing to add. The taskbar keeps its pins: see <see cref="TaskbarPins"/>.
-    /// </summary>
-    private void AddFromTaskbar()
-    {
-        var found = TaskbarPins.Find(_pinned);
-        if (found.Pins.Count == 0)
-        {
-            MessageBox.Show(
-                this,
-                Localizer.Get(found.OnTaskbar == 0 ? "Settings.Items.AddFromTaskbar.None" : "Settings.Items.AddFromTaskbar.AllThere"),
-                "ArtDock", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        AddPins(found.Pins);
-    }
-
-    /// <summary>
-    /// Adds pins to the list after the selected row, or at the end — all of them, or none if the
-    /// dock has no room for them on its display.
-    /// </summary>
-    private void AddPins(IReadOnlyList<PinnedAppSetting> pins)
-    {
-        if (pins.Count == 0)
-        {
-            return;
-        }
-
-        // As the dock refuses them: all or nothing, against the room its display leaves.
-        var room = RoomFor?.Invoke(_pinned.Count) ?? int.MaxValue;
-        if (pins.Count > room)
-        {
-            MessageBox.Show(
-                this, Localizer.Format("Overflow.Full", room, pins.Count),
-                "ArtDock", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        // After the selection when there is one, so a run of additions stays in order and
-        // lands where the user was looking. The last of them is selected, so the next lands
-        // after it.
-        // Each stamped as it is added, for the row's New mark (PinnedAppSetting.AddedAt).
-        var index = PinnedList.SelectedIndex < 0 ? _pinned.Count : PinnedList.SelectedIndex + 1;
-        var now = DateTimeOffset.UtcNow;
-        for (var i = 0; i < pins.Count; i++)
-        {
-            pins[i].AddedAt = now;
-            _pinned.Insert(index + i, pins[i]);
-        }
-
-        PinnedList.SelectedIndex = index + pins.Count - 1;
-        PinnedList.ScrollIntoView(PinnedList.SelectedItem);
-
-        _pinsEdited = true;
-        UpdateItemButtons();
-        Preview();
-    }
-
-    private PinnedAppSetting? BrowseForPin()
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = Localizer.Get("Pin.Browse.Title"),
-            Filter = FileFilters.Pinnable,
-            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
-        };
-
-        if (dialog.ShowDialog(this) != true)
-        {
-            return null;
-        }
-
-        return PinnedAppsService.CreateChosenPin(dialog.FileName);
-    }
-
-    /// <summary>
-    /// Looks through the apps — or the games — on this machine, and makes a pin of each one
-    /// ticked; the Exclusions page's scan, put to the dock's use.
-    /// </summary>
-    private List<PinnedAppSetting> SearchForPins(ScanKind kind)
-    {
-        var scan = new ScanWindow(kind, PinnedAppsService.TargetPaths(_pinned), ScanPurpose.Pin) { Owner = this };
-        return scan.ShowDialog() == true ? PinnedAppsService.CreateFoundPins(scan.ChosenPins) : [];
-    }
-
-    /// <summary>Opens the item editor for the selected pin.</summary>
-    private void EditSelected()
-    {
-        // The lock is checked here rather than only on the button, because double-clicking a
-        // row is the other way in and would otherwise walk straight past a greyed button.
-        if (ContentsLocked
-            || PinnedList.SelectedItem is not PinnedAppSetting selected
-            || selected.IsSeparator)
-        {
-            return;
-        }
-
-        var index = _pinned.IndexOf(selected);
-        var edited = PinnedAppsService.ToDockItem(selected);
-        var editor = new EditPinWindow(edited, IconSetLibrary.Installed.Find(SelectedIconSet)) { Owner = this };
-
-        // The dock shows the label being edited, exactly as it does when the same editor is
-        // opened from the dock's own menu.
-        editor.PreviewChanged += (_, _) => ItemLabelPreviewed?.Invoke(this, editor.EditedLabel);
-
-        bool saved;
-        ItemBeingEdited?.Invoke(this, edited);
-        try
-        {
-            saved = editor.ShowDialog() == true;
-        }
-        finally
-        {
-            // Released whichever way the dialog went, including if it threw.
-            ItemBeingEdited?.Invoke(this, null);
-        }
-
-        if (!saved)
-        {
-            return;
-        }
-
-        // Replaced rather than mutated. The pins in this list are the very objects the
-        // store is holding, so editing one in place would survive Cancel — and a replace
-        // is also what tells the list box to redraw the row. Only this item: the editor has
-        // nothing that belongs to any other, now that the labels' lettering is the Icons
-        // page's.
-        _pinned[index] = Edited(selected, editor);
-        PinnedList.SelectedIndex = index;
-
-        _pinsEdited = true;
-        Preview();
-    }
-
-    /// <summary>A copy of a pin carrying what the item editor has for it.</summary>
-    private static PinnedAppSetting Edited(PinnedAppSetting source, EditPinWindow editor) =>
-        new()
-        {
-            Id = source.Id,
-            Label = editor.EditedLabel,
-            TargetPath = editor.EditedTargetPath,
-            Aumid = editor.EditedAumid,
-            IconPath = editor.EditedIconPath,
-            UseIconNotThumbnail = editor.EditedUseIconNotThumbnail,
-            FolderColor = editor.EditedFolderColor,
-            FolderSymbol = editor.EditedFolderSymbol,
-            FolderText = editor.EditedFolderText,
-            FolderSymbolTone = editor.EditedFolderSymbolTone,
-            RunAsAdministrator = editor.EditedRunAsAdministrator,
-            IsSeparator = source.IsSeparator,
-
-            // Edited is not added: a pin stays as new, or as old, as it was.
-            AddedAt = source.AddedAt,
-
-            // What a group holds is not the editor's: it goes on as it was, copied, not shared.
-            Items = source.Clone().Items
-        };
-
-    /// <summary>
-    /// Enables only the buttons that have something to act on.
-    /// </summary>
-    /// <remarks>
-    /// Every one of these needs a selected item, and two of them need it to have somewhere
-    /// to go. Offering them regardless left four buttons that did nothing, which reads as a
-    /// dialog that is not listening rather than as a dialog with nothing selected.
-    /// </remarks>
-    private void UpdateItemButtons()
-    {
-        var index = PinnedList.SelectedIndex;
-        var selected = PinnedList.SelectedItem as PinnedAppSetting;
-
-        // A separator has nothing the item editor could act on. Editing survives the order
-        // lock — rearranging is not renaming — but not the contents lock, which the dock's
-        // own menu also takes Edit item… away for: a lock that held on the dock and not in
-        // the dialog would be one the dialog quietly undoes.
-        ItemSettingsButton.IsEnabled = !ContentsLocked && selected is { IsSeparator: false };
-
-        AddButton.IsEnabled = !ContentsLocked;
-        AddFromTaskbarButton.IsEnabled = !ContentsLocked;
-        AddDefaultsButton.IsEnabled = !ContentsLocked;
-        RemoveButton.IsEnabled = !ContentsLocked && selected is not null;
-        MoveUpButton.IsEnabled = !OrderLocked && index > 0;
-        MoveDownButton.IsEnabled = !OrderLocked && index >= 0 && index < _pinned.Count - 1;
-
-        // Nothing to clear reads better greyed than as a button that does nothing. Not tied
-        // to the order lock: that fixes the arrangement, it does not protect the contents.
-        // The contents lock is exactly what it does protect, so that one does reach it.
-        ClearItemsButton.IsEnabled = !ContentsLocked && _pinned.Count > 0;
-    }
-
-    /// <summary>
-    /// Tells the dock which item to hold up: the selected row while the Items page is open, an
-    /// item with a label while the Icons page is, and none otherwise.
-    /// </summary>
-    /// <remarks>
-    /// By id, and announced as soon as the row is selected — which can be before the dock has
-    /// the item, since an addition is selected first and previewed after. The dock looks for it
-    /// again whenever its contents change, so it does not have to be told twice.
-    /// </remarks>
-    private void AnnounceSelectedItem()
-    {
-        var id = Tabs.SelectedItem == ItemsPage && PinnedList.SelectedItem is PinnedAppSetting pin
-            ? pin.Id
-            : Tabs.SelectedItem == IconsPage
-                ? LabelledPin()?.Id
-                : null;
-
-        if (id == _selectedItemId)
-        {
-            return;
-        }
-
-        _selectedItemId = id;
-        ItemSelected?.Invoke(this, id);
-    }
-
-    /// <summary>
-    /// The item the Icons page holds up on the dock: the row selected on the Items page, or the
-    /// one nearest the middle — where the dock holds its wave with nothing selected — so long
-    /// as it has a label to show.
-    /// </summary>
-    /// <remarks>
-    /// Held as a selected row is, which labels it as a hovered icon is labelled: the page's
-    /// lettering has nothing to be judged on otherwise, the pointer being on the dialog. Never
-    /// a separator, which has no label, and so would show nothing.
-    /// </remarks>
-    private PinnedAppSetting? LabelledPin()
-    {
-        if (PinnedList.SelectedItem is PinnedAppSetting selected && HasLabel(selected))
-        {
-            return selected;
-        }
-
-        var middle = _pinned.Count / 2;
-        for (var distance = 0; distance <= middle; distance++)
-        {
-            foreach (var index in (ReadOnlySpan<int>)[middle - distance, middle + distance])
-            {
-                if (index >= 0 && index < _pinned.Count && HasLabel(_pinned[index]))
-                {
-                    return _pinned[index];
-                }
-            }
-        }
-
-        return null;
-
-        static bool HasLabel(PinnedAppSetting pin) => !pin.IsSeparator && !string.IsNullOrWhiteSpace(pin.Label);
-    }
-
-    /// <summary>
-    /// Puts the Items page's selection down when a press lands on nothing in particular — the
-    /// page around the list, or the list below its last row — as a click on empty space does in
-    /// Explorer. The dock lets go of the item it was holding up along with it.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Never on a control. The buttons beside the list act on the selection, and must find it
-    /// still there; a checkbox, a scroll bar or a page's tab is pressed for itself.
-    /// </para>
-    /// <para>
-    /// Inside the list, only below the last row. The rows stand a couple of pixels apart, and a
-    /// press in the gap between two is a near miss for one of them, not a choice of neither.
-    /// </para>
-    /// </remarks>
-    private void OnPressOutsideItems(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton is not (MouseButton.Left or MouseButton.Right)
-            || Tabs.SelectedItem != ItemsPage
-            || PinnedList.SelectedIndex < 0)
-        {
-            return;
-        }
-
-        for (var at = e.OriginalSource as DependencyObject; at is not null; at = PressParent(at))
-        {
-            if (at is ListBoxItem or ButtonBase or Thumb or ScrollBar or TextBoxBase or ComboBox
-                or Slider or TabItem or MenuItem or Hyperlink)
-            {
-                return;
-            }
-
-            if (ReferenceEquals(at, PinnedList) && !IsBelowLastRow(e.GetPosition(PinnedList)))
-            {
-                return;
-            }
-
-            // Reached only by a press in this window. One in a popup — the Add menu's — ends
-            // its climb at the popup, and is not a press on the page.
-            if (ReferenceEquals(at, this))
-            {
-                PinnedList.SelectedIndex = -1;
-                return;
-            }
-        }
-    }
-
-    /// <summary>Whether a point in the list lies below its last row, where there is nothing.</summary>
-    private bool IsBelowLastRow(Point point) =>
-        _pinned.Count > 0
-        && RowContainer(_pinned.Count - 1) is { } last
-        && point.Y > last.TranslatePoint(new Point(0, last.ActualHeight), PinnedList).Y;
-
-    /// <summary>
-    /// The next element up from where a press landed: the visual parent, or for text — a run
-    /// inside a text block — the logical one, which is where its visual tree begins.
-    /// </summary>
-    private static DependencyObject? PressParent(DependencyObject child) =>
-        child is Visual ? VisualTreeHelper.GetParent(child) : LogicalTreeHelper.GetParent(child);
-
-    /// <summary>
-    /// Reads the Recycle Bin's row icon again, when the dock says the bin's icon has changed by
-    /// itself — emptied, or given something, wherever that was done.
-    /// </summary>
-    /// <remarks>
-    /// A row asks for its icon once, when it is made, so the bin's stayed full or empty as it
-    /// was when the dialog opened. Only that row's binding is run again: the list is not rebuilt,
-    /// so the selection and the scroll stay where they were. The bin's icon is the one
-    /// <see cref="PinnedAppsService.LoadIcon"/> never keeps, so asking again reads it afresh. A
-    /// row scrolled out of view has no container, and will ask when it is made again.
-    /// </remarks>
-    public void RefreshRecycleBinRows()
-    {
-        // The Hotkeys page shows it too, when it is among the first nine.
-        SchedulePlaceIcons();
-
-        for (var index = 0; index < _pinned.Count; index++)
-        {
-            if (!DockPresets.IsRecycleBin(_pinned[index].TargetPath)
-                || RowContainer(index) is not { } row
-                || FindRowIcon(row) is not { } icon)
-            {
-                continue;
-            }
-
-            System.Windows.Data.BindingOperations
-                .GetMultiBindingExpression(icon, Image.SourceProperty)?.UpdateTarget();
-        }
-    }
-
-    /// <summary>The row template's icon, <c>ItemIcon</c>, somewhere under a row's container.</summary>
-    private static Image? FindRowIcon(DependencyObject parent)
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is Image { Name: "ItemIcon" } icon)
-            {
-                return icon;
-            }
-
-            if (FindRowIcon(child) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
-    }
-
-    // ---- the two locks -------------------------------------------------------
-
-    /// <summary>Whether the order is fixed, as the checkbox has it right now.</summary>
-    /// <remarks>
-    /// Read from the control rather than from the settings, because this dialog previews
-    /// without saving: the lock has to bite here the moment it is ticked, not once Save has
-    /// been pressed.
-    /// </remarks>
-    private bool OrderLocked => LockOrderCheck.IsChecked == true;
-
-    /// <summary>
-    /// Whether the dock is closed to changes — additions, removals and edits alike. Read the
-    /// same way, and for the same reason.
-    /// </summary>
-    private bool ContentsLocked => LockContentsCheck.IsChecked == true;
-
-    /// <summary>What the hint under the list says while neither lock is on.</summary>
-    private static string ReorderHint => Localizer.Get("Settings.Items.Hint.Reorder");
-
-    /// <summary>And while the order cannot be dragged.</summary>
-    private static string OrderLockedHint => Localizer.Get("Settings.Items.Hint.OrderLocked");
-
-    /// <summary>And while nothing may be added, taken away or edited.</summary>
-    private static string ContentsLockedHint => Localizer.Get("Settings.Items.Hint.ContentsLocked");
-
-    /// <summary>And while both are on, which leaves nothing to do here at all.</summary>
-    private static string BothLockedHint => Localizer.Get("Settings.Items.Hint.BothLocked");
-
-    private void OnItemLockChanged()
-    {
-        UpdateItemLocks();
-        Preview();
-    }
-
-    /// <summary>Puts the Items page in step with both locks.</summary>
-    /// <remarks>
-    /// The buttons and the hint both, because a hint that still explains how to drag rows
-    /// around beneath two greyed Move buttons reads as a dialog that has broken rather than
-    /// as one doing what it was asked.
-    /// </remarks>
-    private void UpdateItemLocks()
-    {
-        ItemsHint.Text = (OrderLocked, ContentsLocked) switch
-        {
-            (true, true) => BothLockedHint,
-            (true, false) => OrderLockedHint,
-            (false, true) => ContentsLockedHint,
-            _ => ReorderHint
-        };
-
-        UpdateItemButtons();
     }
 
     private void RefreshColorPreview()
@@ -1784,417 +1345,6 @@ public sealed partial class SettingsWindow : Window
             : Visibility.Collapsed;
     }
 
-    private void RemoveSelected()
-    {
-        var index = PinnedList.SelectedIndex;
-        if (index < 0)
-        {
-            return;
-        }
-
-        _pinned.RemoveAt(index);
-
-        // Leave the selection where the removed item was, so clearing several in a row does
-        // not need the pointer back on the list between each.
-        PinnedList.SelectedIndex = Math.Min(index, _pinned.Count - 1);
-
-        _pinsEdited = true;
-        UpdateItemButtons();
-        Preview();
-    }
-
-    // ---- dragging a row up and down the list ---------------------------------
-    //
-    // Move up and Move down still work, and are still the way to do this from the keyboard.
-    // This is for the mouse: the row is lifted out under the pointer and the rest of the list
-    // reorders around it as it moves, so the order you are about to get is the order you can
-    // already see.
-
-    /// <summary>
-    /// The private clipboard format the rows are dragged as.
-    /// </summary>
-    /// <remarks>
-    /// Named after this application on purpose. The list is a drop target, and it must accept
-    /// its own rows and nothing else — a file dragged in from Explorer is not a reorder.
-    /// </remarks>
-    private const string PinDragFormat = "ArtDock.PinnedApp";
-
-    /// <summary>Row the left button went down on, or -1. Cleared once a drag starts.</summary>
-    private int _pressedPin = -1;
-
-    /// <summary>Where it went down, for telling a click from the start of a drag.</summary>
-    private Point _pinPressPoint;
-
-    /// <summary>The row being dragged, or null.</summary>
-    private PinnedAppSetting? _draggedPin;
-
-    /// <summary>The picture of it that follows the pointer.</summary>
-    private DragGhost? _ghost;
-
-    /// <summary>
-    /// The row's own container, dimmed for the length of the drag so the ghost reads as the
-    /// thing being held and the row as where it would land.
-    /// </summary>
-    private ListBoxItem? _draggedRow;
-
-    /// <summary>The order before the drag, to go back to if it is abandoned.</summary>
-    private List<PinnedAppSetting> _orderBeforeDrag = [];
-
-    /// <summary>
-    /// The top of the first row and the height of one, measured once when the drag starts.
-    /// </summary>
-    /// <remarks>
-    /// Measured once rather than per move, and from the layout rather than from a container's
-    /// current position: the rows are sliding while the drag is live, and asking a moving row
-    /// where it is would feed the animation back into the arithmetic that drives it.
-    /// </remarks>
-    private double _rowTop;
-
-    private double _rowHeight;
-
-    /// <summary>True while a row is being dragged, which nothing else should disturb.</summary>
-    private bool IsDraggingRow => _draggedPin is not null;
-
-    private void OnPinnedPress(object sender, MouseButtonEventArgs e)
-    {
-        _pinPressPoint = e.GetPosition(PinnedList);
-        _pressedPin = RowIndexUnder(e.OriginalSource as DependencyObject);
-    }
-
-    /// <summary>
-    /// Promotes a held press into a drag once the pointer has travelled far enough.
-    /// </summary>
-    /// <remarks>
-    /// The threshold is the system's own, so this feels like every other list in Windows and
-    /// so that a click with an unsteady hand still selects rather than reorders.
-    /// </remarks>
-    private void OnPinnedMove(object sender, MouseEventArgs e)
-    {
-        if (_pressedPin < 0 || IsDraggingRow || OrderLocked
-            || e.LeftButton != MouseButtonState.Pressed)
-        {
-            return;
-        }
-
-        var moved = e.GetPosition(PinnedList) - _pinPressPoint;
-        if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance
-            && Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance)
-        {
-            return;
-        }
-
-        var from = _pressedPin;
-        _pressedPin = -1;
-
-        if (from >= _pinned.Count || RowContainer(from) is not ListBoxItem row)
-        {
-            return;
-        }
-
-        // Selected before it moves, so the row being held is the one the buttons beside the
-        // list are talking about — and the one still selected after the drop.
-        PinnedList.SelectedIndex = from;
-
-        BeginRowDrag(from, row, e.GetPosition(PinnedList));
-
-        try
-        {
-            // Blocks until the drop. Escape ends it with no effect, which is the one case
-            // that has to put the order back.
-            var result = DragDrop.DoDragDrop(
-                PinnedList, new DataObject(PinDragFormat, from), DragDropEffects.Move);
-
-            if (result == DragDropEffects.None)
-            {
-                RestoreOrderBeforeDrag();
-            }
-        }
-        finally
-        {
-            EndRowDrag();
-        }
-    }
-
-    private void BeginRowDrag(int index, ListBoxItem row, Point pointer)
-    {
-        _draggedPin = _pinned[index];
-        _draggedRow = row;
-        _orderBeforeDrag = [.. _pinned];
-
-        // The geometry the whole drag is measured against, taken while nothing is moving.
-        _rowHeight = row.ActualHeight;
-        _rowTop = row.TranslatePoint(new Point(0, 0), PinnedList).Y - (index * _rowHeight);
-
-        if (AdornerLayer.GetAdornerLayer(PinnedList) is { } layer)
-        {
-            _ghost = new DragGhost(PinnedList, row, pointer);
-            layer.Add(_ghost);
-        }
-
-        // The row underneath is where the drop would land; the ghost is what is being held.
-        row.Opacity = 0.35;
-    }
-
-    private void EndRowDrag()
-    {
-        if (_ghost is { } ghost)
-        {
-            AdornerLayer.GetAdornerLayer(PinnedList)?.Remove(ghost);
-            _ghost = null;
-        }
-
-        if (_draggedRow is { } row)
-        {
-            row.Opacity = 1;
-            _draggedRow = null;
-        }
-
-        _draggedPin = null;
-        _orderBeforeDrag = [];
-    }
-
-    /// <summary>Puts the list back the way it was, for a drag abandoned with Escape.</summary>
-    private void RestoreOrderBeforeDrag()
-    {
-        if (_orderBeforeDrag.Count != _pinned.Count)
-        {
-            return;
-        }
-
-        ApplyOrder(_orderBeforeDrag);
-        Preview();
-    }
-
-    /// <summary>
-    /// Moves the dragged row to wherever the pointer now is.
-    /// </summary>
-    /// <remarks>
-    /// The reorder happens here rather than on the drop, so the list shows the order it is
-    /// about to have. Rows slide into place — see <see cref="AnimatedRowPanel"/> — and the
-    /// dock is told at the same time, because a reorder previewed in one place and not the
-    /// other is worse than one previewed nowhere.
-    /// </remarks>
-    private void OnPinnedDragOver(object sender, DragEventArgs e)
-    {
-        if (_draggedPin is not { } dragged || !e.Data.GetDataPresent(PinDragFormat))
-        {
-            return;
-        }
-
-        e.Effects = DragDropEffects.Move;
-        e.Handled = true;
-
-        var point = e.GetPosition(PinnedList);
-        _ghost?.MoveTo(point);
-
-        var target = RowIndexAt(point);
-        var current = _pinned.IndexOf(dragged);
-
-        if (current < 0 || target == current)
-        {
-            return;
-        }
-
-        _pinned.Move(current, target);
-        PinnedList.SelectedIndex = target;
-
-        // The container is a new one after a move, and it is the new one that has to be dim.
-        _draggedRow = RowContainer(target) as ListBoxItem;
-        if (_draggedRow is { } row)
-        {
-            row.Opacity = 0.35;
-        }
-
-        _pinsEdited = true;
-        UpdateItemButtons();
-        Preview();
-    }
-
-    /// <summary>The drop itself has nothing left to do; the list is already in order.</summary>
-    private void OnPinnedDrop(object sender, DragEventArgs e)
-    {
-        if (!e.Data.GetDataPresent(PinDragFormat))
-        {
-            return;
-        }
-
-        e.Effects = DragDropEffects.Move;
-        e.Handled = true;
-    }
-
-    /// <summary>The row an element belongs to, or -1 when it belongs to none.</summary>
-    private int RowIndexUnder(DependencyObject? source) =>
-        source is not null
-        && ItemsControl.ContainerFromElement(PinnedList, source) is ListBoxItem row
-            ? PinnedList.ItemContainerGenerator.IndexFromContainer(row)
-            : -1;
-
-    /// <summary>
-    /// The row the pointer is over, clamped to the list.
-    /// </summary>
-    /// <remarks>
-    /// Arithmetic from the geometry measured at the start of the drag, rather than a walk
-    /// over the containers: the containers are sliding, and one measured mid-slide would
-    /// answer with where it is being drawn instead of where it belongs.
-    /// </remarks>
-    private int RowIndexAt(Point point)
-    {
-        if (_rowHeight <= 0 || _pinned.Count == 0)
-        {
-            return 0;
-        }
-
-        var index = (int)Math.Floor((point.Y - _rowTop) / _rowHeight);
-        return Math.Clamp(index, 0, _pinned.Count - 1);
-    }
-
-    private FrameworkElement? RowContainer(int index) =>
-        PinnedList.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
-
-    /// <summary>Reorders the list to match, moving rows rather than replacing them.</summary>
-    /// <remarks>
-    /// Moved so the rows slide, and so each row keeps its own object — which is what lets an
-    /// order arriving from the dock be applied over an unsaved rename without undoing it.
-    /// </remarks>
-    private void ApplyOrder(IReadOnlyList<PinnedAppSetting> order)
-    {
-        for (var target = 0; target < order.Count; target++)
-        {
-            var current = IndexOfPin(order[target].Id);
-            if (current >= 0 && current != target)
-            {
-                _pinned.Move(current, target);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Takes what the dock's groups hold now into this list's groups, where it differs — an
-    /// item moved out of one, renamed or removed in one from the dock while this dialog is open,
-    /// none of which changes the list's own rows. Each row keeps everything else of its own, so
-    /// an unsaved rename of the group survives; and a Save after it writes what the group holds
-    /// now, not what it held when the dialog opened.
-    /// </summary>
-    private void AdoptGroupContents(IReadOnlyList<PinnedAppSetting> stored)
-    {
-        foreach (var group in stored.Where(pin => pin.IsGroup))
-        {
-            var index = IndexOfPin(group.Id);
-            if (index < 0 || ContentsKey(_pinned[index]) == ContentsKey(group))
-            {
-                continue;
-            }
-
-            var selected = PinnedList.SelectedIndex == index;
-            var copy = _pinned[index].Clone();
-            copy.Items = group.Clone().Items;
-            _pinned[index] = copy;
-            if (selected)
-            {
-                PinnedList.SelectedIndex = index;
-            }
-        }
-    }
-
-    /// <summary>What a group holds, as one string, for telling whether two copies of it hold the same.</summary>
-    private static string ContentsKey(PinnedAppSetting group) =>
-        string.Join("\u001e", (group.Items ?? []).Select(item => string.Join(
-            "\u001f", item.Id, item.Label, item.TargetPath, item.Aumid, item.IconPath, item.FolderColor,
-            item.FolderSymbol, item.FolderText, item.FolderSymbolTone, item.UseIconNotThumbnail, item.RunAsAdministrator)));
-
-    private int IndexOfPin(string id)
-    {
-        for (var i = 0; i < _pinned.Count; i++)
-        {
-            if (string.Equals(_pinned[i].Id, id, StringComparison.Ordinal))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>
-    /// The dragged row, drawn under the pointer.
-    /// </summary>
-    /// <remarks>
-    /// A snapshot rather than a live <see cref="VisualBrush"/> of the row. The row is being
-    /// moved and animated for the length of the drag, and a brush pointing at it would show
-    /// the ghost doing the same — the ghost has to be the one still thing on screen.
-    /// </remarks>
-    private sealed class DragGhost : Adorner
-    {
-        private readonly ImageSource _row;
-        private readonly Size _size;
-        private readonly Vector _grab;
-        private Point _pointer;
-
-        public DragGhost(FrameworkElement adorned, FrameworkElement row, Point pointer)
-            : base(adorned)
-        {
-            IsHitTestVisible = false;
-
-            _size = new Size(row.ActualWidth, row.ActualHeight);
-            _grab = pointer - row.TranslatePoint(new Point(0, 0), adorned);
-            _pointer = pointer;
-
-            var dpi = VisualTreeHelper.GetDpi(row);
-            var snapshot = new RenderTargetBitmap(
-                Math.Max(1, (int)Math.Round(_size.Width * dpi.DpiScaleX)),
-                Math.Max(1, (int)Math.Round(_size.Height * dpi.DpiScaleY)),
-                dpi.PixelsPerInchX,
-                dpi.PixelsPerInchY,
-                PixelFormats.Pbgra32);
-
-            snapshot.Render(row);
-            snapshot.Freeze();
-            _row = snapshot;
-        }
-
-        public void MoveTo(Point pointer)
-        {
-            if ((pointer - _pointer).Length < 0.5)
-            {
-                return;
-            }
-
-            _pointer = pointer;
-            InvalidateVisual();
-        }
-
-        protected override void OnRender(DrawingContext drawingContext)
-        {
-            // Held at the grab point, so the row does not jump under the pointer the moment
-            // it is picked up.
-            var origin = _pointer - _grab;
-            var bounds = new Rect(origin.X, origin.Y, _size.Width, _size.Height);
-
-            drawingContext.PushOpacity(0.75);
-            drawingContext.DrawImage(_row, bounds);
-            drawingContext.Pop();
-        }
-    }
-
-    private void MoveSelected(int delta)
-    {
-        var index = PinnedList.SelectedIndex;
-        var target = index + delta;
-        if (index < 0 || target < 0 || target >= _pinned.Count)
-        {
-            return;
-        }
-
-        _pinned.Move(index, target);
-        PinnedList.SelectedIndex = target;
-
-        _pinsEdited = true;
-
-        // The ends of the list are where these stop being available.
-        UpdateItemButtons();
-        Preview();
-    }
-
     /// <summary>
     /// Puts every page back to the stock values.
     /// </summary>
@@ -2269,6 +1419,8 @@ public sealed partial class SettingsWindow : Window
         _loading = true;
         OpacitySlider.Value = defaults.BarOpacity;
         RoundnessSlider.Value = Math.Clamp(defaults.BarRoundness, 0, 1);
+        CornersBox.SelectedIndex = (int)defaults.CornerShape;
+        ShadowSlider.Value = defaults.ShadowStrength;
         ShowStoredColor(defaults.BarColor, BarColorBox, BarChannels);
         TaskbarColorCheck.IsChecked = defaults.UseTaskbarColor;
         GradientCheck.IsChecked = defaults.BarGradient;
@@ -2302,108 +1454,6 @@ public sealed partial class SettingsWindow : Window
         Preview();
     }
 
-    /// <summary>
-    /// Empties the pinned list.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This was a page reset, and re-seeded the list with the machine's own stock apps — the
-    /// same set a fresh install is given. That is a poor thing to call a default: the seeded
-    /// apps exist so a dock nobody has arranged yet is not an empty bar, not because anyone
-    /// wants Notepad and Paint back. What the page is actually reached for is starting again
-    /// from nothing.
-    /// </para>
-    /// <para>
-    /// Emptying only means anything because the first-run seeding no longer fires on an empty
-    /// list — see <see cref="SettingsStore.LoadedFromDisk"/>. Until that changed, a cleared
-    /// list came back stocked on the next launch.
-    /// </para>
-    /// <para>
-    /// The order lock is left alone: it is this page's own setting rather than part of the
-    /// list, it does not stop items being added back, and silently unlocking would undo a
-    /// choice the user made about something else. Nothing is written until Save, so Cancel
-    /// still puts the whole list back.
-    /// </para>
-    /// </remarks>
-    private void ClearItems()
-    {
-        if (_pinned.Count == 0)
-        {
-            return;
-        }
-
-        _pinned.Clear();
-        PinnedList.SelectedIndex = -1;
-
-        _pinsEdited = true;
-        UpdateItemButtons();
-        Preview();
-    }
-
-    /// <summary>
-    /// Adds whichever of the items a new dock starts with the list lacks, each where it goes
-    /// among them (<see cref="DockPresets.WithDefaults"/>) — or says they are all there.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Asked for on 2026-10-03, first as a <em>Restore defaults</em> that replaced the list, then
-    /// the same day as this: nothing on the list is taken off or moved. The page once had a reset
-    /// to the starting set and lost it to <em>Clear all</em>, on the reasoning that nobody wants
-    /// the machine's stock apps back; the set now is Start, the places and the Recycle Bin, which
-    /// are worth getting back.
-    /// </para>
-    /// <para>
-    /// Stamped as added, as anything the Add menu adds is, and all or nothing against the room on
-    /// the display, as the Add menu's are. Nothing is written until Save.
-    /// </para>
-    /// </remarks>
-    private void AddDefaults()
-    {
-        if (ContentsLocked)
-        {
-            return;
-        }
-
-        var (pins, added) = DockPresets.WithDefaults(_pinned);
-        if (added.Count == 0)
-        {
-            MessageBox.Show(
-                this, Localizer.Get("Settings.Items.AddDefaults.AllThere"),
-                "ArtDock", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        // A separator brought in with the Recycle Bin counts against the room as well.
-        var room = RoomFor?.Invoke(_pinned.Count) ?? int.MaxValue;
-        if (pins.Count - _pinned.Count > room)
-        {
-            MessageBox.Show(
-                this, Localizer.Format("Overflow.Full", room, pins.Count - _pinned.Count),
-                "ArtDock", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        // Inserted one by one rather than the list replaced, so the rows already there keep
-        // their selection and their place in it.
-        var now = DateTimeOffset.UtcNow;
-        for (var i = 0; i < pins.Count; i++)
-        {
-            if (i >= _pinned.Count || !ReferenceEquals(_pinned[i], pins[i]))
-            {
-                if (added.Contains(pins[i]))
-                {
-                    pins[i].AddedAt = now;
-                }
-
-                _pinned.Insert(i, pins[i]);
-            }
-        }
-
-        _pinsEdited = true;
-        UpdateItemButtons();
-        Preview();
-    }
-
     /// <summary>Greys the preview delay while the previews are off: a slider that changes nothing should say so.</summary>
     private void UpdatePreviewControls() =>
         PreviewDelayCard.IsEnabled = WindowPreviewsCheck.IsChecked == true;
@@ -2421,51 +1471,10 @@ public sealed partial class SettingsWindow : Window
         WindowPreviewsCheck.IsChecked = defaults.WindowPreviews;
         PreviewDelaySlider.Value = defaults.PreviewDelayMs;
         UpdatePreviewControls();
-        HandleCheck.IsChecked = defaults.ShowHandle;
-        HandleMatchDockCheck.IsChecked = defaults.HandleMatchesDock;
-        HandleWidthSlider.Value = defaults.HandleWidth;
-        UpdateHandleControls();
         _loading = false;
 
         Preview();
     }
-
-    /// <summary>
-    /// Greys the handle's width with the handle off, and the width slider while the width is the
-    /// dock's — a control that responds but changes nothing is worse than one that says it is
-    /// not in charge.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The handle itself is not greyed with auto-hide off any more, since 2026-09-30: it marks a
-    /// dock that is under other windows as well as one that has slid away.
-    /// </para>
-    /// <para>
-    /// Disabled is not enough on its own. A disabled card dims, because the <c>Card</c> style
-    /// says so, but nothing dims a panel inside one: a <c>TextBlock</c> keeps its colour whether
-    /// it is enabled or not, so the width row went on reading "Handle width … 140 px" at full
-    /// strength while its slider could not be moved, and only the slider's thumb said otherwise.
-    /// </para>
-    /// <para>
-    /// So the outermost part that is disabled is dimmed as the card is, and only that part. A
-    /// style trigger on each would dim them all — IsEnabled passes down, so a row inside a
-    /// greyed card would be greyed twice over, to a fifth of its strength.
-    /// </para>
-    /// </remarks>
-    private void UpdateHandleControls()
-    {
-        var options = HandleCheck.IsChecked == true;
-        var width = HandleMatchDockCheck.IsChecked != true;
-
-        HandleOptionsPanel.IsEnabled = options;
-        HandleWidthRow.IsEnabled = width;
-
-        HandleOptionsPanel.Opacity = options ? 1 : DisabledOpacity;
-        HandleWidthRow.Opacity = options && !width ? DisabledOpacity : 1;
-    }
-
-    /// <summary>How far a disabled part of a card is dimmed: as far as the <c>Card</c> style dims a disabled card.</summary>
-    private const double DisabledOpacity = 0.45;
 
     // ---- exclusions ----------------------------------------------------------
 
@@ -2535,7 +1544,7 @@ public sealed partial class SettingsWindow : Window
 
         if (open.Count == 0)
         {
-            menu.Items.Add(new MenuItem
+            menu.Items.Add(new MenuEntry
             {
                 Header = Localizer.Get("Settings.Exclusions.NoneOpen"),
                 Icon = MenuIcons.Glyph(MenuGlyph.Info),
@@ -2545,7 +1554,7 @@ public sealed partial class SettingsWindow : Window
 
         foreach (var row in open)
         {
-            var entry = new MenuItem
+            var entry = new MenuEntry
             {
                 // Doubled, or an underscore in a program's name is taken for an access key and
                 // disappears from the menu.
@@ -2567,7 +1576,7 @@ public sealed partial class SettingsWindow : Window
 
         menu.Items.Add(new Separator());
 
-        var browse = new MenuItem
+        var browse = new MenuEntry
         {
             Header = Localizer.Get("Common.Browse"),
             Icon = MenuIcons.Glyph(MenuGlyph.Browse)
@@ -3000,8 +2009,10 @@ public sealed partial class SettingsWindow : Window
         ThemeBox.SelectedIndex = AppTheme.IndexOf(defaults.Theme);
         BuildLanguageList(defaults.Language);
         RunAtLoginCheck.IsChecked = defaults.RunAtLogin;
-        ReduceMotionCheck.IsChecked = defaults.ReduceMotion;
-        NoGpuCheck.IsChecked = defaults.NoGpu;
+        _keptPerformance = defaults.Performance;
+        PerformanceSlider.Value = defaults.Minimal ? 0 : defaults.Performance;
+        _shownMinimal = IsMinimal;
+        UpdateNoGpuControls();
         _loading = false;
 
         // The theme picker's own handler is suppressed while loading, and Mica is DWM's
@@ -3011,10 +2022,10 @@ public sealed partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// No GPU was ticked or unticked: the cards it overrides say so, the dialog's own material
-    /// goes or comes back, and the dock is shown the change.
+    /// The slider came to Minimal or left it: the cards No GPU overrides say so, the dialog's own
+    /// material goes or comes back, and the dock is shown the change.
     /// </summary>
-    private void OnNoGpuToggled()
+    private void OnMinimalChanged()
     {
         UpdateNoGpuControls();
         ApplyMica();
@@ -3022,16 +2033,17 @@ public sealed partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Greys out what No GPU overrides, and says when this machine looks like one it is for.
+    /// Greys out what No GPU, half of Minimal, overrides, and says when this machine looks like
+    /// one it is for.
     /// </summary>
     /// <remarks>
     /// The blur and the icons' shadows keep their own values while they are greyed — it is the
     /// dock that sets them aside, in <see cref="DockSettings.Blurs"/> and
     /// <see cref="DockSettings.CastsIconShadows"/> — so they are still what is saved, and what
-    /// comes back when the box is unticked. The opacity is not greyed: the bar is solid, but the
+    /// comes back when the slider leaves Minimal. The opacity is not greyed: the bar is solid, but the
     /// slider still sets how much grey is mixed into its colour
-    /// (<see cref="DockSettings.BarPaint"/>). The hint is only for a box that is not ticked:
-    /// ticked, there is nothing left to suggest.
+    /// (<see cref="DockSettings.BarPaint"/>). The hint is only for a slider above Minimal: at it,
+    /// there is nothing left to suggest.
     /// <para>
     /// Windows' transparency effects, switched off, hold the bar solid in the same way
     /// (<see cref="DockSettings.SolidBar"/>), and grey the blur with a note of their own — but not
@@ -3040,7 +2052,7 @@ public sealed partial class SettingsWindow : Window
     /// </remarks>
     private void UpdateNoGpuControls()
     {
-        var noGpu = NoGpuCheck.IsChecked == true;
+        var noGpu = IsMinimal;
         var note = noGpu ? Visibility.Visible : Visibility.Collapsed;
         var opaque = !noGpu && !TransparencyEffects.Enabled;
 
@@ -3049,8 +2061,13 @@ public sealed partial class SettingsWindow : Window
         NoGpuNote.Visibility = note;
         TransparencyOffNote.Visibility = opaque ? Visibility.Visible : Visibility.Collapsed;
 
-        IconShadowsCard.IsEnabled = !noGpu;
-        NoGpuIconsNote.Visibility = note;
+        ShadowCard.IsEnabled = !noGpu;
+        // Light goes without them too, and says so in the same place.
+        var light = PerformanceStop == DockSettings.PerformanceLight;
+        IconShadowsCard.IsEnabled = !noGpu && !light;
+        NoGpuIconsNote.Visibility = noGpu || light ? Visibility.Visible : Visibility.Collapsed;
+        NoGpuIconsNote.SetResourceReference(
+            TextBlock.TextProperty, noGpu ? "Settings.Icons.NoGpu.Note" : "Settings.Icons.Light.Note");
 
         NoGpuDetected.Visibility = !noGpu && SoftwareRendering.HardwareMissing
             ? Visibility.Visible
@@ -3523,6 +2540,31 @@ public sealed partial class SettingsWindow : Window
         ThemeBox.SelectedIndex = selected;
     }
 
+    /// <summary>The corners' shape the picker is on, in the order <see cref="BarCorners"/> lists them.</summary>
+    private BarCorners SelectedCorners =>
+        Enum.IsDefined((BarCorners)CornersBox.SelectedIndex) ? (BarCorners)CornersBox.SelectedIndex : BarCorners.Round;
+
+    /// <summary>The corner shape picker's entries, in the order <see cref="BarCorners"/> lists them.</summary>
+    public static readonly string[] CornerLabels =
+    [
+        "Settings.Appearance.Corners.Round",
+        "Settings.Appearance.Corners.Beveled"
+    ];
+
+    /// <summary>Fills the corner shape picker in the current language, keeping its selection.</summary>
+    private void FillCornersBox()
+    {
+        var selected = CornersBox.SelectedIndex;
+
+        CornersBox.Items.Clear();
+        foreach (var key in CornerLabels)
+        {
+            CornersBox.Items.Add(Localizer.Get(key));
+        }
+
+        CornersBox.SelectedIndex = selected;
+    }
+
     // ---- the labels' lettering -----------------------------------------------
 
     /// <summary>What each typeface entry stands for: a family's name, or null for the dock's own.</summary>
@@ -3767,6 +2809,7 @@ public sealed partial class SettingsWindow : Window
 
             FillThemeBox();
             FillGradientDirectionBox();
+            FillCornersBox();
             FillScreenBox();
             BuildLanguageList(SelectedLanguage);
             BuildIconSetList(SelectedIconSet);
@@ -3781,6 +2824,7 @@ public sealed partial class SettingsWindow : Window
             BuildUpdateNotes();
             ShowEdgeOffset();
             UpdateItemLocks();
+            RelabelItemRows();
 
             foreach (var row in _hotkeyRows.Values)
             {
@@ -3796,89 +2840,11 @@ public sealed partial class SettingsWindow : Window
     /// </summary>
     /// <remarks>
     /// Not under No GPU, where it is given the theme's plain background instead — see
-    /// <see cref="WindowMaterial"/>, which does the same for every dialog. Followed as the box
-    /// is ticked and unticked, since that is previewed like everything else.
+    /// <see cref="WindowMaterial"/>, which does the same for every dialog. Followed as the
+    /// slider comes to Minimal and leaves it, since that is previewed like everything else.
     /// </remarks>
     private void ApplyMica() =>
-        WindowMaterial.Apply(this, solid: NoGpuCheck.IsChecked == true, AppTheme.IsDark(SelectedTheme));
-
-    /// <summary>
-    /// Takes a change made outside this dialog while it is open.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A reorder on the dock is the case this exists for. It arrives as the same items in a
-    /// different order, and is applied to the rows already here rather than replacing them —
-    /// so a name typed into the item editor and not yet saved survives a reorder made behind
-    /// it, and the rows slide into their new places instead of appearing in them.
-    /// </para>
-    /// <para>
-    /// A change to the <i>set</i> of items — something pinned or unpinned on the dock — is
-    /// taken only when the list here has not been edited. If it has, the user has unsaved
-    /// work in front of them and it is theirs that Save should write; adopting silently
-    /// would discard it.
-    /// </para>
-    /// </remarks>
-    private void OnStoreChanged(object? sender, DockSettings settings)
-    {
-        // Nothing may move under a drag in progress, and the load is not a change.
-        if (_loading || IsDraggingRow)
-        {
-            return;
-        }
-
-        Dispatcher.Invoke(() =>
-        {
-            if (HasSamePins(settings.PinnedApps))
-            {
-                _loading = true;
-                ApplyOrder(settings.PinnedApps);
-                AdoptGroupContents(settings.PinnedApps);
-                _loading = false;
-
-                UpdateItemButtons();
-
-                // The Icons page holds the item nearest the middle, which a reorder can change.
-                AnnounceSelectedItem();
-                return;
-            }
-
-            if (_pinsEdited)
-            {
-                return;
-            }
-
-            _loading = true;
-            _pinned.Clear();
-            foreach (var pin in settings.PinnedApps)
-            {
-                _pinned.Add(pin);
-            }
-
-            _loading = false;
-            UpdateItemButtons();
-            AnnounceSelectedItem();
-        });
-    }
-
-    /// <summary>True when a list holds the same items as this one, in any order.</summary>
-    private bool HasSamePins(IReadOnlyList<PinnedAppSetting> other)
-    {
-        if (other.Count != _pinned.Count)
-        {
-            return false;
-        }
-
-        foreach (var pin in other)
-        {
-            if (IndexOfPin(pin.Id) < 0)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+        WindowMaterial.Apply(this, solid: IsMinimal, AppTheme.IsDark(SelectedTheme));
 
     protected override void OnClosed(EventArgs e)
     {

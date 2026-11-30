@@ -158,7 +158,7 @@ public sealed class MenuHost : Window
     /// <summary>The same, with an icon of the caller's own: an image, for an entry that pins something.</summary>
     public static MenuItem Item(object header, object? icon, Action action)
     {
-        var entry = new MenuItem { Header = header, Icon = icon };
+        var entry = new MenuEntry { Header = header, Icon = icon };
         entry.Click += (_, _) => Application.Current.Dispatcher.BeginInvoke(action);
         return entry;
     }
@@ -174,7 +174,7 @@ public sealed class MenuHost : Window
     /// the right answer for an entry that is not a command.
     /// </remarks>
     public static MenuItem Note(string header, MenuGlyph glyph) =>
-        new() { Header = header, Icon = MenuIcons.Glyph(glyph), IsEnabled = false };
+        new MenuEntry { Header = header, Icon = MenuIcons.Glyph(glyph), IsEnabled = false };
 
     /// <summary>
     /// A group's heading, as the taskbar heads the groups of an app's jump list: greyed, smaller,
@@ -187,7 +187,7 @@ public sealed class MenuHost : Window
     /// — a header string would take its first underscore for an access key.
     /// </remarks>
     public static MenuItem Heading(string header) =>
-        new()
+        new MenuEntry
         {
             Header = new TextBlock { Text = header, FontSize = 12 },
             IsEnabled = false,

@@ -59,6 +59,12 @@ public sealed class GroupFlyout
     private const int MostColumns = 4;
 
     /// <summary>
+    /// The fewest icons in a row: a group holding one is as wide as one holding two, its icon at
+    /// the left and room beside it for the next — a card no narrower than its name wants.
+    /// </summary>
+    private const int FewestColumns = 2;
+
+    /// <summary>
     /// The most rows shown at once; a group holding more scrolls, with half of the next row in
     /// sight to say so.
     /// </summary>
@@ -103,10 +109,35 @@ public sealed class GroupFlyout
     private readonly RectangleGeometry _clip = new();
 
     /// <summary>
-    /// The group's four icons over the card, as the picture on the dock has them, there while the
-    /// card is the icon and fading as it opens (<see cref="GroupArt.IconsOnly"/>).
+    /// What else the picture on the dock has over its tile — how many more, past four — there
+    /// while the card is the icon and fading as it opens (<see cref="GroupArt.MoreOnly"/>). The
+    /// icons themselves are carried (<see cref="_carried"/>).
     /// </summary>
     private Image? _picture;
+
+    /// <summary>
+    /// The icons the picture on the dock shows, each carried over the card from its place in the
+    /// picture to its own tile as the card opens, and back as it closes — the tiles' own icons
+    /// held out of sight meanwhile.
+    /// </summary>
+    /// <remarks>
+    /// Faded from the picture's to the tiles' at first, the two sets of icons stood over each
+    /// other in different places half the way, each half there: ghosting, reported 2026-11-30.
+    /// </remarks>
+    private readonly List<Carried> _carried = [];
+
+    /// <summary>The tiles' own icons, in the group's order: where the carried icons go.</summary>
+    private readonly List<Image> _tileIcons = [];
+
+    /// <summary>Where the carried icons are drawn: over the card, with the picture's badge.</summary>
+    private Canvas? _stage;
+
+    /// <summary>
+    /// One icon carried over the card: its image; the tile's own icon it goes to, if the card has
+    /// it; where the picture has it, as a share of the picture's side; whether it comes up out of
+    /// the picture's badge, which stands in its place; and whether it can be opened, as drawn faded.
+    /// </summary>
+    private sealed record Carried(Image Image, Image? Tile, Rect Share, bool FromMore, bool Launchable);
 
     /// <summary>
     /// The resting tile's pale face, as a layer of the card: the card is the tile while it is the
@@ -153,8 +184,30 @@ public sealed class GroupFlyout
     /// <summary>Whether the flyout is taking the icon's shadow over from the dock, the icon having just lifted.</summary>
     private bool _takingShadow;
 
-    /// <summary>Whether the card has landed, and is handing its place back to the icon.</summary>
-    private bool _landed;
+    /// <summary>
+    /// The well as the dock draws it — its wash and its lit rim, no icons (<see cref="GroupArt.Empty"/>)
+    /// — over the card while the card is within <see cref="WellUntil"/> of the icon: the card
+    /// arrives on the icon as the very picture the dock has there, and stays it while it hands
+    /// the place over and fades off.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Until 2026-11-30 the card drew only a face — the wash, without the rim — and, once landed,
+    /// not even that, leaving the well to the dock. But the dock's window shows what it was asked
+    /// for anything from one frame to some 45 ms later, and recorded frame by frame that day, the
+    /// place had the icons alone for that long, and then the well and its rim came in: a blink at
+    /// the end of every closing. With the well on the card, when the dock catches up changes nothing.
+    /// </para>
+    /// <para>
+    /// Only so near the icon: grown with the card, the picture's rimmed tile stood inside the
+    /// card's own as a tile within a tile (seen 2026-11-21) — so the face takes the way, and
+    /// gives way to the well in its last stretch.
+    /// </para>
+    /// </remarks>
+    private Image? _well;
+
+    /// <summary>The openness under which the well is drawn over the card, all of it by the icon.</summary>
+    private const double WellUntil = 0.05;
 
     /// <summary>How long the icon's shadow takes to pass from the dock to the flyout as the icon lifts.</summary>
     private const double ShadowHandMs = 50;
@@ -177,6 +230,33 @@ public sealed class GroupFlyout
     private const double OpenCornerGrowth = 2;
 
     private const double MostOpenCorner = 24;
+
+    /// <summary>
+    /// How much less a lit tile's corners are rounded than the card's, and the least they are,
+    /// as the theme's small controls are.
+    /// </summary>
+    /// <remarks>
+    /// A third less on the usual card. As round as the card, a tile bulged into the card's corner;
+    /// rounded about the card's own middle — less by the 16 the tile stands in from the card's
+    /// edge — it was too square for a tile its size (both seen on 2026-11-30).
+    /// </remarks>
+    private const double TileCornerLess = 8;
+
+    private const double LeastTileCorner = 4;
+
+    /// <summary>
+    /// The corners of a tile lit under the pointer, on a card with corners of <paramref name="card"/>:
+    /// a little less round than the card's, so the tile sits in the card's corner rather than
+    /// bulging into it.
+    /// </summary>
+    public static double TileCornerFor(double card) => Math.Max(LeastTileCorner, card - TileCornerLess);
+
+    /// <summary>Rounds the card, and its tiles to fit it.</summary>
+    private static void SetCorners(FrameworkElement root, double card)
+    {
+        root.Resources["OverlayCornerRadius"] = new CornerRadius(card);
+        root.Resources["GroupTileCornerRadius"] = new CornerRadius(TileCornerFor(card));
+    }
 
     private static readonly (double Opacity, double Blur, double Depth) ShadowOpen = (0.22, 16, 4);
 
@@ -223,7 +303,11 @@ public sealed class GroupFlyout
     /// <summary>Whether the card is being drawn frame by frame (<see cref="Step"/>).</summary>
     private bool _stepping;
 
-    private long _lastStep;
+    /// <summary>The frame the card was last drawn for; zero before the first of a run of them.</summary>
+    private TimeSpan _lastStep;
+
+    /// <summary>The time the first frame of a run stands for: one frame, the card having been drawn where it starts.</summary>
+    private const double FirstStepMs = 1000.0 / 60;
 
     /// <summary>The window of the card the tile's layers were last laid out for, so they are laid out again only when it changes.</summary>
     private Rect _tileLaidFor = Rect.Empty;
@@ -259,6 +343,20 @@ public sealed class GroupFlyout
     private const double TileGoneBy = 0.5;
 
     private const double ContentFrom = 0.12;
+
+    /// <summary>
+    /// The openness by which the card's ground — a menu's, and the blur under it — has come in on
+    /// the way up, and below which it goes on the way down: the card nearer the icon than this is
+    /// the well's dark wash and its icons, as the icon on the dock is.
+    /// </summary>
+    /// <remarks>
+    /// It was <see cref="TileWholeUntil"/>, 0.08, until 2026-11-30, and the last eight hundredths
+    /// of the way down are the slow end of the ease, some 70 ms of the 200: the card came down
+    /// onto the icon a pale square — the ground is a menu's, light in the light theme — and only
+    /// in its last frames turned into the dark well, which read as a blink as the group closed.
+    /// Recorded frame by frame that day, beside the card's own steps.
+    /// </remarks>
+    private const double GroundBy = 0.3;
 
     private const double ContentWholeBy = 0.7;
 
@@ -394,9 +492,11 @@ public sealed class GroupFlyout
             System.Windows.Threading.DispatcherPriority.Input);
         _popup.Closed += (_, _) =>
         {
+            WaveTrace.Event($"card gone {Group.Id}");
             StopStepping();
             StopResizing();
             StopSliding();
+            StopAutoScroll();
             LetSheetGo();
 
             // A name being typed when the flyout goes is kept, as a click elsewhere keeps it in
@@ -500,6 +600,11 @@ public sealed class GroupFlyout
             return;
         }
 
+        if (!_stepping)
+        {
+            SendDueSheet();
+        }
+
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
         _slideElapsedMs += Math.Min(50, System.Diagnostics.Stopwatch.GetElapsedTime(_slideLast, now).TotalMilliseconds);
         _slideLast = now;
@@ -508,7 +613,7 @@ public sealed class GroupFlyout
         _slide.X = _slideFrom + ((_slideTo - _slideFrom) * Pace.GetSplineProgress(time));
         if (!_stepping)
         {
-            DrawSheetAtRest();
+            DrawSheetAtRest(nextFrame: true);
         }
 
         if (time >= 1)
@@ -523,6 +628,7 @@ public sealed class GroupFlyout
         {
             _sliding = false;
             CompositionTarget.Rendering -= SlideStep;
+            SendDueSheetSoon();
         }
     }
 
@@ -563,49 +669,91 @@ public sealed class GroupFlyout
     private const double GroundOnBlur = 0.72;
 
     /// <summary>
-    /// The blurred sheet under the open group: a window of its own straight under the flyout's,
+    /// The blurred sheets under open groups: a window of its own straight under each flyout's,
     /// as the dock's bar has one, since nothing composes a blur behind a see-through WPF window.
-    /// One for the life of the program — only one group is open at a time, and making one takes
-    /// long enough to hold a group up as it opens (<see cref="WarmUp"/>).
+    /// Kept for the life of the program — making one takes long enough to hold a group up as it
+    /// opens (<see cref="WarmUp"/>) — and more than one: a group closing into its icon while the
+    /// one beside it opens out of its own has one under each (asked for on 2026-11-30).
     /// </summary>
-    private static BackdropWindow? _sheet;
+    private static readonly List<BackdropWindow> _sheets = [];
+
+    /// <summary>Which flyout each sheet is under now; a sheet not here is free.</summary>
+    private static readonly Dictionary<BackdropWindow, GroupFlyout> _sheetOwners = [];
 
     private static bool _sheetTried;
 
-    /// <summary>The flyout the sheet is under now, so one closing late does not take it from the next.</summary>
-    private static GroupFlyout? _sheetOwner;
+    /// <summary>The sheet under this flyout, while it has one.</summary>
+    private BackdropWindow? _ownSheet;
 
-    /// <summary>Where the sheet's window is, in device pixels: where the flyout's own is.</summary>
+    /// <summary>Where the sheet's window is, in device pixels: over the display the group is on.</summary>
     private NativeMethods.NativeRect _sheetAt;
 
-    /// <summary>The sheet, made the first time it is asked for; null where it cannot be cut to a shape.</summary>
+    /// <summary>The first sheet, made the first time it is asked for; null where it cannot be cut to a shape.</summary>
     private static BackdropWindow? Sheet()
     {
-        if (_sheetTried)
+        if (!_sheetTried)
         {
-            return _sheet;
+            _sheetTried = true;
+            MakeSheet();
         }
 
-        _sheetTried = true;
+        return _sheets.Count > 0 ? _sheets[0] : null;
+    }
+
+    /// <summary>Makes one more sheet, and keeps it; null where none can be had.</summary>
+    private static BackdropWindow? MakeSheet()
+    {
         try
         {
             // No wash and no shadow: the card over it is its tint, and casts its own.
             var sheet = new BackdropWindow(Colors.Transparent, shadow: false);
             if (sheet.DrawsBar)
             {
-                _sheet = sheet;
+                _sheets.Add(sheet);
+                return sheet;
             }
-            else
-            {
-                sheet.Dispose();
-            }
+
+            sheet.Dispose();
         }
         catch (System.ComponentModel.Win32Exception)
         {
             // No window to be had: the card keeps its plain ground.
         }
 
-        return _sheet;
+        return null;
+    }
+
+    /// <summary>A sheet for this flyout: the one it has, or one no other flyout is using, made if need be.</summary>
+    private BackdropWindow? TakeSheet()
+    {
+        if (_ownSheet is { } own)
+        {
+            return own;
+        }
+
+        var sheet = _sheets.FirstOrDefault(free => !_sheetOwners.ContainsKey(free)) ?? MakeSheet();
+        if (sheet is not null)
+        {
+            _sheetOwners[sheet] = this;
+            _ownSheet = sheet;
+
+            // One kept spare, made once nothing else is to be done: the next group gone on to,
+            // in a quick sweep along a run of them, does not wait for one to be made.
+            if (_sheets.All(_sheetOwners.ContainsKey))
+            {
+                _popup.Dispatcher.BeginInvoke(
+                    () =>
+                    {
+                        if (_sheets.All(_sheetOwners.ContainsKey))
+                        {
+                            MakeSheet();
+                        }
+                    },
+                    System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            }
+        }
+
+        return sheet;
     }
 
     /// <summary>How long the card takes to grow or shrink to what it holds when that changes.</summary>
@@ -689,6 +837,7 @@ public sealed class GroupFlyout
             return;
         }
 
+        SendDueSheet();
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
         _resizeElapsedMs += Math.Min(50, System.Diagnostics.Stopwatch.GetElapsedTime(_resizeLast, now).TotalMilliseconds);
         _resizeLast = now;
@@ -699,7 +848,7 @@ public sealed class GroupFlyout
             _resizeFrom.Width + ((_resizeTo.Width - _resizeFrom.Width) * eased),
             _resizeFrom.Height + ((_resizeTo.Height - _resizeFrom.Height) * eased)));
         _holder.UpdateLayout();
-        DrawSheetAtRest();
+        DrawSheetAtRest(nextFrame: true);
 
         if (time >= 1)
         {
@@ -761,6 +910,7 @@ public sealed class GroupFlyout
         {
             _resizing = false;
             CompositionTarget.Rendering -= ResizeStep;
+            SendDueSheetSoon();
         }
     }
 
@@ -803,14 +953,16 @@ public sealed class GroupFlyout
     /// </remarks>
     public void KeepSheetUnder()
     {
-        if (!_blurred || _sheet is not { } sheet || !_popup.IsOpen
+        if (!_blurred || !_popup.IsOpen
             || PresentationSource.FromVisual(_popup.Child) is not HwndSource source
-            || MonitorDpi.DisplayOfWindow(source.Handle) is not { } at)
+            || MonitorDpi.DisplayOfWindow(source.Handle) is not { } at
+            || TakeSheet() is not { } sheet)
         {
             return;
         }
 
-        _sheetOwner = this;
+        // A pixel short of the display all round, not to be taken for a full-screen program.
+        at = BackdropWindow.ShortOfFullScreen(at);
         _sheetAt = at;
         sheet.Cover(at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, source.Handle);
     }
@@ -819,9 +971,22 @@ public sealed class GroupFlyout
     /// Draws the blur under the card: where the card shows, in the flyout's own units, rounded
     /// as it is on screen, and that much of it.
     /// </summary>
-    private void DrawSheet(Rect shown, double corner, double opacity)
+    /// <param name="nextFrame">
+    /// Whether the shape is the one a frame of the way is drawing: handed to the sheet as the next
+    /// frame begins (<see cref="SendDueSheet"/>), once this one has been drawn — not at once.
+    /// </param>
+    /// <remarks>
+    /// The sheet's changes reach the screen about a frame after they are made, straight from this
+    /// thread through the compositor; the flyout's — a see-through window, as the dock's is — two
+    /// or three frames after, through WPF's render thread. Handed each frame's shape at once, the
+    /// blur ran ahead of the card all the way: a band of it round the card growing open, the
+    /// card's edges past it shrinking shut — the surface ghosting, reported 2026-11-30. Handed it a
+    /// frame later, as the dock hands its bar to its own sheet (<see cref="DockBar.RenderedBarRect"/>),
+    /// the two arrive together.
+    /// </remarks>
+    private void DrawSheet(Rect shown, double corner, double opacity, bool nextFrame = false)
     {
-        if (!ReferenceEquals(_sheetOwner, this) || _sheet is not { } sheet || _root is not { } root
+        if (_ownSheet is null || _root is not { } root
             || PresentationSource.FromVisual(root) is not { CompositionTarget: { } target }
             || ScreenSpace.ToScreen(root, shown.TopLeft) is not { } near
             || ScreenSpace.ToScreen(root, shown.BottomRight) is not { } far)
@@ -829,14 +994,74 @@ public sealed class GroupFlyout
             return;
         }
 
+        // Where it is on screen now, as this frame draws it: the card can slide in its window
+        // before the shape is handed on.
         var on = new Rect(near, far);
         var scale = target.TransformToDevice.M11;
-        sheet.DrawSheet(
+        var shape = new SheetShape(
             on.Left - _sheetAt.Left, on.Top - _sheetAt.Top, on.Width, on.Height, corner * scale, scale, opacity);
+        if (nextFrame)
+        {
+            _sheetDue = shape;
+            return;
+        }
+
+        _sheetDue = null;
+        Send(shape);
     }
 
-    /// <summary>Draws the blur under the card standing open, all of it.</summary>
-    private void DrawSheetAtRest()
+    /// <summary>The blur's shape, in the sheet's device pixels, and how much of it shows.</summary>
+    private readonly record struct SheetShape(
+        double X, double Y, double Width, double Height, double Radius, double Scale, double Opacity);
+
+    /// <summary>The shape a frame of the way drew, to be handed to the sheet as the next begins.</summary>
+    private SheetShape? _sheetDue;
+
+    /// <summary>At the start of a frame, before it changes anything: hands the sheet the shape the last one drew.</summary>
+    private void SendDueSheet()
+    {
+        if (_sheetDue is { } due)
+        {
+            _sheetDue = null;
+            Send(due);
+        }
+    }
+
+    /// <summary>
+    /// For a run of frames that has stopped: hands the sheet the shape its last frame drew as the
+    /// next frame begins, there being no next frame of its own to do it.
+    /// </summary>
+    private void SendDueSheetSoon()
+    {
+        if (_sheetDue is not { } due)
+        {
+            return;
+        }
+
+        void OnNextFrame(object? sender, EventArgs e)
+        {
+            CompositionTarget.Rendering -= OnNextFrame;
+
+            // Unless something has drawn the sheet since, or a frame of another run is due.
+            if (_sheetDue == due)
+            {
+                SendDueSheet();
+            }
+        }
+
+        CompositionTarget.Rendering += OnNextFrame;
+    }
+
+    private void Send(SheetShape shape)
+    {
+        if (_ownSheet is { } sheet)
+        {
+            sheet.DrawSheet(shape.X, shape.Y, shape.Width, shape.Height, shape.Radius, shape.Scale, shape.Opacity);
+        }
+    }
+
+    /// <summary>Draws the blur under the card standing open, all of it — on a frame of the way, as the next begins.</summary>
+    private void DrawSheetAtRest(bool nextFrame = false)
     {
         if (_card is not { ActualWidth: > 0 } card || _root is not { } root
             || PresentationSource.FromVisual(root) is null)
@@ -847,15 +1072,18 @@ public sealed class GroupFlyout
         DrawSheet(
             new Rect(card.TranslatePoint(new Point(0, 0), root), new Size(card.ActualWidth, card.ActualHeight)),
             card.CornerRadius.TopLeft,
-            1);
+            1,
+            nextFrame);
     }
 
     private void LetSheetGo()
     {
-        if (ReferenceEquals(_sheetOwner, this))
+        _sheetDue = null;
+        if (_ownSheet is { } sheet)
         {
-            _sheetOwner = null;
-            _sheet?.Hide();
+            _ownSheet = null;
+            _sheetOwners.Remove(sheet);
+            sheet.Hide();
         }
     }
 
@@ -973,6 +1201,7 @@ public sealed class GroupFlyout
         }
 
         // From wherever it stands: part of the way out, it turns back down.
+        WaveTrace.Event($"card closing {Group.Id} from {_openness:F3}");
         _closing = true;
         _opening = false;
         var leg = ++_journey;
@@ -984,10 +1213,16 @@ public sealed class GroupFlyout
                 return;
             }
 
-            // The icon back on the dock first, under the card — without its shadow, which is the
-            // flyout's yet, and passes to the dock as the card fades off the icon (Step).
-            _landed = true;
+            // The icon back on the dock, shadow and all, and in the same turn the card's well and
+            // shadow gone from over it, so the two windows show the change in the same frame (_well):
+            // what is left of the card is its icons, on the dock's own, which fade off them unseen
+            // (HandOver).
+            _ownShadow = 0;
+            _takingShadow = false;
+            _wellGone = true;
+            Draw();
             TellDockShadow();
+            WaveTrace.Event($"card landed {Group.Id}");
             Landed?.Invoke(this, EventArgs.Empty);
             HandOver(leg);
         });
@@ -999,17 +1234,30 @@ public sealed class GroupFlyout
     /// <summary>How long the card then takes to fade off the icon.</summary>
     private const double LandedFadeMs = 80;
 
+    /// <summary>Set as the card lands, its well left to the dock from then on (<see cref="_well"/>).</summary>
+    private bool _wellGone;
+
     /// <summary>
-    /// Hands the place back to the icon on the dock, the card having landed on it: the card stays
-    /// over it for a few frames, then fades off it, and only then goes.
+    /// Hands the place back to the icon on the dock, the card having landed on it: its well gone
+    /// as the dock is asked for the icon, its icons stay over the dock's for a few frames, then
+    /// fade off them, and only then does it go.
     /// </summary>
     /// <remarks>
-    /// The dock's window reaches the screen a frame or two after it is asked for the icon, and
-    /// the flyout's goes at once: closed as it landed, the place stood empty for a frame between
-    /// the two — every time, seen frame by frame on 2026-11-21, as a flicker at the end of the
-    /// closing. The card and the icon are a pixel or two and a few shades apart, so the one over
-    /// the other is nothing to see, and faded rather than cut, neither is the change between them.
-    /// The card goes on being drawn on the icon, frame by frame, until it has gone.
+    /// <para>
+    /// The dock's window reaches the screen some time after it is asked for the icon: closed as it
+    /// landed, the card left the place empty for a frame between the two — every time, seen frame
+    /// by frame on 2026-11-21, as a flicker at the end of the closing. The icons over the dock's,
+    /// being opaque and the same, are nothing to see, and faded rather than cut, neither is the
+    /// change between them. The card goes on being drawn on the icon, frame by frame, until it has gone.
+    /// </para>
+    /// <para>
+    /// Not the well, which is see-through: one over the other lit the rim twice as bright. Recorded
+    /// frame by frame on 2026-11-30, both windows show what they are asked for some 44 ms late —
+    /// the card no sooner than the dock — so the card lets go of its well in the very frame the
+    /// dock is asked for its own (<see cref="_well"/>), and the two change on the screen together.
+    /// Held for 50 ms, or until the dock had drawn the icon, the two wells stood over each other for
+    /// that long, and the rim lit up and went back: a blink.
+    /// </para>
     /// </remarks>
     private void HandOver(int leg)
     {
@@ -1026,11 +1274,13 @@ public sealed class GroupFlyout
                 return;
             }
 
+            WaveTrace.Event($"card fading {Group.Id}");
             var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(LandedFadeMs));
             fade.Completed += (_, _) =>
             {
                 if (leg == _journey)
                 {
+                    WaveTrace.Event($"card faded {Group.Id}");
                     _popup.IsOpen = false;
                 }
             };
@@ -1062,7 +1312,6 @@ public sealed class GroupFlyout
             root.Opacity = 1;
         }
 
-        _landed = false;
         _takingShadow = _ownShadow < 1;
         Dress();
         Go(1, OpenMs, () =>
@@ -1207,14 +1456,13 @@ public sealed class GroupFlyout
         // the larger — and from the one to the other all the way between (Draw).
         var tileCorner = GroupArt.TileRadiusIn(icon);
         _corner = Math.Max(tileCorner, Math.Min(MostOpenCorner, tileCorner * OpenCornerGrowth));
-        root.Resources["OverlayCornerRadius"] = new CornerRadius(_corner);
+        SetCorners(root, _corner);
         root.UpdateLayout();
 
         // The icon is the dock's yet, shadow and all, until the card has been drawn over it.
         _openness = 0;
         _ownShadow = 0;
         _takingShadow = false;
-        _landed = false;
         Dress();
         Draw();
         TellDockShadow();
@@ -1247,7 +1495,7 @@ public sealed class GroupFlyout
     /// </summary>
     private void Dress()
     {
-        if (_card is not { } card || _picture is not { } picture || _face is not { } face)
+        if (_card is not { } card || _picture is not { } picture || _face is not { } face || _well is not { } well)
         {
             return;
         }
@@ -1260,7 +1508,10 @@ public sealed class GroupFlyout
 
         face.Background = _faceBrush;
         face.Visibility = Visibility.Visible;
+        _wellGone = false;
+        well.Visibility = Visibility.Visible;
         picture.Visibility = Visibility.Visible;
+        CarryIcons(true);
         _tileLaidFor = Rect.Empty;
 
         // The card's ground as the layer that comes and goes under the tile's face — rounded as
@@ -1299,13 +1550,13 @@ public sealed class GroupFlyout
         _legDone = done;
         _legRunning = true;
 
+        // Turned round on the way, the frames go on as they were; set out afresh, from the next.
         if (!_stepping)
         {
             _stepping = true;
+            _lastStep = TimeSpan.Zero;
             CompositionTarget.Rendering += Step;
         }
-
-        _lastStep = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
     private void StopStepping()
@@ -1316,6 +1567,7 @@ public sealed class GroupFlyout
         {
             _stepping = false;
             CompositionTarget.Rendering -= Step;
+            SendDueSheetSoon();
         }
     }
 
@@ -1324,11 +1576,29 @@ public sealed class GroupFlyout
     /// for it against where the icon is now. Nothing here moves a window — only what is drawn in
     /// the flyout's own — so it does not feed the frame clock back on itself, as moving one does.
     /// </summary>
+    /// <remarks>
+    /// Timed by the frame WPF is drawing (<see cref="RenderingEventArgs.RenderingTime"/>), as the
+    /// dock's wave is, not by when this is called: the calls come unevenly, a little late or
+    /// early, and timed by them the card was seen to step unevenly — on 2026-11-30, 85 pixels in
+    /// one frame and 41 in the next, and a last step of 30 onto the icon from an ease that ends
+    /// in steps of one or two.
+    /// </remarks>
     private void Step(object? sender, EventArgs e)
     {
-        var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        var passed = System.Diagnostics.Stopwatch.GetElapsedTime(_lastStep, now).TotalMilliseconds;
-        _lastStep = now;
+        if (e is not RenderingEventArgs frame)
+        {
+            return;
+        }
+
+        // The same frame raised twice is drawn once.
+        if (frame.RenderingTime == _lastStep)
+        {
+            return;
+        }
+
+        SendDueSheet();
+        var passed = _lastStep == TimeSpan.Zero ? FirstStepMs : (frame.RenderingTime - _lastStep).TotalMilliseconds;
+        _lastStep = frame.RenderingTime;
 
         // The icon's shadow, passing from the dock to the flyout once the icon has lifted.
         if (_takingShadow)
@@ -1355,6 +1625,13 @@ public sealed class GroupFlyout
 
         Draw();
         TellDockShadow();
+        if (WaveTrace.On)
+        {
+            WaveTrace.Event(string.Create(
+                System.Globalization.CultureInfo.InvariantCulture,
+                $"card step {Group.Id} open={_openness:F3} own={_ownShadow:F2} root={_root?.Opacity:F2} frame={frame.RenderingTime.TotalMilliseconds:F2}"));
+        }
+
         arrived?.Invoke();
     }
 
@@ -1372,7 +1649,8 @@ public sealed class GroupFlyout
     private void Draw()
     {
         if (_card is not { } card || _content is not { } content || _picture is not { } picture
-            || _face is not { } face || _shadow is not { } shadow || !Measure(out var place, out var icon))
+            || _face is not { } face || _well is not { } wellImage || _shadow is not { } shadow
+            || !Measure(out var place, out var icon))
         {
             return;
         }
@@ -1406,7 +1684,8 @@ public sealed class GroupFlyout
                 _clip.Rect.Width * scale,
                 _clip.Rect.Height * scale),
             corner * scale,
-            Smooth(open / TileWholeUntil));
+            Smooth(open / GroundBy),
+            nextFrame: _stepping);
 
         // The card's own shadow comes as the icon's goes, the one for the other: never neither.
         var own = Smooth(open / ShadowsCrossBy);
@@ -1417,12 +1696,15 @@ public sealed class GroupFlyout
 
         if (_backdrop is { } backdrop)
         {
-            backdrop.Opacity = Smooth(open / TileWholeUntil);
+            backdrop.Opacity = Smooth(open / GroundBy);
         }
 
         var tile = 1 - Smooth((open - TileWholeUntil) / (TileGoneBy - TileWholeUntil));
+        // The face over the way, the well by the icon, the one for the other.
+        var well = 1 - Smooth(open / WellUntil);
         picture.Opacity = tile;
-        face.Opacity = tile;
+        wellImage.Opacity = _wellGone ? 0 : well;
+        face.Opacity = tile * (1 - well);
         content.Opacity = Smooth((open - ContentFrom) / (ContentWholeBy - ContentFrom));
 
         // The tile's layers on the window as it is at the icon's size: the four icons where the
@@ -1436,8 +1718,126 @@ public sealed class GroupFlyout
             Canvas.SetTop(picture, window.Top - room - card.BorderThickness.Top);
             picture.Width = window.Width + (2 * room);
             picture.Height = window.Height + (2 * room);
+            Canvas.SetLeft(wellImage, Canvas.GetLeft(picture));
+            Canvas.SetTop(wellImage, Canvas.GetTop(picture));
+            wellImage.Width = picture.Width;
+            wellImage.Height = picture.Height;
             _faceBrush.StartPoint = new Point(0, window.Top - card.BorderThickness.Top);
             _faceBrush.EndPoint = new Point(0, window.Bottom - card.BorderThickness.Top);
+        }
+
+        DrawCarried(card, window, open, tile);
+    }
+
+    /// <summary>
+    /// Draws the carried icons for the openness the card is at: each that much of the way from
+    /// where the picture on the dock has it, on the card's window as it is at the icon's size, to
+    /// its tile's own icon — whole all the way, the one icon moving rather than two crossing.
+    /// </summary>
+    /// <param name="tile">How much of the tile's layers shows: the badge's share, which the icon in its place takes over.</param>
+    private void DrawCarried(Border card, Rect window, double open, double tile)
+    {
+        if (_carried.Count == 0 || _stage is not { } stage)
+        {
+            return;
+        }
+
+        // The picture's box, as the tile's layers place it (Draw), in the stage's own units.
+        var room = window.Width * GroupArt.ArtRoom;
+        var picture = new Rect(
+            window.Left - room - card.BorderThickness.Left,
+            window.Top - room - card.BorderThickness.Top,
+            window.Width + (2 * room),
+            window.Height + (2 * room));
+
+        foreach (var carried in _carried)
+        {
+            var from = new Rect(
+                picture.Left + (carried.Share.X * picture.Width),
+                picture.Top + (carried.Share.Y * picture.Height),
+                carried.Share.Width * picture.Width,
+                carried.Share.Height * picture.Height);
+            var to = carried.Tile is { ActualWidth: > 0 } target && PresentationSource.FromVisual(target) is not null
+                ? new Rect(target.TranslatePoint(new Point(0, 0), stage), new Size(target.ActualWidth, target.ActualHeight))
+                : from;
+
+            var image = carried.Image;
+            Canvas.SetLeft(image, from.Left + ((to.Left - from.Left) * open));
+            Canvas.SetTop(image, from.Top + ((to.Top - from.Top) * open));
+            image.Width = Math.Max(0, from.Width + ((to.Width - from.Width) * open));
+            image.Height = Math.Max(0, from.Height + ((to.Height - from.Height) * open));
+
+            // Out of the badge, as the badge goes; with no tile to go to, it goes with the picture.
+            var opacity = carried.FromMore ? 1 - tile : 1;
+            if (carried.Tile is null)
+            {
+                opacity *= tile;
+            }
+
+            // Faded on the way to a tile drawn faded, as one that cannot be opened is.
+            if (!carried.Launchable)
+            {
+                opacity *= 1 + ((UnopenableOpacity - 1) * open);
+            }
+
+            image.Opacity = opacity;
+        }
+    }
+
+    /// <summary>
+    /// Sets the icons to be carried over the card from the group's picture to its tiles, in place
+    /// of any carried before: the first four of what it holds — the fourth out of the badge, when
+    /// the picture has one in its place.
+    /// </summary>
+    private void CarryFrom(DockItem group)
+    {
+        if (_stage is not { } stage)
+        {
+            return;
+        }
+
+        foreach (var old in _carried)
+        {
+            stage.Children.Remove(old.Image);
+        }
+
+        _carried.Clear();
+        var total = group.Children.Count;
+        var places = GroupArt.IconPlaces(total);
+        for (var i = 0; i < total && i < GroupArt.Shown; i++)
+        {
+            var item = group.Children[i];
+            var image = new Image
+            {
+                Source = item.Icon,
+                Stretch = Stretch.Uniform,
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed
+            };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            stage.Children.Add(image);
+            _carried.Add(new Carried(
+                image,
+                i < _tileIcons.Count ? _tileIcons[i] : null,
+                GroupArt.ShareOf(i, total, item.Icon),
+                FromMore: i >= places,
+                item.IsLaunchable));
+        }
+    }
+
+    /// <summary>
+    /// Shows the carried icons over the card and holds the tiles' own out of sight, for the way
+    /// up or down — or, the card open, the tiles' own back and the carried ones gone.
+    /// </summary>
+    private void CarryIcons(bool carrying)
+    {
+        foreach (var carried in _carried)
+        {
+            carried.Image.Visibility = carrying ? Visibility.Visible : Visibility.Collapsed;
+            if (carried.Tile is { } tile)
+            {
+                tile.Opacity = carrying ? 0 : 1;
+            }
         }
     }
 
@@ -1475,8 +1875,7 @@ public sealed class GroupFlyout
     /// all of it until the icon has lifted, none while the card is out, and more of it again as
     /// the card, landed, fades off the icon.
     /// </summary>
-    private void TellDockShadow() =>
-        LeaveShadowOnDock(1 - (_ownShadow * (_landed ? _root?.Opacity ?? 0 : 1)));
+    private void TellDockShadow() => LeaveShadowOnDock(1 - _ownShadow);
 
     /// <summary>Tells the dock how much of the icon's shadow to draw, when that has changed.</summary>
     private void LeaveShadowOnDock(double amount)
@@ -1569,6 +1968,12 @@ public sealed class GroupFlyout
             face.Visibility = Visibility.Collapsed;
         }
 
+        if (_well is { } well)
+        {
+            well.Opacity = 0;
+            well.Visibility = Visibility.Collapsed;
+        }
+
         if (_shadow is { } shadow)
         {
             shadow.Opacity = ShadowOpen.Opacity;
@@ -1581,6 +1986,7 @@ public sealed class GroupFlyout
         content.Opacity = 1;
         picture.Opacity = 0;
         picture.Visibility = Visibility.Collapsed;
+        CarryIcons(false);
         card.Clip = null;
         card.RenderTransform = Transform.Identity;
         DrawSheetAtRest();
@@ -1599,6 +2005,272 @@ public sealed class GroupFlyout
         }
     }
 
+    /// <summary>The grid of the group's tiles; null for an empty group.</summary>
+    private UniformGrid? _grid;
+
+    /// <summary>Where the tile being dragged stood in the grid as the drag began; -1 while none is.</summary>
+    private int _sortFrom = -1;
+
+    /// <summary>How long the tiles take to slide into their new places as one is sorted among them.</summary>
+    private const double SortSlideMs = 180;
+
+    /// <summary>
+    /// Sorts the tile being dragged out among the others, for the icon carried at
+    /// <paramref name="onScreen"/>, in device pixels: over the card, its faded tile moves to the
+    /// place under the pointer, the others sliding aside to make room; anywhere else, or for null,
+    /// it goes back to where it was. Letting go over the card leaves it there (<see cref="SortedTo"/>).
+    /// </summary>
+    /// <remarks>
+    /// Not while the group is scrolling under the icon (<see cref="ScrollWhileNearEdge"/>): the
+    /// icons passing under the pointer one after another each took the faded place in turn, and
+    /// the others slid about all the way (asked on 2026-11-30 to wait). It is sorted once the
+    /// scrolling stops, or where it is let go (<see cref="SortNow"/>).
+    /// </remarks>
+    public void SortAt(Point? onScreen)
+    {
+        _sortPointer = onScreen;
+        ScrollWhileNearEdge();
+        if (!_autoScrolling)
+        {
+            Sort();
+        }
+    }
+
+    /// <summary>
+    /// Stops any scrolling and sorts the icon where it is carried now: for letting go of it, which
+    /// may be while the group scrolls under it.
+    /// </summary>
+    public void SortNow()
+    {
+        StopAutoScroll();
+        Sort();
+    }
+
+    private void Sort()
+    {
+        if (_draggedTile is not { } tile || _grid is not { } grid || _sortFrom < 0)
+        {
+            return;
+        }
+
+        var to = _sortPointer is { } point && SortSlotAt(grid, point) is { } slot ? slot : _sortFrom;
+        var at = grid.Children.IndexOf(tile);
+        if (at >= 0 && at != to)
+        {
+            MoveTile(grid, tile, to);
+        }
+    }
+
+    /// <summary>The scrolling part of the card, for a group too long to show at once; null otherwise.</summary>
+    private ScrollViewer? _scroller;
+
+    /// <summary>Where the icon being sorted is carried, on screen in device pixels; null while it is not over the group.</summary>
+    private Point? _sortPointer;
+
+    /// <summary>Whether the group is scrolling by itself under an icon carried near its edge.</summary>
+    private bool _autoScrolling;
+
+    private TimeSpan _autoScrollLast;
+
+    /// <summary>How far in from the top and bottom of what scrolls an icon carried there scrolls it, in DIPs.</summary>
+    private const double AutoScrollZone = 40;
+
+    /// <summary>How fast it scrolls with the icon at the edge or past it, in DIPs a second.</summary>
+    private const double AutoScrollFastest = 700;
+
+    /// <summary>
+    /// How fast, in DIPs a second, a group scrolls under an icon carried <paramref name="y"/> DIPs
+    /// down from the top of what scrolls, <paramref name="viewport"/> high: up, as a negative, near
+    /// the top or above it; down near the bottom or below it; not at all between. Slowly at the
+    /// zone's inner edge, faster the nearer the edge, and fastest at it and past it — onto the
+    /// title or the footer.
+    /// </summary>
+    public static double AutoScrollSpeed(double y, double viewport)
+    {
+        if (viewport <= 0)
+        {
+            return 0;
+        }
+
+        var zone = Math.Min(AutoScrollZone, viewport / 3);
+        var depth = y < zone ? -(zone - y) / zone
+            : y > viewport - zone ? (y - (viewport - zone)) / zone
+            : 0;
+        depth = Math.Clamp(depth, -1, 1);
+        return Math.Sign(depth) * depth * depth * AutoScrollFastest;
+    }
+
+    /// <summary>How fast the group should scroll for the icon carried over it now, and only where there is more to show that way.</summary>
+    private double AutoScrollNow()
+    {
+        if (_draggedTile is null || _scroller is not { ScrollableHeight: > 0 } scroller || _sortPointer is not { } point
+            || PresentationSource.FromVisual(scroller) is null)
+        {
+            return 0;
+        }
+
+        var card = CardOnScreen;
+        if (card.IsEmpty || !card.Contains(point))
+        {
+            return 0;
+        }
+
+        var speed = AutoScrollSpeed(scroller.PointFromScreen(point).Y, scroller.ViewportHeight);
+        return (speed < 0 && scroller.VerticalOffset <= 0) || (speed > 0 && scroller.VerticalOffset >= scroller.ScrollableHeight)
+            ? 0
+            : speed;
+    }
+
+    /// <summary>
+    /// Scrolls the group frame by frame while an icon is carried near its top or bottom edge;
+    /// stops once it is not, or the end is reached. The icon is not sorted meanwhile (<see cref="SortAt"/>).
+    /// </summary>
+    private void ScrollWhileNearEdge()
+    {
+        if (AutoScrollNow() == 0)
+        {
+            StopAutoScroll();
+        }
+        else if (!_autoScrolling)
+        {
+            _autoScrolling = true;
+            _autoScrollLast = TimeSpan.Zero;
+            CompositionTarget.Rendering += AutoScrollStep;
+        }
+    }
+
+    private void AutoScrollStep(object? sender, EventArgs e)
+    {
+        if (e is not RenderingEventArgs frame || frame.RenderingTime == _autoScrollLast)
+        {
+            return;
+        }
+
+        var passed = _autoScrollLast == TimeSpan.Zero
+            ? FirstStepMs
+            : Math.Min(50, (frame.RenderingTime - _autoScrollLast).TotalMilliseconds);
+        _autoScrollLast = frame.RenderingTime;
+
+        var speed = AutoScrollNow();
+        if (speed == 0 || _scroller is not { } scroller)
+        {
+            StopAutoScroll();
+            return;
+        }
+
+        scroller.ScrollToVerticalOffset(Math.Clamp(scroller.VerticalOffset + (speed * passed / 1000), 0, scroller.ScrollableHeight));
+    }
+
+    private void StopAutoScroll()
+    {
+        if (_autoScrolling)
+        {
+            _autoScrolling = false;
+            CompositionTarget.Rendering -= AutoScrollStep;
+        }
+    }
+
+    /// <summary>
+    /// Where the tile being dragged now stands in the grid, when sorting has moved it from where
+    /// it was; null when it stands where it did, or nothing is being dragged.
+    /// </summary>
+    public int? SortedTo =>
+        _draggedTile is { } tile && _grid?.Children.IndexOf(tile) is { } at && at >= 0 && at != _sortFrom && _sortFrom >= 0
+            ? at
+            : null;
+
+    /// <summary>
+    /// The place in the grid under a point on screen, when it is on the card: the cell under it,
+    /// or the nearest one to it — the last, past the end of the icons.
+    /// </summary>
+    private int? SortSlotAt(UniformGrid grid, Point onScreen)
+    {
+        var card = CardOnScreen;
+        var count = grid.Children.Count;
+        if (card.IsEmpty || !card.Contains(onScreen) || count == 0 || grid.ActualWidth <= 0 || grid.ActualHeight <= 0
+            || PresentationSource.FromVisual(grid) is null)
+        {
+            return null;
+        }
+
+        // In a group that scrolls, a point over the title or the footer is taken for the nearest
+        // row in sight, not for one scrolled out of it.
+        var local = grid.PointFromScreen(onScreen);
+        if (_scroller is { ViewportHeight: > 0 } scroller && PresentationSource.FromVisual(scroller) is not null)
+        {
+            var inView = scroller.PointFromScreen(onScreen);
+            inView.Y = Math.Clamp(inView.Y, 0, scroller.ViewportHeight - 1);
+            local = scroller.TranslatePoint(inView, grid);
+        }
+
+        return SlotIn(local, new Size(grid.ActualWidth, grid.ActualHeight), grid.Columns, count);
+    }
+
+    /// <summary>
+    /// The place under <paramref name="local"/> in a grid of that size holding
+    /// <paramref name="count"/> in rows of <paramref name="columns"/>: the cell under it, the
+    /// nearest cell from outside the grid, and the last place from past the end of the icons.
+    /// </summary>
+    public static int SlotIn(Point local, Size grid, int columns, int count)
+    {
+        if (count <= 0 || grid.Width <= 0 || grid.Height <= 0)
+        {
+            return 0;
+        }
+
+        columns = Math.Max(1, columns);
+        var rows = (int)Math.Ceiling(count / (double)columns);
+        var column = Math.Clamp((int)Math.Floor(local.X / (grid.Width / columns)), 0, columns - 1);
+        var row = Math.Clamp((int)Math.Floor(local.Y / (grid.Height / rows)), 0, rows - 1);
+        return Math.Min(count - 1, (row * columns) + column);
+    }
+
+    /// <summary>
+    /// Moves a tile to another place in the grid, the tiles it passes sliding from where they were
+    /// drawn to their new places — from wherever they were on the way, should they still be sliding.
+    /// </summary>
+    private static void MoveTile(UniformGrid grid, UIElement tile, int to)
+    {
+        var drawn = new Dictionary<UIElement, Point>();
+        foreach (UIElement child in grid.Children)
+        {
+            drawn[child] = child.TranslatePoint(new Point(0, 0), grid);
+        }
+
+        grid.Children.Remove(tile);
+        grid.Children.Insert(Math.Clamp(to, 0, grid.Children.Count), tile);
+        grid.UpdateLayout();
+
+        foreach (UIElement child in grid.Children)
+        {
+            if (!drawn.TryGetValue(child, out var was))
+            {
+                continue;
+            }
+
+            var slide = child.RenderTransform as TranslateTransform;
+            if (slide is null)
+            {
+                slide = new TranslateTransform();
+                child.RenderTransform = slide;
+            }
+
+            // Where it stands now without its slide, and so how far it has to come.
+            var now = child.TranslatePoint(new Point(0, 0), grid);
+            var fromX = was.X - (now.X - slide.X);
+            var fromY = was.Y - (now.Y - slide.Y);
+            if (Math.Abs(fromX) < 0.5 && Math.Abs(fromY) < 0.5)
+            {
+                continue;
+            }
+
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var duration = TimeSpan.FromMilliseconds(SortSlideMs);
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(fromX, 0, duration) { EasingFunction = ease });
+            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, duration) { EasingFunction = ease });
+        }
+    }
+
     /// <summary>
     /// The drag out of it is over: its tile comes back, and a click elsewhere closes it again.
     /// </summary>
@@ -1609,6 +2281,9 @@ public sealed class GroupFlyout
     public void EndDrag(bool tileBack = true)
     {
         _draggedOut = false;
+        _sortFrom = -1;
+        _sortPointer = null;
+        StopAutoScroll();
         SetOtherTilesDeaf(null, deaf: false);
 
         if (_draggedTile is { } tile)
@@ -1648,7 +2323,14 @@ public sealed class GroupFlyout
                 return null;
             }
 
-            return new Rect(near, far);
+            // The box the carried icon flies to, which it draws its icon inside of, set in from its
+            // edges as the dock sets its icons (DockItemVisual.IconInset): grown by as much, so the
+            // icon it draws lands on the tile's own at its size. Flown to the tile's icon itself,
+            // it landed a sixth smaller, and grew as the tile took over from it (recorded 2026-11-30).
+            var box = new Rect(near, far);
+            var grow = box.Width * DockItemVisual.IconInset / (1 - (2 * DockItemVisual.IconInset));
+            box.Inflate(grow, grow);
+            return box;
         }
     }
 
@@ -1758,9 +2440,12 @@ public sealed class GroupFlyout
             Group = group;
             if (_picture is { } picture)
             {
-                picture.Source = GroupArt.IconsOnly([.. group.Children.Select(child => child.Icon)]);
+                picture.Source = GroupArt.MoreOnly(group.Children.Count);
             }
 
+            CarryIcons(false);
+            CarryFrom(group);
+            CarryIcons(true);
             return;
         }
 
@@ -1795,7 +2480,18 @@ public sealed class GroupFlyout
 
     private Button? FirstTile { get; set; }
 
-    /// <summary>Shows the group's name as its title: clicked, it can be changed (<see cref="BeginRename"/>).</summary>
+    /// <summary>
+    /// How much nearer the card's top the title stands than the card's padding puts it, in DIPs —
+    /// the box its name is typed in with it — so it sits as a heading over the icons rather than
+    /// among them (asked for on 2026-11-30).
+    /// </summary>
+    private const double TitleRise = 4;
+
+    /// <summary>Shows the group's name as its title.</summary>
+    /// <remarks>
+    /// Not to be clicked to change the name, as Start's folders are: named once, as it is made
+    /// (<see cref="BeginRename"/>), a group keeps its name from then on — asked for on 2026-11-30.
+    /// </remarks>
     private void ShowTitle(string label)
     {
         _nameBox = null;
@@ -1804,31 +2500,18 @@ public sealed class GroupFlyout
             Text = label,
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(8, 2, 8, 8),
+            Margin = new Thickness(8, 2 - TitleRise, 8, 8),
             TextTrimming = TextTrimming.CharacterEllipsis,
             MaxWidth = MostColumns * TileWidth
         };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-
-        // As Start renames a folder: a click on its name. The pointer and a tip say so.
-        if (_canEdit)
-        {
-            title.Cursor = Cursors.IBeam;
-            title.ToolTip = Localizer.Get("Group.Rename");
-            title.MouseLeftButtonUp += (_, e) =>
-            {
-                e.Handled = true;
-                BeginRename();
-            };
-        }
-
         _titleHost.Content = title;
     }
 
     /// <summary>
     /// Puts the theme's own text box in the title's place and lettering, the name selected, to be
-    /// typed over. Enter keeps the name and leaves the flyout open; Escape puts the name back; a
-    /// click elsewhere keeps it as the flyout goes.
+    /// typed over: for a group just made, the one time it is named here. Enter keeps the name and
+    /// leaves the flyout open; Escape puts the name back; a click elsewhere keeps it as the flyout goes.
     /// </summary>
     private void BeginRename()
     {
@@ -1842,7 +2525,7 @@ public sealed class GroupFlyout
             Text = Group.Label,
             FontSize = 14,
             FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(4, 0, 4, 8),
+            Margin = new Thickness(4, -TitleRise, 4, 8),
             MinWidth = 2 * TileWidth,
             MaxWidth = MostColumns * TileWidth,
             MaxLength = PinnedAppSetting.MaxLabelLength
@@ -1913,9 +2596,117 @@ public sealed class GroupFlyout
         }
     }
 
+    /// <summary>How far in from the top and bottom of a scrolling group its icons fade out, in DIPs.</summary>
+    private const double ScrollFade = 28;
+
+    /// <summary>
+    /// Fades a scrolling group's icons out towards whichever of its top and bottom has more of
+    /// them past it, so they go under the edge rather than being cut off at it: each edge fades in
+    /// as the icons scroll away from it, and is sharp again at the end of the list. Only what
+    /// scrolls fades, not the scroll bar beside it.
+    /// </summary>
+    private static void FadeEdges(ScrollViewer scroller)
+    {
+        var top = new GradientStop(Colors.Black, 0);
+        var topIn = new GradientStop(Colors.Black, 0);
+        var bottomIn = new GradientStop(Colors.Black, 1);
+        var bottom = new GradientStop(Colors.Black, 1);
+        // Laid out in the shown part's own units, from the top of what shows to its foot. Relative
+        // to its box, as a brush is unless told otherwise, it was stretched over all that scrolls
+        // — the whole list, most of it out of sight — and neither edge of the window faded at all
+        // (recorded with a group of thirty, 2026-11-30).
+        var mask = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1),
+            GradientStops = { top, topIn, bottomIn, bottom }
+        };
+
+        static Color Showing(double past) =>
+            Color.FromArgb((byte)Math.Round(255 * (1 - Math.Clamp(past / ScrollFade, 0, 1))), 0, 0, 0);
+
+        void Update()
+        {
+            var height = scroller.ViewportHeight;
+            if (height <= 0)
+            {
+                return;
+            }
+
+            mask.EndPoint = new Point(0, height);
+            var share = Math.Min(0.5, ScrollFade / height);
+            topIn.Offset = share;
+            bottomIn.Offset = 1 - share;
+            top.Color = Showing(scroller.VerticalOffset);
+            bottom.Color = Showing(scroller.ScrollableHeight - scroller.VerticalOffset);
+        }
+
+        // On the part that shows what scrolls, so the scroll bar beside it stays whole — found
+        // once the scroller has its template, which it may take only as it is laid out.
+        void Mask()
+        {
+            if (scroller.Template?.FindName("PART_ScrollContentPresenter", scroller) is UIElement shown
+                && shown.OpacityMask != mask)
+            {
+                shown.OpacityMask = mask;
+            }
+
+            Update();
+        }
+
+        scroller.ScrollChanged += (_, _) => Mask();
+        scroller.SizeChanged += (_, _) => Mask();
+        scroller.Loaded += (_, _) => Mask();
+        if (scroller.ApplyTemplate())
+        {
+            Mask();
+        }
+    }
+
+    /// <summary>The scrolling part of an open group's card, for the tests; null for a group that does not scroll.</summary>
+    public ScrollViewer? Scroller => _content is { } content ? FindScroller(content) : null;
+
+    private static ScrollViewer? FindScroller(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ScrollViewer found)
+            {
+                return found;
+            }
+
+            if (FindScroller(child) is { } deeper)
+            {
+                return deeper;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The card's footer: how many items the group holds, small and quiet under its icons, in
+    /// line with the title over them. Not on an empty group, whose hint says as much.
+    /// </summary>
+    private static TextBlock Footer(int count)
+    {
+        var footer = new TextBlock
+        {
+            Text = Localizer.Format("Group.Count", count),
+            FontSize = 12,
+            Margin = new Thickness(8, 8, 8, -2),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        footer.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        return footer;
+    }
+
     private UIElement Build(DockItem group, bool naming)
     {
-        var content = new StackPanel();
+        // As wide as two icons at the least, an empty group too.
+        var content = new StackPanel { MinWidth = FewestColumns * TileWidth };
 
         if (_titleHost.Parent is Panel old)
         {
@@ -1924,11 +2715,14 @@ public sealed class GroupFlyout
 
         content.Children.Add(_titleHost);
         ShowTitle(group.Label);
+        _tileIcons.Clear();
         if (naming)
         {
             BeginRename();
         }
 
+        _grid = null;
+        _scroller = null;
         if (group.Children.Count == 0)
         {
             var hint = new TextBlock
@@ -1945,6 +2739,7 @@ public sealed class GroupFlyout
         {
             var columns = ColumnsFor(group.Children.Count);
             var grid = new UniformGrid { Columns = columns };
+            _grid = grid;
             foreach (var child in group.Children)
             {
                 var tile = Tile(child);
@@ -1964,7 +2759,7 @@ public sealed class GroupFlyout
                 // column's tiles, hard against their icons; so the icons stop short of it, and
                 // the scrolling part reaches out into the card's own padding to carry it there.
                 grid.Margin = new Thickness(0, 0, ScrollBarLane, 0);
-                content.Children.Add(new ScrollViewer
+                var scroller = new ScrollViewer
                 {
                     Content = grid,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -1973,12 +2768,17 @@ public sealed class GroupFlyout
                     Focusable = false,
                     MaxHeight = row * MostRows,
                     Margin = new Thickness(0, 0, -ScrollBarReach, 0)
-                });
+                };
+                FadeEdges(scroller);
+                _scroller = scroller;
+                content.Children.Add(scroller);
             }
             else
             {
                 content.Children.Add(grid);
             }
+
+            content.Children.Add(Footer(group.Children.Count));
         }
 
         // The tile, as layers of the card for while it is the icon's size: the tile's pale face
@@ -1995,17 +2795,30 @@ public sealed class GroupFlyout
         };
         var picture = new Image
         {
-            Source = GroupArt.IconsOnly([.. group.Children.Select(child => child.Icon)]),
+            Source = GroupArt.MoreOnly(group.Children.Count),
             Stretch = Stretch.Fill,
             IsHitTestVisible = false,
             Visibility = Visibility.Collapsed,
             Opacity = 0
         };
         RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+        var wellImage = new Image
+        {
+            Source = GroupArt.Empty,
+            Stretch = Stretch.Fill,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed,
+            Opacity = 0
+        };
+        RenderOptions.SetBitmapScalingMode(wellImage, BitmapScalingMode.HighQuality);
+        _well = wellImage;
 
         // On a canvas, which asks for no room: the picture is sized to the card, never the card
         // to the picture — a bitmap's own size would otherwise stretch the card as it shows.
-        var stage = new Canvas { Children = { picture } };
+        var stage = new Canvas { Children = { wellImage, picture } };
+        _stage = stage;
+        _carried.Clear();
+        CarryFrom(group);
 
         // The card's ground, for the way (_backdrop): at rest the card has it as its own.
         var backdrop = new Border { Visibility = Visibility.Collapsed };
@@ -2099,10 +2912,16 @@ public sealed class GroupFlyout
             root.MouseDown += (_, e) => OnClickBesideCard(root, e);
         }
 
-        // Rebuilt in place, it keeps the icon's corners it opened with.
+        // Rebuilt in place, it keeps the icon's corners it opened with; one that simply appears
+        // has the theme's.
         if (_corner > 0)
         {
-            root.Resources["OverlayCornerRadius"] = new CornerRadius(_corner);
+            SetCorners(root, _corner);
+        }
+        else
+        {
+            root.Resources["GroupTileCornerRadius"] = new CornerRadius(TileCornerFor(
+                root.TryFindResource("OverlayCornerRadius") is CornerRadius theme ? theme.TopLeft : 0));
         }
         root.PreviewKeyDown += (_, e) =>
         {
@@ -2192,16 +3011,23 @@ public sealed class GroupFlyout
         }
 
         _ = MorphFrom(new Rect(0, 0, 100, 140), new Rect(10, 10, 20, 20));
+
+        // A second sheet, for a group opening while the one beside it closes.
+        if (blurred && Sheet() is not null && _sheets.Count < 2)
+        {
+            MakeSheet();
+        }
     }
 
-    /// <summary>How many icons to a row: near square for a few, as many as fit for more.</summary>
+    /// <summary>How many icons to a row: never fewer than two, near square for a few, as many as fit for more.</summary>
     public static int ColumnsFor(int count) =>
-        Math.Clamp((int)Math.Ceiling(Math.Sqrt(Math.Max(1, count))), 1, MostColumns);
+        Math.Clamp((int)Math.Ceiling(Math.Sqrt(Math.Max(1, count))), FewestColumns, MostColumns);
 
     private Button Tile(DockItem item)
     {
         var icon = new Image { Source = item.Icon, Width = IconSize, Height = IconSize };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        _tileIcons.Add(icon);
 
         var name = new TextBlock
         {
@@ -2241,6 +3067,9 @@ public sealed class GroupFlyout
             Content = face
         };
         AutomationProperties.SetName(tile, item.Label);
+
+        // Ringed, as the theme rings what the keys are on — only once they are used (TileTemplate).
+        tile.SetResourceReference(FrameworkElement.FocusVisualStyleProperty, "DefaultControlFocusVisualStyle");
 
         // Into sight when the keys reach it, in a group that scrolls.
         tile.GotKeyboardFocus += (_, _) => tile.BringIntoView();
@@ -2313,6 +3142,7 @@ public sealed class GroupFlyout
             // button comes up, and stands faded where the icon was.
             _draggedOut = true;
             _draggedTile = tile;
+            _sortFrom = _grid?.Children.IndexOf(tile) ?? -1;
             tile.Opacity = DraggedTileOpacity;
             HoldOpen(true);
 
@@ -2347,9 +3177,15 @@ public sealed class GroupFlyout
 
     /// <summary>
     /// A tile: the icon and its name on nothing, lit in the theme's subtle fills under the pointer
-    /// and while pressed, as a flyout's entries are — rounded as the open group's card is, so the
-    /// lit tile echoes the card it stands on.
+    /// and while pressed, as a flyout's entries are — rounded to fit the open group's card
+    /// (<see cref="TileCornerFor"/>), so the lit tile echoes the card it stands on.
     /// </summary>
+    /// <remarks>
+    /// Not lit for having the focus: the group gives its first tile the focus as it opens, for the
+    /// keys, and a group opened with a click had that tile lit as if the pointer were on it. The
+    /// keys' focus is the theme's ring round the tile instead (<see cref="Tile"/>), which WPF
+    /// draws only while the keys are in use.
+    /// </remarks>
     private static readonly Lazy<ControlTemplate> TileTemplate = new(() => (ControlTemplate)XamlReader.Parse("""
         <ControlTemplate
             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -2358,15 +3194,12 @@ public sealed class GroupFlyout
             <Border
                 x:Name="Face"
                 Background="Transparent"
-                CornerRadius="{DynamicResource OverlayCornerRadius}"
+                CornerRadius="{DynamicResource GroupTileCornerRadius}"
                 Padding="{TemplateBinding Padding}">
                 <ContentPresenter HorizontalAlignment="Center" />
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Face" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
                     <Setter TargetName="Face" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">

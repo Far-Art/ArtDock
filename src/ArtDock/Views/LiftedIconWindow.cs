@@ -18,7 +18,7 @@ namespace ArtDock.Views;
 /// <remarks>
 /// <para>
 /// A window of its own because the dock's clips what it draws to itself, and it is only a slot
-/// wider than the bar. Made by hand, like <see cref="HandleWindow"/>, so its size is set in
+/// wider than the bar. Made by hand, like <see cref="BackdropWindow"/>, so its size is set in
 /// device pixels: the icon is as big as the dock's magnified one on the dock's display, and
 /// stays that size across a display of another scale, because <c>WM_DPICHANGED</c> is swallowed
 /// and what is drawn is stretched to whatever the window is (a <see cref="Viewbox"/>), whatever
@@ -46,6 +46,12 @@ public sealed class LiftedIconWindow : IDisposable
 
     /// <summary>How long an icon let go of short of <i>Remove</i> takes to fly home to its slot.</summary>
     private static readonly TimeSpan FlightTime = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// How long the icon, home, takes to fade off the one drawn there — once the display's frames
+    /// it waits for that one to be drawn have passed (<see cref="OnFlightFrame"/>).
+    /// </summary>
+    private static readonly Duration LandedFade = new(TimeSpan.FromMilliseconds(90));
 
     /// <summary>How far past the icon's edge the cloud reaches, as a share of the icon.</summary>
     private const double PoofMargin = 0.45;
@@ -305,13 +311,20 @@ public sealed class LiftedIconWindow : IDisposable
         }
 
         // Landed: the dock's icon is showing under this one. The window waits two of the
-        // display's frames for the dock to have drawn it before going, so there is no frame with
-        // neither; the two are the same picture in the same place meanwhile.
+        // display's frames for the dock to have drawn it, then fades off it, so there is no frame
+        // with neither; the two are the same picture in the same place meanwhile. Cut rather than
+        // faded, it went a frame before an open group had drawn its tile whole again under it —
+        // a group's window takes longer than the dock's to show a change — and the tile's faded
+        // place blinked through between the two (recorded 2026-11-30).
         if (_afterLanding >= 0)
         {
             if (_afterLanding-- == 0)
             {
-                Dispose();
+                _clock?.Dispose();
+                _clock = null;
+                var fade = new DoubleAnimation(0, LandedFade);
+                fade.Completed += (_, _) => Dispose();
+                _icon.BeginAnimation(UIElement.OpacityProperty, fade);
             }
 
             return;
@@ -363,7 +376,7 @@ public sealed class LiftedIconWindow : IDisposable
 
     private nint OnWindowMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
-        // Swallowed, as the handle's is: its size is the dock's to set, and WPF's handling of a
+        // Swallowed: its size is the dock's to set, and WPF's handling of a
         // move to a display of another scale would resize it by the ratio between the two.
         if (msg == NativeMethods.WM_DPICHANGED)
         {

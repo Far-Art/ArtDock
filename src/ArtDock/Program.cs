@@ -19,6 +19,10 @@ public static class Program
     [STAThread]
     public static void Main()
     {
+        // First, so that whatever takes the dock down from here on is written down for the
+        // next start to offer as a report. Nothing is caught: see CrashLog.
+        CrashLog.Install();
+
         // Here rather than in AppUpdater, because vpk checks, when it packages a release, that
         // Main is where this call is — and warns about anywhere else.
         VelopackApp.Build()
@@ -38,6 +42,10 @@ public static class Program
 
         // Before anything can be launched, and after Velopack's own launches have gone: what the
         // dock opens gets the user's environment, not whatever shell started the dock.
+        // A measuring run is asked for in the environment, which Adopt is about to replace: read first.
+        _ = Bench.On;
+        _ = WaveTrace.On;
+
         Interop.SignInEnvironment.Adopt();
 
         var app = new App();

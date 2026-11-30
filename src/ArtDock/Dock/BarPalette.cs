@@ -106,6 +106,108 @@ public static class BarPalette
         return Color.FromRgb(Mix(color.R, under.R), Mix(color.G, under.G), Mix(color.B, under.B));
     }
 
+    /// <summary>How opaque a light bar's rim is: its deep shade, at three tenths.</summary>
+    private const byte DarkRimAlpha = 0x4D;
+
+    /// <summary>How much of a light bar's own colour is left in its rim: a deep shade of it.</summary>
+    private const double RimShade = 0.3;
+
+    /// <summary>How opaque a dark bar's rim is: its lighter shade, at a half.</summary>
+    private const byte LitRimAlpha = 0x80;
+
+    /// <summary>How much lighter than a dark bar its rim's colour is, of the whole range of lightness.</summary>
+    private const double RimLift = 0.3;
+
+    /// <summary>The lightness, 0 to 1, above which a bar's rim is darker than the bar and not lighter.</summary>
+    public const double RimTurnsAt = 0.6;
+
+    /// <summary>
+    /// The rim for a bar painted in <paramref name="bar"/>: the bar's own colour, lighter on a
+    /// dark bar and deeper on a light one, laid over the fill — so it is of the bar's hue
+    /// whatever that is, and tells against the ground the bar would be lost on.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The rim is what gives the bar an edge where its fill does not: a dark bar is lost on a
+    /// dark desktop and a light one on a light desktop, so each gets the rim that tells there.
+    /// It was white for every bar of the dock's own colour until 2026-11-28, which on a pale
+    /// bar — the stock one is — over a pale wallpaper left no edge but the shadow's.
+    /// </para>
+    /// <para>
+    /// And for a bar that matches the taskbar it was the taskbar's own edge line, a mid grey at
+    /// four tenths, the same on every taskbar. On the neutral ones it reads as this does. On a
+    /// taskbar in the accent it is a grey line round a coloured bar — reported the same day as
+    /// a border that is always grey — so the matching bar takes the rim of its colour too.
+    /// </para>
+    /// <para>
+    /// By the colour alone, not by how opaque it is painted: what shows through a translucent
+    /// bar is the desktop's to decide, and the case a rim is for is the one where that is as
+    /// light, or as dark, as the bar's own colour. The lighter shade keeps the bar's hue and
+    /// saturation and is not a wash of white, which greys a colour as it lightens it.
+    /// </para>
+    /// </remarks>
+    public static Color Rim(Color bar)
+    {
+        if (Lightness(bar) > RimTurnsAt)
+        {
+            return Color.FromArgb(DarkRimAlpha, Shade(bar.R), Shade(bar.G), Shade(bar.B));
+        }
+
+        var (hue, saturation, lightness) = ToHsl(bar);
+        var lit = FromHsl(hue, saturation, Math.Min(1, lightness + RimLift));
+        return Color.FromArgb(LitRimAlpha, lit.R, lit.G, lit.B);
+    }
+
+    /// <summary>A colour as hue in sixths of a turn, 0 to 6, and saturation and lightness, 0 to 1.</summary>
+    private static (double Hue, double Saturation, double Lightness) ToHsl(Color color)
+    {
+        var r = color.R / 255.0;
+        var g = color.G / 255.0;
+        var b = color.B / 255.0;
+        var max = Math.Max(r, Math.Max(g, b));
+        var min = Math.Min(r, Math.Min(g, b));
+        var lightness = (max + min) / 2;
+        var chroma = max - min;
+        if (chroma <= 0)
+        {
+            return (0, 0, lightness);
+        }
+
+        var saturation = chroma / (1 - Math.Abs((2 * lightness) - 1));
+        var hue = max == r ? ((g - b) / chroma) % 6
+            : max == g ? ((b - r) / chroma) + 2
+            : ((r - g) / chroma) + 4;
+        return (hue < 0 ? hue + 6 : hue, Math.Min(1, saturation), lightness);
+    }
+
+    private static Color FromHsl(double hue, double saturation, double lightness)
+    {
+        var chroma = (1 - Math.Abs((2 * lightness) - 1)) * saturation;
+        var second = chroma * (1 - Math.Abs((hue % 2) - 1));
+        var (r, g, b) = hue switch
+        {
+            < 1 => (chroma, second, 0.0),
+            < 2 => (second, chroma, 0.0),
+            < 3 => (0.0, chroma, second),
+            < 4 => (0.0, second, chroma),
+            < 5 => (second, 0.0, chroma),
+            _ => (chroma, 0.0, second)
+        };
+
+        var floor = lightness - (chroma / 2);
+        return Color.FromRgb(Channel(r + floor), Channel(g + floor), Channel(b + floor));
+    }
+
+    private static byte Channel(double value) =>
+        (byte)Math.Round(Math.Clamp(value, 0, 1) * 255, MidpointRounding.AwayFromZero);
+
+    /// <summary>How light a colour reads, 0 to 1: its luma, by the weights of sRGB's primaries.</summary>
+    public static double Lightness(Color color) =>
+        ((0.2126 * color.R) + (0.7152 * color.G) + (0.0722 * color.B)) / 255;
+
+    private static byte Shade(byte channel) =>
+        (byte)Math.Round(channel * RimShade, MidpointRounding.AwayFromZero);
+
     /// <summary>Which way a gradient bar runs, from its first colour to its second.</summary>
     public enum GradientDirection
     {

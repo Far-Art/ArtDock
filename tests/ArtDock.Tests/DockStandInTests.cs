@@ -144,6 +144,38 @@ public class DockStandInTests
         Assert.Equal(bar.BarRect, bar.RenderedBarRect);
     });
 
+    /// <summary>
+    /// Handing the bar to the sheet, or taking it back, is announced as a change of shape is:
+    /// once the dock has drawn it, not as it is asked for — so the sheet takes the bar over on the
+    /// frame the dock stops drawing it, with no frame of neither and none of both.
+    /// </summary>
+    [Fact]
+    public void HandingTheBarOver_IsAnnounced_OnceItHasBeenDrawn() => OnStaThread(() =>
+    {
+        var bar = new DockBar(Tuned()) { Width = W, Height = H };
+        var announced = 0;
+        bar.BarRectChanged += (_, _) => announced++;
+
+        bar.SetItems([]);
+        bar.Measure(new Size(W, H));
+        bar.Arrange(new Rect(0, 0, W, H));
+        bar.UpdateLayout();
+        Pump(() => announced > 0);
+
+        foreach (var draws in new[] { false, true })
+        {
+            announced = 0;
+            bar.DrawsBar = draws;
+
+            Assert.Equal(0, announced);
+            Assert.Equal(!draws, bar.RenderedDrawsBar);
+
+            Pump(() => announced > 0);
+            Assert.True(announced > 0, "the hand-over was never announced");
+            Assert.Equal(draws, bar.RenderedDrawsBar);
+        }
+    });
+
     /// <summary>Runs the dispatcher — and with it the render loop — until something has happened, or two seconds.</summary>
     private static void Pump(Func<bool> done)
     {

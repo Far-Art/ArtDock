@@ -1,0 +1,17 @@
+# See bug.yml.
+name: Message
+description: Anything else you would like to say about ArtDock.
+labels: ["feedback"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Message
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: System
+      description: Filled in by ArtDock's Send feedback dialog, when its box is ticked.
+      render: text

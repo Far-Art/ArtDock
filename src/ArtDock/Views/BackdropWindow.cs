@@ -69,7 +69,8 @@ public sealed class BackdropWindow : IDisposable
     /// Whether the sheet draws a shadow round its shape, as the bar has: not for a sheet under
     /// something that casts its own.
     /// </param>
-    public BackdropWindow(Color? tint = null, bool shadow = true)
+    /// <param name="shadowAs">The shape of that shadow: the bar's when not given.</param>
+    public BackdropWindow(Color? tint = null, bool shadow = true, BarShadow.Profile? shadowAs = null)
     {
         Register();
 
@@ -99,7 +100,7 @@ public sealed class BackdropWindow : IDisposable
         // a rounded-rectangle clip of any radius; the accent policy blurs the whole window
         // rect and cannot be told otherwise — see DesktopComposition.
         _composition = CompositionBackdrop.TryCreate(
-            _hwnd, tint is { } wash ? Windows.UI.Color.FromArgb(wash.A, wash.R, wash.G, wash.B) : Tint);
+            _hwnd, tint is { } wash ? Windows.UI.Color.FromArgb(wash.A, wash.R, wash.G, wash.B) : Tint, shadowAs);
         if (_composition is not null)
         {
             _composition.ShowShadow(shadow);
@@ -149,14 +150,53 @@ public sealed class BackdropWindow : IDisposable
     public bool HasNativeShadow => _acrylic && _composition is null;
 
     /// <summary>
-    /// Shows the blur under the bar, or draws the bar without it — see
-    /// <see cref="CompositionBackdrop.ShowBlur"/>. False when this sheet cannot do what is asked:
-    /// the fallback only blurs, and cannot draw a bar without blurring under it.
+    /// How strong the shadow the sheet draws round the bar is, 0 to 1 — see
+    /// <c>DockBar.ShadowStrength</c>, which it must match. Nothing to do on the fallback path,
+    /// whose shadow is DWM's.
     /// </summary>
-    public bool ShowBlur(bool show) =>
-        _composition is { } composition ? composition.ShowBlur(show) : show;
+    public void SetShadowStrength(double strength) => _composition?.SetShadowStrength(strength);
 
     public bool IsVisible => _visible;
+
+    /// <summary>
+    /// Whether the sheet draws the bar — fill, rim and shadow — over its blur, or the blur alone
+    /// for the window in front to draw the bar on. Nothing to do on the fallback path, which only
+    /// ever blurs.
+    /// </summary>
+    public void ShowBar(bool show) => _composition?.ShowFace(show);
+
+    /// <summary>
+    /// Whether the bar the sheet draws is over the blur or over nothing. True when it is as
+    /// asked: never without the blur on the fallback path, which draws no bar, nor where the
+    /// shadow cannot be kept from under the bar — see <see cref="CompositionBackdrop.SetBlurred"/>.
+    /// </summary>
+    public bool SetBlurred(bool blurred) => _composition?.SetBlurred(blurred) ?? blurred;
+
+    /// <summary>
+    /// Shows the sheet straight under <paramref name="window"/>, in that window's band, in the
+    /// one step: <see cref="Show"/> puts it at the top of its band first, over the window it
+    /// belongs under, and a frame composed before it is put back under shows the blur over the
+    /// dock's icons.
+    /// </summary>
+    public void ShowUnder(nint window)
+    {
+        if (_disposed || _visible)
+        {
+            return;
+        }
+
+        if (window == 0)
+        {
+            Show();
+            return;
+        }
+
+        _visible = true;
+        NativeMethods.SetWindowPos(
+            _hwnd, window, 0, 0, 0, 0,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE
+                | NativeMethods.SWP_SHOWWINDOW);
+    }
 
     public nint Hwnd => _hwnd;
 
@@ -263,6 +303,7 @@ public sealed class BackdropWindow : IDisposable
         var toWindow = dock.TransformToAncestor(root);
         var scale = toDevice.M11;
         var radius = dock.RenderedBarRadius;
+        var corners = dock.RenderedBarCorners;
 
         Point ToWindow(Point point) => toDevice.Transform(toWindow.Transform(point));
 
@@ -289,7 +330,7 @@ public sealed class BackdropWindow : IDisposable
             var clad = Clad(scale);
             Paint(clad ? Colors.Transparent : dock.BarFill, dock.BarRim, clad ? null : dock.BarGradient);
             Span(spanLeft, spanRight, width);
-            Shape(topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, radius * scale, scale);
+            Shape(topLeft.X, topLeft.Y, bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y, radius * scale, scale, corners);
             return true;
         }
 
@@ -308,7 +349,8 @@ public sealed class BackdropWindow : IDisposable
             return false;
         }
 
-        var (insetX, insetY) = Inset(bar, radius);
+        (bar, var inside) = BarOutline.RoundedInside(bar, radius, corners);
+        var (insetX, insetY) = Inset(bar, inside);
         bar.Inflate(-insetX, -insetY);
         if (bar.Width <= 0 || bar.Height <= 0)
         {
@@ -324,9 +366,31 @@ public sealed class BackdropWindow : IDisposable
         return true;
     }
 
+    /// <summary>How far in from a display's edges a sheet laid over it stops (<see cref="ShortOfFullScreen"/>).</summary>
+    private const int FullScreenMargin = 1;
+
+    /// <summary>
+    /// A display's area, a pixel short of it all round: for a sheet laid over the display it is
+    /// on — under an open group, under a menu — which is to cover it all but must not seem to.
+    /// </summary>
+    /// <remarks>
+    /// Covering all of it, the sheet was taken by Windows for a program gone full-screen:
+    /// notifications were held back, and the taskbar showed its bell and changed its shade, for
+    /// as long as a group was open (reported 2026-11-30). What stands on the sheet never reaches
+    /// the display's outermost pixels.
+    /// </remarks>
+    internal static NativeMethods.NativeRect ShortOfFullScreen(NativeMethods.NativeRect display) => new()
+    {
+        Left = display.Left + FullScreenMargin,
+        Top = display.Top + FullScreenMargin,
+        Right = display.Right - FullScreenMargin,
+        Bottom = display.Bottom - FullScreenMargin
+    };
+
     /// <summary>
     /// Puts the sheet over an area of the screen, in device pixels, straight under a window
-    /// there: for a sheet that is not the dock's own — the one under an open group.
+    /// there: for a sheet that is not the dock's own — the one under an open group, or a menu.
+    /// Over a whole display, a pixel short of it (<see cref="ShortOfFullScreen"/>).
     /// </summary>
     /// <remarks>
     /// Only where the sheet can be cut to a shape (<see cref="DrawsBar"/>): the fallback blurs
@@ -382,6 +446,9 @@ public sealed class BackdropWindow : IDisposable
             return;
         }
 
+        // The sheet's material, where it has been given one — a menu's — and the blur alone
+        // otherwise, as under an open group.
+        Clad(scale);
         Shape(x, y, width, height, radius, scale);
         Fade(opacity);
     }
@@ -438,8 +505,40 @@ public sealed class BackdropWindow : IDisposable
         _span = null;
     }
 
+    /// <summary>
+    /// Adds the sheet's move to a batch of window moves (<c>BeginDeferWindowPos</c>), to go with
+    /// the dock's window in the one step. Returns the batch to go on with, or 0 if Windows
+    /// refused it — and then nothing in the batch has moved.
+    /// </summary>
+    /// <remarks>
+    /// For the dock's slide, where the two windows used to move by a call each: the dock's, and
+    /// then the sheet's as it heard of it. They were measured half a millisecond apart, which is
+    /// room for a frame to be composed between them — the bar a step behind its icons. Its size
+    /// is left as it is; <see cref="Follow"/>, after the batch, finds the sheet in place and
+    /// puts the shape back as after any other move.
+    /// </remarks>
+    public nint DeferMove(nint batch, int left, int top)
+    {
+        if (_disposed || batch == 0)
+        {
+            return batch;
+        }
+
+        batch = NativeMethods.DeferWindowPos(
+            batch, _hwnd, 0, left, top, 0, 0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
+        if (batch != 0)
+        {
+            (_left, _top) = (left, top);
+            _shaped = false;
+            _span = null;
+        }
+
+        return batch;
+    }
+
     /// <summary>The bar last drawn, so an unchanged one is not drawn again.</summary>
-    private (double X, double Y, double Width, double Height, double Radius, double Scale) _shape;
+    private (double X, double Y, double Width, double Height, double Radius, double Scale, BarCorners? Corners) _shape;
 
     private bool _shaped;
 
@@ -459,20 +558,22 @@ public sealed class BackdropWindow : IDisposable
     /// was composed by DWM whenever a frame fell between the two, and showed as a flash of the
     /// sheet at the full width of its window, far past the ends of the bar.
     /// </remarks>
-    private void Shape(double x, double y, double width, double height, double radius, double scale)
+    private void Shape(
+        double x, double y, double width, double height, double radius, double scale, BarCorners? corners = null)
     {
         // Re-applying the shape it already has re-composes the sheet for nothing, and this
         // runs on every frame of the settings dialog's demonstration wave as well as on
         // every tick of every slider.
         if (_shaped && Same(x, _shape.X) && Same(y, _shape.Y) && Same(width, _shape.Width)
-            && Same(height, _shape.Height) && Same(radius, _shape.Radius) && Same(scale, _shape.Scale))
+            && Same(height, _shape.Height) && Same(radius, _shape.Radius) && Same(scale, _shape.Scale)
+            && corners == _shape.Corners)
         {
             return;
         }
 
-        _shape = (x, y, width, height, radius, scale);
+        _shape = (x, y, width, height, radius, scale, corners);
         _shaped = true;
-        _composition?.SetShape(x, y, width, height, radius, scale);
+        _composition?.SetShape(x, y, width, height, radius, scale, corners);
     }
 
     /// <summary>The span last cut to, so an unchanged one is not set again.</summary>

@@ -89,6 +89,21 @@ public class WindowMaterialTests
     });
 
     /// <summary>
+    /// A dialog's title bar is drawn on what the dialog is on: no colour at all on the material,
+    /// which then shows there as it does below — Windows painted it a blue of its own while it
+    /// showed the accent on title bars — and the theme's plain colour off it.
+    /// </summary>
+    [Fact]
+    public void ADialogsTitleBar_HasNoColourOnTheMaterial_AndThePlainOneOffIt()
+    {
+        Assert.Null(WindowMaterial.CaptionFor(onMaterial: true, dark: true));
+        Assert.Null(WindowMaterial.CaptionFor(onMaterial: true, dark: false));
+
+        Assert.Equal(Color.FromRgb(0x20, 0x20, 0x20), WindowMaterial.CaptionFor(onMaterial: false, dark: true));
+        Assert.Equal(Color.FromRgb(0xF3, 0xF3, 0xF3), WindowMaterial.CaptionFor(onMaterial: false, dark: false));
+    }
+
+    /// <summary>
     /// The dock's own window and the menus' host are transparent on purpose. Given a background
     /// they would be a slab across the screen.
     /// </summary>

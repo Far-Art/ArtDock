@@ -76,23 +76,13 @@ public sealed partial class DockWindow : Window
     private Rect _display = Rect.Empty;
 
     /// <summary>
-    /// The usable part of that display, in physical pixels, as it was last placed — the handle
-    /// sits just above its bottom, which is the top of the taskbar.
+    /// The usable part of that display, in physical pixels, as it was last placed — what a
+    /// maximized window covers.
     /// </summary>
     private Rect _workArea = Rect.Empty;
 
     /// <summary>How many displays there were when the dock was last placed — see <see cref="KeepOnDisplay"/>.</summary>
     private int _displayCount;
-
-    /// <summary>
-    /// The scale of that display, for the handle's own dimensions. Taken from the display, not
-    /// from the dock's window, which is no guide to it while the dock is hidden — see
-    /// <see cref="MonitorDpi.ScaleAt"/>.
-    /// </summary>
-    private double _handleScale = 1;
-
-    /// <summary>The handle that marks the dock while it is out of sight; made the first time it is wanted.</summary>
-    private HandleWindow? _handle;
 
     /// <summary>The previews of a running app's windows, above its icon — see <see cref="WindowPreviews"/>.</summary>
     private WindowPreviews? _previews;
@@ -122,20 +112,8 @@ public sealed partial class DockWindow : Window
     private nint _asideFor;
 
     /// <summary>
-    /// True while the window in front has the whole of the dock's display — fullscreen, or a
-    /// program on the Exclusions page filling it — when the handle is not shown over it.
-    /// </summary>
-    private bool _fullscreenInFront;
-
-    /// <summary>
-    /// True while the dock is on screen and nothing of its bar can be seen, for the windows
-    /// lying over it — see <see cref="CheckSight"/>.
-    /// </summary>
-    private bool _outOfSight;
-
-    /// <summary>
     /// Set once the window has closed, so a late settings preview — the dialog closing after
-    /// the dock, on the way out — does not make a handle for a dock that is gone.
+    /// the dock, on the way out — does not rearrange windows for a dock that is gone.
     /// </summary>
     private bool _closed;
 
@@ -186,18 +164,15 @@ public sealed partial class DockWindow : Window
         _dock.PreferredSizeChanged += (_, _) => SizeToDock(_applied);
 
         // The acrylic sheet is a separate window, so it has to be told where the bar is
-        // every time the bar moves or changes width. So does the handle, which is placed under
-        // the bar — though only its resting shape, so a wave moves it not at all.
+        // every time the bar moves or changes width.
         _dock.BarRectChanged += (_, _) =>
         {
+            // The bar changes hands here, as the frame that handed it over reaches the screen:
+            // the sheet draws it from the frame the dock stops, and stops as the dock starts.
+            _backdrop?.ShowBar(!_dock.RenderedDrawsBar);
             SyncBackdrop();
-            SyncHandle();
         };
-        LocationChanged += (_, _) =>
-        {
-            SyncBackdrop();
-            SyncHandle();
-        };
+        LocationChanged += (_, _) => SyncBackdrop();
 
         // The sheet is the window's twin, so it follows a change of size as well as of place:
         // see BackdropWindow.Follow.
@@ -209,7 +184,6 @@ public sealed partial class DockWindow : Window
         ContentRendered += (_, _) =>
         {
             SyncBackdrop();
-            SyncHandle();
 
             // Showing a window puts it at the top of its band, over whatever is in front —
             // an excluded game included, which is what a dock restarted in the middle of one
@@ -237,6 +211,10 @@ public sealed partial class DockWindow : Window
         {
             WatchWinCtrl();
             _previews?.Poll(PreviewsAllowed());
+
+            // As often as the pointer is looked at, since an auto-hiding taskbar slides up over the
+            // dock as the pointer reaches the edge, and a window dragged onto the dock goes over it.
+            KeepOverTaskbar(thorough: false);
         };
 
         // A press that has become a drag is moving an icon, not choosing a window.
@@ -251,9 +229,15 @@ public sealed partial class DockWindow : Window
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
+        // Light and dark, the accent on the taskbar and transparency effects, as Windows writes
+        // them down — see FollowWindowsColours for why its announcements are not enough.
+        _coloursWatch = RegistryKeyWatch.Start(
+            Registry.CurrentUser, TaskbarColour.PersonalizeKey, () => Dispatcher.BeginInvoke(FollowWindowsColours));
+
         Closed += (_, _) =>
         {
             _closed = true;
+            _coloursWatch?.Dispose();
             EndKeyboard(giveBack: false);
             _keys?.Close();
             _hotkeys?.Dispose();
@@ -267,7 +251,6 @@ public sealed partial class DockWindow : Window
             _runningApps.Dispose();
             _backdrop?.Dispose();
             _binWatch?.Dispose();
-            _handle?.Dispose();
             _frontWatch.Stop();
             UnhookForeground();
         };
@@ -362,7 +345,7 @@ public sealed partial class DockWindow : Window
         // Not by an open group of its own, though: it reaches down over the group's place on the
         // dock, and counted, it switched the wave off while open and on again once it closed.
         var chrome = _chrome;
-        _dock.IsCoveredAt = (x, y) => !IsSettled || chrome.IsCoveredAt(x, y, OpenGroupWindow());
+        _dock.IsCoveredAt = (x, y) => !IsSettled || chrome.IsCoveredAt(x, y, IsGroupWindow);
 
         // Clicks have to come from the window procedure: the dock is deliberately
         // WS_EX_NOACTIVATE, and WPF does not route mouse input to a non-activating window.
@@ -370,22 +353,17 @@ public sealed partial class DockWindow : Window
         source.AddHook(OnWindowMessage);
         _autoHide = new AutoHideController(
             this, _chrome, () => _dock.IsDragging || _dock.IsPointerOverDock(), IsCovered, Raise, HoldAbove, Lower,
-            IsFullscreenAppInFront, RestingBarOnScreen);
+            IsFullscreenAppInFront, RestingBarOnScreen)
+        {
+            MoveTo = SlideTo
+        };
 
-        // The handle arrives as the dock slides away and goes as it slides back. Whether the
-        // dock can be seen is only asked of a dock that is on screen, so that is asked again
-        // too — a dock that has just arrived may have arrived under something.
         _autoHide.VisibilityChanged += (_, _) =>
         {
             // A dock hidden before its window first goes up is not slid away but put away, here
             // (AutoHideController.HasAppeared); one that slid has landed within a pixel of it.
             // First, so that what follows finds the dock where it is.
             KeepHiddenInPlace();
-
-            if (!CheckSight())
-            {
-                SyncHandle();
-            }
 
             // Previews over a dock on its way away would be left standing over nothing.
             if (!IsDockShown)
@@ -403,8 +381,7 @@ public sealed partial class DockWindow : Window
         };
 
         // What is in front is watched for as long as the dock is up, whatever the settings: the
-        // dock hides for anything that fills its display, and the handle comes up over it. The
-        // hook is out of context, so its callback arrives on this thread through the message
+        // dock hides for anything that fills its display. The hook is out of context, so its callback arrives on this thread through the message
         // loop, which is running by the time anything can change the foreground.
         _frontWatch.Start();
         HookForeground();
@@ -472,6 +449,7 @@ public sealed partial class DockWindow : Window
         // what the dock will let you do rather than about how it looks.
         _dock.ReorderEnabled = !settings.LockItemOrder;
         _dock.GroupDropEnabled = !settings.LockItemContents;
+        _dock.RemoveEnabled = !settings.LockItemContents;
 
         // The hotkeys in force, which the settings dialog previews like everything else — so a
         // new one can be tried before Save, and Cancel puts the old one back. Nothing is asked
@@ -496,16 +474,9 @@ public sealed partial class DockWindow : Window
             settings.HideDelayMs,
             animate: !settings.ReduceMotion && SystemParameters.ClientAreaAnimation);
 
-        // After auto-hide has been told: turning it off brings the dock back, and the handle
-        // goes with that — but turning the handle itself on or off changes nothing auto-hide
-        // hears about.
-        SyncHandle();
-
         // Last, after ApplyAlwaysOnTop has set the band: the list may have changed, and a
         // re-apply for any other reason — a display change, a preview — must leave a dock that
-        // is standing aside where it is. It also asks again whether the dock can be seen, for
-        // the handle, which a change of display, of size or of the handle's own setting can
-        // each change.
+        // is standing aside where it is.
         CheckFront();
     }
 
@@ -522,7 +493,7 @@ public sealed partial class DockWindow : Window
         // Windows' transparency effects, which make the bar solid as No GPU does. Put on the
         // settings rather than read beside them, so every reading of the blur and the opacity in
         // force below — and the sheet's own, later — has it.
-        settings.WindowsTransparency = TransparencyEffects.Enabled;
+        settings.WindowsTransparency = TransparencyEffects.Enabled && !Bench.SolidBar;
 
         // The sheet is placed once, after both the row and the window have moved. Moving the
         // dock along its edge re-lays the row out inside the window and moves the window, and
@@ -530,6 +501,7 @@ public sealed partial class DockWindow : Window
         // position, which parked the blur a whole slider tick away from the bar for as long as
         // DWM took to compose the second.
         _holdBackdrop = true;
+        TaskbarMaterial? applying;
         try
         {
             // The icons at the size that fits the display, and as many of them as fit there —
@@ -541,6 +513,7 @@ public sealed partial class DockWindow : Window
             // as well: the bar is the taskbar's material then, drawn by the sheet, and what the
             // dock paints is only for where there is no sheet to draw it.
             var taskbar = settings.UseTaskbarColor ? TaskbarColour.Material() : (TaskbarMaterial?)null;
+            applying = taskbar;
             if (taskbar is { } material)
             {
                 var (colour, alpha) = settings.TaskbarPaint(material);
@@ -559,13 +532,15 @@ public sealed partial class DockWindow : Window
                     settings.GradientMidpoint);
             }
 
-            _dock.SetBarRim(taskbar is null ? DockBar.BarBorder : TaskbarMaterial.Stroke);
-            _dock.IconShadows = settings.CastsIconShadows;
+            _dock.IconShadows = settings.CastsIconShadows && !Bench.NoIconShadows;
+            // A measuring run sets its own, the full rate included.
+            _dock.MaxFrameRate = Bench.On ? Bench.Fps : settings.MaxFrameRate;
 
             // Before the window is sized: a label in a bigger lettering needs more room above
             // the bar, which is the room SizeToDock gives it.
             _dock.SetLabelFont(settings.LabelFontFamily, settings.LabelFontSize, settings.LabelFontStyle);
-            ApplyBackdrop(settings.Blurs, settings.CastsBarShadow, taskbar, settings.NoGpu);
+            _dock.ShadowStrength = settings.BarShadowStrength;
+            ApplyBackdrop(settings.Blurs, sheet: !settings.NoGpu, settings.CastsBarShadow, taskbar);
 
             if (_previewing)
             {
@@ -585,8 +560,9 @@ public sealed partial class DockWindow : Window
 
         SyncBackdrop();
 
-        // The handle's width can follow the icon size, and its colour follows the bar's.
-        SyncHandle();
+        // Recorded once it is on the bar, not as it is read: a change of Windows' colours is
+        // compared with this, and an apply that did not get this far is then tried again.
+        _appliedMaterial = applying;
     }
 
     // ---- fitting the display -------------------------------------------------------------
@@ -880,31 +856,20 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>
-    /// The one colour nearest the bar's, for what has to be a plain colour — the handle, where
-    /// it cannot invert: the taskbar's solid colour when the bar matches the taskbar, and
-    /// otherwise the one that was chosen.
-    /// </summary>
-    private static string EffectiveBarColor(DockSettings settings) =>
-        settings.UseTaskbarColor
-            ? BarPalette.ToHex(TaskbarColour.Material().Solid)
-            : settings.BarColor;
-
-    /// <summary>
-    /// Brings the sheet up — blurring under the bar, or drawing the bar alone — or takes it down.
+    /// Brings the acrylic sheet up or takes it down, and has it blur or not.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Since 2026-11-22 the sheet draws the bar with the blur off too, asked for: the compositor
-    /// blends a gradient across the bar at the precision the display composes in — ten bits a
-    /// channel and more under Windows' advanced colour — where WPF draws it in eight, which can
-    /// band a gentle fade across a wide bar. Only under No GPU, or where the sheet cannot draw
-    /// the bar without its blur, does the dock draw it, as it did before.
+    /// The sheet draws the bar whenever it can, the blur on or off: turning the blur off or on
+    /// is then the sheet showing its blur or not, under the same bar, and nothing changes hands.
+    /// When the dock took the bar back for the blur off, the hand-over was seen as a blink,
+    /// however it was timed — see <see cref="CompositionBackdrop.SetBlurred"/>. The dock draws
+    /// the bar itself only under No GPU, which keeps the compositor out of it, and where the
+    /// sheet cannot draw a bar at all, the fallback's blur being all it has.
     /// </para>
     /// <para>
-    /// The sheet is created the first time it is asked for rather than at startup, so a dock
-    /// under No GPU never makes a second window at all. Once made it is hidden rather than
-    /// destroyed, because building it again costs a DWM round trip and the setting is a toggle
-    /// people flip while watching the dock.
+    /// Once made the sheet is hidden rather than destroyed, because building it again costs a
+    /// DWM round trip and No GPU is a setting people flip while watching the dock.
     /// </para>
     /// <para>
     /// Taken down, it is not hidden at once: it has been drawing the bar, and the dock takes
@@ -923,22 +888,11 @@ public sealed partial class DockWindow : Window
     /// The taskbar's material, for the sheet to draw as the bar while the bar matches the
     /// taskbar; null for the dock's own blur, under the bar's own colour.
     /// </param>
-    /// <param name="blur">Whether the bar is blurred: the sheet's blur under its face.</param>
-    /// <param name="noGpu">
-    /// Under No GPU the dock draws the bar itself, unblurred, as it always has: the sheet is
-    /// composition, which is the graphics card's.
-    /// </param>
-    private void ApplyBackdrop(bool blur, bool shadow, TaskbarMaterial? taskbar, bool noGpu)
+    /// <param name="blur">Whether the bar is blurred behind.</param>
+    /// <param name="sheet">Whether the sheet may draw the bar without the blur: not under No GPU.</param>
+    private void ApplyBackdrop(bool blur, bool sheet, bool shadow, TaskbarMaterial? taskbar)
     {
-        // The sheet draws the bar whether or not it blurs under it — the compositor blends a
-        // gradient as finely as the display can show, where WPF draws in eight bits — except
-        // under No GPU, or where it cannot draw the bar without its blur.
-        _sheetWanted = blur || !noGpu;
-        if (_sheetWanted && (_backdrop ??= MakeBackdrop()).ShowBlur(blur) is false)
-        {
-            _sheetWanted = false;
-        }
-
+        _sheetWanted = (blur || sheet) && SheetTakes(blur);
         if (!_sheetWanted)
         {
             _dock.DrawsShadow = shadow;
@@ -956,6 +910,9 @@ public sealed partial class DockWindow : Window
             return;
         }
 
+        // Shown with the blur alone while the dock is still drawing the bar on it, until the
+        // dock's frame without the bar is on the screen (BarRectChanged, above); and straight
+        // under the dock, not at the top of the band first.
         if (_backdrop is null)
         {
             return;
@@ -963,27 +920,49 @@ public sealed partial class DockWindow : Window
 
         if (!_backdrop.IsVisible)
         {
-            _backdrop.Show();
+            _backdrop.ShowBar(!_dock.RenderedDrawsBar);
+            _backdrop.ShowUnder(_chrome?.Hwnd ?? 0);
         }
 
-        // The taskbar's material is a blur, and is drawn only with one.
-        _backdrop.Material = blur ? taskbar : null;
+        _backdrop.Material = taskbar;
+
+        // The sheet draws the shadow the dock would have, at the strength the dock was given.
+        _backdrop.SetShadowStrength(_dock.ShadowStrength);
         SyncBackdrop();
     }
 
     /// <summary>
-    /// Whether the sheet is wanted under the dock — blurring, or drawing the bar alone — as the
-    /// settings in force last said (<see cref="ApplyBackdrop"/>).
+    /// True while the sheet is to be up, drawing the bar or blurring under it — as of the last
+    /// <see cref="ApplyBackdrop"/>.
     /// </summary>
     private bool _sheetWanted;
 
-    /// <summary>The sheet, made hidden; shown once it is known it can draw what is asked.</summary>
-    private BackdropWindow MakeBackdrop()
+    /// <summary>
+    /// Makes the sheet if there is none yet, and has it blur or not. True when it can be the bar
+    /// that way: blurred, always; unblurred, only where it draws the bar and can keep the shadow
+    /// from under it.
+    /// </summary>
+    private bool SheetTakes(bool blur)
     {
-        var backdrop = new BackdropWindow();
-        backdrop.SetTopmost(Topmost);
-        return backdrop;
+        if (_backdrop is null)
+        {
+            _backdrop = new BackdropWindow();
+            _backdrop.SetTopmost(Topmost);
+        }
+
+        if (!_backdrop.DrawsBar)
+        {
+            return blur;
+        }
+
+        return _backdrop.SetBlurred(blur) || blur;
     }
+
+    /// <summary>
+    /// The taskbar's material as this dock last applied it, or null while the bar does not match
+    /// the taskbar — what a change of Windows' colours is compared with.
+    /// </summary>
+    private TaskbarMaterial? _appliedMaterial;
 
     /// <summary>True while the sheet is waiting to be hidden — see <see cref="HideBackdropOnceDrawn"/>.</summary>
     private bool _backdropLeaving;
@@ -1021,7 +1000,7 @@ public sealed partial class DockWindow : Window
             CompositionTarget.Rendering -= OnRendering;
             _backdropLeaving = false;
 
-            // Unless the sheet was wanted again while it waited.
+            // Unless the sheet was wanted back while it waited.
             if (!_sheetWanted)
             {
                 _backdrop?.Hide();
@@ -1059,6 +1038,70 @@ public sealed partial class DockWindow : Window
 
         // Two shadows for one object is one too many.
         _dock.DrawsShadow = !backdrop.HasNativeShadow;
+    }
+
+    /// <summary>
+    /// Moves the dock's window to a top, in DIPs, and the sheet behind it in the same step —
+    /// one step of the slide (<see cref="AutoHideController.MoveTo"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The two windows used to move by a call each: WPF moved the dock's, and the sheet followed
+    /// from <c>LocationChanged</c>, half a millisecond later as measured. A frame composed
+    /// between the two shows the bar, which the sheet draws, a step of the slide behind its
+    /// icons. Here both go in one batch (<c>DeferWindowPos</c>), which Windows applies together,
+    /// and the sync that would have moved the sheet is held back until the batch is done:
+    /// the dock's window announces its move from inside it, before the sheet has been placed.
+    /// </para>
+    /// <para>
+    /// Where there is no sheet drawing the bar — the blur off, or the fallback, whose sheet is
+    /// no twin of this window — the dock moves alone, as it did.
+    /// </para>
+    /// </remarks>
+    private void SlideTo(double top)
+    {
+        if (_chrome is not { } chrome
+            || PresentationSource.FromVisual(this)?.CompositionTarget is not { } target
+            || !NativeMethods.GetWindowRect(chrome.Hwnd, out var at))
+        {
+            Top = top;
+            return;
+        }
+
+        // In the scale WPF has for this window, which is the one its own Top goes by.
+        var y = (int)Math.Round(top * target.TransformToDevice.M22);
+        if (y == at.Top)
+        {
+            return;
+        }
+
+        const uint flags = NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE;
+
+        if (_sheetWanted && !_backdropLeaving && _backdrop is { IsVisible: true, DrawsBar: true } backdrop)
+        {
+            var held = _holdBackdrop;
+            _holdBackdrop = true;
+            var moved = false;
+            try
+            {
+                var batch = NativeMethods.BeginDeferWindowPos(2);
+                batch = batch == 0 ? 0 : NativeMethods.DeferWindowPos(batch, chrome.Hwnd, 0, at.Left, y, 0, 0, flags);
+                batch = backdrop.DeferMove(batch, at.Left, y);
+                moved = batch != 0 && NativeMethods.EndDeferWindowPos(batch);
+            }
+            finally
+            {
+                _holdBackdrop = held;
+            }
+
+            if (moved)
+            {
+                SyncBackdrop();
+                return;
+            }
+        }
+
+        NativeMethods.SetWindowPos(chrome.Hwnd, 0, at.Left, y, 0, 0, flags);
     }
 
     /// <summary>
@@ -1130,6 +1173,7 @@ public sealed partial class DockWindow : Window
         if (floats)
         {
             _heldAbove = false;
+            _overTaskbar = false;
         }
 
         _backdrop?.SetTopmost(floats || _heldAbove);
@@ -1375,8 +1419,8 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>
-    /// Accepts files, and places such as This PC, dragged onto the dock, pinning them where
-    /// they were dropped.
+    /// Accepts files, places such as This PC, and apps out of the Start menu, dragged onto the
+    /// dock, pinning them where they were dropped.
     /// </summary>
     /// <remarks>
     /// Worth noting that this works at all: the dock is <c>WS_EX_NOACTIVATE</c>, which
@@ -1646,7 +1690,7 @@ public sealed partial class DockWindow : Window
         var pinned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _pins.SelectMany(EveryItem))
         {
-            if (PinnedAppsService.TargetKey(item.TargetPath) is { } existing)
+            if (DroppedItems.Key(item.TargetPath, item.Aumid) is { } existing)
             {
                 pinned.Add(existing);
             }
@@ -1662,7 +1706,7 @@ public sealed partial class DockWindow : Window
                 continue;
             }
 
-            if (PinnedAppsService.TargetKey(pin.TargetPath) is { } key && !pinned.Add(key))
+            if (DroppedItems.Key(pin.TargetPath, pin.Aumid) is { } key && !pinned.Add(key))
             {
                 duplicates++;
                 continue;
@@ -1949,7 +1993,7 @@ public sealed partial class DockWindow : Window
             return;
         }
 
-        var add = new MenuItem
+        var add = new MenuEntry
         {
             Header = Localizer.Get("Menu.Add"),
             Icon = MenuIcons.Glyph(MenuGlyph.Add)
@@ -2420,18 +2464,19 @@ public sealed partial class DockWindow : Window
     /// </remarks>
     private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
     {
-        if (e.Category == UserPreferenceCategory.General)
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color
+            or UserPreferenceCategory.VisualStyle)
         {
             // Compared with what this dock applied, not with what the reading was: of several
             // docks, only the first to hear it would see the reading change.
-            Dispatcher.Invoke(() =>
-            {
-                TransparencyEffects.Refresh();
-                if (_applied.WindowsTransparency != TransparencyEffects.Enabled)
-                {
-                    ApplyAppearance(_applied);
-                }
-            });
+            //
+            // The taskbar's material with it: light and dark, the accent, and whether the
+            // accent is shown on the taskbar are announced by the same broadcasts. The window
+            // procedure listens for them too, but this window has an owner — WPF's — and a
+            // broadcast was found not to reach an owned window here; SystemEvents hears them on
+            // an unowned window of its own. Read afresh and applied only if it differs, so a
+            // second delivery through the window procedure costs nothing.
+            Dispatcher.Invoke(FollowWindowsColours);
 
             return;
         }
@@ -2449,6 +2494,44 @@ public sealed partial class DockWindow : Window
                 ApplySettings(_applied);
             }
         });
+    }
+
+    /// <summary>What tells of Windows' colours being written down — see <see cref="FollowWindowsColours"/>.</summary>
+    private readonly RegistryKeyWatch? _coloursWatch;
+
+    /// <summary>
+    /// Reads Windows' transparency switch and the taskbar's material again, and re-applies the
+    /// appearance if either is no longer what this dock applied.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Asked from two sides. Windows announces a change of theme by broadcasts
+    /// (<see cref="OnUserPreferenceChanged"/>), and it also writes the change down, under one
+    /// registry key, which is watched (<see cref="RegistryKeyWatch"/>). The broadcasts alone
+    /// were not enough: on 2026-11-28 a dock matching the taskbar went dark with Windows and
+    /// stayed dark when Windows went light again — whatever it read at the announcements was
+    /// still the old theme, and nothing asked again. The key's own notice comes when the value
+    /// has changed, so what is read then is the new one.
+    /// </para>
+    /// <para>
+    /// Compared with what this dock applied, not with what the last reading was, so asking
+    /// twice costs a registry read and applies nothing.
+    /// </para>
+    /// </remarks>
+    private void FollowWindowsColours()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        TransparencyEffects.Refresh();
+        TaskbarColour.Invalidate();
+        if (_applied.WindowsTransparency != TransparencyEffects.Enabled
+            || (_applied.UseTaskbarColor && TaskbarColour.Material() != _appliedMaterial))
+        {
+            ApplyAppearance(_applied);
+        }
     }
 
     /// <summary>
@@ -2481,6 +2564,13 @@ public sealed partial class DockWindow : Window
     /// </summary>
     public void HoldRevealed(bool hold) => _autoHide?.HoldRevealed(hold);
 
+    /// <summary>Holds the dock up and, unless told not to, sweeps its wave, for a measuring run (<see cref="Bench"/>).</summary>
+    public void StartBench()
+    {
+        HoldRevealed(true);
+        _dock.PreviewSweep(Bench.Sweep);
+    }
+
     /// <summary>
     /// Puts the dock into the state the settings dialog wants: the wave up and moving, and
     /// the window held at a fixed size so dragging a slider does not resize it.
@@ -2493,11 +2583,6 @@ public sealed partial class DockWindow : Window
 
         // Takes up or releases the held size.
         SizeToDock(_applied);
-
-        // The handle is shown under the dock for as long as the dialog is open, so its width
-        // can be seen while it is being set — the dock is held up then, and the handle would
-        // otherwise never be on screen at the same time as the slider that sizes it.
-        SyncHandle();
     }
 
     /// <summary>True while the settings dialog is open and showing the dock off.</summary>
@@ -2539,8 +2624,7 @@ public sealed partial class DockWindow : Window
         // Raised on its own, the dock leaves the sheet where it was, under whatever it has
         // just risen above: the bar would be drawn over that window rather than over a blur.
         RestackBackdrop();
-        CheckSight();
-        KeepHandleOnTop();
+        KeepOverDock();
 
         return under;
     }
@@ -2559,7 +2643,7 @@ public sealed partial class DockWindow : Window
     /// <remarks>
     /// What a lift asks is covered; and, across, where the edge brings the dock up and the strip
     /// below a dock that is up keeps it there (<see cref="AutoHideController.IsUnderDock(double, Rect, Rect)"/>)
-    /// — as wide as the dock, measured as the handle's width is.
+    /// — as wide as the dock.
     /// </remarks>
     private Rect RestingBarOnScreen()
     {
@@ -2613,10 +2697,12 @@ public sealed partial class DockWindow : Window
             chrome.Hwnd, NativeMethods.HWND_TOPMOST, 0, 0, 0, 0,
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
 
+        // A lift's or a reveal's hold from here, even if the taskbar's had the dock up already:
+        // the window in front does not take it back (KeepOverTaskbar), the pointer leaving does.
         _heldAbove = true;
+        _overTaskbar = false;
         RestackBackdrop();
-        CheckSight();
-        KeepHandleOnTop();
+        KeepOverDock();
     }
 
     /// <summary>Lets go of a <see cref="HoldAbove"/>: both windows back to the ordinary band.</summary>
@@ -2628,6 +2714,7 @@ public sealed partial class DockWindow : Window
         }
 
         _heldAbove = false;
+        _overTaskbar = false;
 
         if (_backdrop is { IsVisible: true } backdrop && backdrop.Hwnd != 0)
         {
@@ -2663,6 +2750,14 @@ public sealed partial class DockWindow : Window
     /// </remarks>
     public void Lower(nint window)
     {
+        // Nothing to go back under, and the taskbar's hold would take the dock straight back into
+        // the band: kept there instead, so no frame shows the taskbar over it in between.
+        if (window == 0 && KeepsHoldForTaskbar())
+        {
+            CheckFront();
+            return;
+        }
+
         LetDown();
 
         if (_chrome is { } chrome && chrome.CanGoUnder(window))
@@ -2715,17 +2810,12 @@ public sealed partial class DockWindow : Window
     // ---- what is in front -----------------------------------------------------------------
 
     /// <summary>
-    /// Looks at what is in front of the dock's display, and puts the dock and its handle where
-    /// that wants them: away while a window fills the display, back once there is none, and the
-    /// handle over whatever is not fullscreen — a program on the Exclusions page included, which
-    /// counts only when it fills the display. The rules are
+    /// Looks at what is in front of the dock's display, and puts the dock where that wants it:
+    /// away while a window fills the display, and back once there is none. The rules are
     /// <see cref="DockFront"/>'s; this reads what they are asked and moves the windows they
     /// answer for.
     /// </summary>
-    /// <param name="foregroundChanged">
-    /// True when this is the foreground changing, which is when a window that floats may have
-    /// come up over the handle — see <see cref="HandleWindow.KeepOnTop"/>.
-    /// </param>
+    /// <param name="foregroundChanged">True when this is the foreground changing.</param>
     /// <remarks>
     /// <para>
     /// <b>The dock is not on top of anything that fills its display</b> — a game, a video, a
@@ -2769,7 +2859,6 @@ public sealed partial class DockWindow : Window
 
         // The taskbar, Alt+Tab, Start and the like come and go over whatever is in front, and
         // everything holds still for them — see ForegroundApp.IsPassingShellInFront.
-        var marked = false;
         if (!ForegroundApp.IsPassingShellInFront())
         {
             var excluded = IsFullscreenAppInFront();
@@ -2783,21 +2872,11 @@ public sealed partial class DockWindow : Window
             // listed program counts only when it fills the display.
             // And any other window filling this display, under a smaller one or left there while
             // the focus is on the other display — see ForegroundApp.AnyFilling.
-            var fill = excluded ? FrontFill.Fullscreen : ForegroundApp.Filling(_display, _workArea);
-            if (fill == FrontFill.None)
-            {
-                fill = ForegroundApp.AnyFilling(_display, _workArea);
-            }
+            var filled = excluded
+                || ForegroundApp.Filling(_workArea)
+                || ForegroundApp.AnyFilling(_display, _workArea);
 
-            var action = DockFront.Decide(excluded, filledInFront: fill != FrontFill.None);
-
-            // Before the dock is moved, since its sliding away is what brings the handle up, and
-            // the handle reads this to know whether it may.
-            var fullscreen = fill == FrontFill.Fullscreen;
-            marked = fullscreen != _fullscreenInFront;
-            _fullscreenInFront = fullscreen;
-
-            switch (action)
+            switch (DockFront.Decide(excluded, filled))
             {
                 // Not every look: these come round every quarter of a second for as long as the
                 // window is in front, a dock brought up over it at the edge included, and closing
@@ -2827,33 +2906,31 @@ public sealed partial class DockWindow : Window
             }
         }
 
-        if (!CheckSight() && marked)
-        {
-            SyncHandle();
-        }
-
         // A click anywhere else changes the foreground, and is the dock's only word of it.
         if (foregroundChanged)
         {
             _previews?.ForegroundChanged();
         }
 
-        KeepHandleOnTop(overOthers: foregroundChanged);
+        KeepOverTaskbar(thorough: true);
+        KeepOverDock();
         KeepHiddenInPlace();
     }
 
-    /// <summary>
-    /// Keeps the handle at the top of the topmost band, over the dock's own windows as well as
-    /// everything else — see <see cref="HandleWindow.KeepOnTop"/>.
-    /// </summary>
-    /// <remarks>
-    /// Asked by every look at what is in front, and straight after the dock puts itself at the
-    /// top of the band — a raise or a hold — since that lands it over the handle, and the
-    /// bar's shadow, which the dock draws in its own window, falls across the handle's strip.
-    /// The band changing with <em>Always on top</em> is covered by the look that every re-apply
-    /// of the settings ends with.
-    /// </remarks>
     /// <summary>The open group's window, or 0 while no group is open.</summary>
+    /// <summary>
+    /// Whether a window is one of the dock's groups': the open one, or one on its way down into
+    /// its icon as the next opens. The one going down reaches over the next group's place — its
+    /// window keeps room at the sides — and counted as covering the dock, it had the wave start
+    /// to fall flat under the group just opened, and come back up: the dock jumping at each
+    /// change of group, recorded frame by frame on 2026-11-30.
+    /// </summary>
+    private bool IsGroupWindow(nint window) =>
+        window != 0
+        && (window == OpenGroupWindow()
+            || _leavingGroups.Any(left => left.IsOpen
+                && PresentationSource.FromVisual(left.Popup.Child) is HwndSource source && source.Handle == window));
+
     private nint OpenGroupWindow() =>
         _flyout is { IsOpen: true } open && PresentationSource.FromVisual(open.Popup.Child) is HwndSource source
             ? source.Handle
@@ -2881,24 +2958,24 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    private void KeepHandleOnTop(bool overOthers = false)
+    /// <summary>
+    /// Keeps what stands over the dock — the window previews and an open group — over it.
+    /// </summary>
+    /// <remarks>
+    /// Asked by every look at what is in front, and straight after the dock puts itself at the
+    /// top of the band — a raise or a hold — since that lands it over them. The band changing
+    /// with <em>Always on top</em> is covered by the look that every re-apply of the settings
+    /// ends with.
+    /// </remarks>
+    private void KeepOverDock()
     {
-        ReadOnlySpan<nint> dock = [_chrome?.Hwnd ?? 0, _backdrop?.Hwnd ?? 0];
-
-        // The window previews too, which a raise of the dock would otherwise bury.
-        _previews?.KeepOnTop(dock);
+        // The window previews, which a raise of the dock would otherwise bury.
+        _previews?.KeepOnTop([_chrome?.Hwnd ?? 0, _backdrop?.Hwnd ?? 0]);
 
         // And an open group: the dock rising over it, as it does whenever the foreground changes —
         // opening one changes it — hid the foot of the card where it stands on the dock, and the
         // card going down into its place went behind the dock.
         KeepGroupOnTop();
-
-        if (_handle is not { } handle)
-        {
-            return;
-        }
-
-        handle.KeepOnTop(overOthers, dock);
     }
 
     /// <summary>
@@ -2970,6 +3047,274 @@ public sealed partial class DockWindow : Window
         ApplyAlwaysOnTop(_applied.AlwaysOnTop);
     }
 
+    // ---- over the taskbar -----------------------------------------------------------------
+
+    /// <summary>
+    /// True while a dock not set to float is in the topmost band all the same, held there to be
+    /// over the taskbar — the taskbar's hold, which the window in front takes back by coming over
+    /// the dock. Never true without <see cref="_heldAbove"/>; a lift's hold clears it.
+    /// </summary>
+    private bool _overTaskbar;
+
+    /// <summary>The taskbar last found on the dock's display, so the poll need not look again.</summary>
+    private nint _taskbar;
+
+    /// <summary>When the dock was last put back over the taskbar, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
+    private long _putOverTaskbar;
+
+    /// <summary>
+    /// Keeps the dock over the taskbar of its display — the bar's shadow, which falls on it, and
+    /// the whole dock while an auto-hiding taskbar is up under it — whether or not it is set to
+    /// float. Asked on 2026-11-30.
+    /// </summary>
+    /// <param name="thorough">
+    /// True from <see cref="CheckFront"/>, a few times a second, which may also take a dock not set
+    /// to float into the band; false from the poll, which only keeps it where it belongs there.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// The taskbar floats, and the z-order is one stack: a window that ordinary windows can come
+    /// over is under every window that floats, the taskbar included. So a dock not set to float
+    /// cannot be over the taskbar and under the windows over it at once — it is in the topmost
+    /// band while no window covers it, put straight over the taskbar there, under every other
+    /// window that floats, and leaves the band under the window in front the moment that comes
+    /// over it, as it would have come over a dock that does not float. Back out from under it, the
+    /// dock is taken into the band again, a few times a second, once nothing covers it.
+    /// </para>
+    /// <para>
+    /// Set to float, or held up by a lift, the dock is already in the band; all there is to do is
+    /// put it back over the taskbar after the taskbar comes forward — clicked, or sliding up as an
+    /// auto-hiding one does as the pointer reaches the edge — since it comes forward to the top of
+    /// the band. Straight over it, not to the top: what floats over the taskbar, its own previews
+    /// among them, floats over the dock as well.
+    /// </para>
+    /// <para>
+    /// Nothing while the dock stands aside for a program on the Exclusions page, which it is to be
+    /// under, nor while it is hidden, which there is nothing to see of.
+    /// </para>
+    /// </remarks>
+    private void KeepOverTaskbar(bool thorough)
+    {
+        if (_closed || _chrome is not { } chrome || _asideFor != 0
+            || _autoHide?.Visibility is DockVisibility.Hidden)
+        {
+            return;
+        }
+
+        var taskbar = Taskbars.On(chrome.Hwnd, ref _taskbar);
+        if (taskbar == 0)
+        {
+            return;
+        }
+
+        if (!WindowChrome.IsTopmostWindow(chrome.Hwnd))
+        {
+            // Only a dock not set to float is out of the band, and only one no window covers is
+            // taken into it — the taskbar passed over, which would otherwise count where an
+            // auto-hiding one comes up over the bar.
+            if (thorough && !_applied.AlwaysOnTop && !_heldAbove
+                && !chrome.IsCovered(RestingBarOnScreen(), passOver: taskbar))
+            {
+                HoldAbove();
+                _overTaskbar = true;
+                PutOver(taskbar, chrome);
+            }
+
+            return;
+        }
+
+        if (_overTaskbar && WindowInFrontOver(chrome) is { } window)
+        {
+            GiveWay(window, chrome);
+            return;
+        }
+
+        if (!Taskbars.IsAbove(taskbar, chrome.Hwnd))
+        {
+            return;
+        }
+
+        // The poll does not try again within a look of the front's after a move that did not take,
+        // so a taskbar that kept coming back over the dock would not be fought thirty times a second.
+        if (!thorough && System.Diagnostics.Stopwatch.GetElapsedTime(_putOverTaskbar) < TimeSpan.FromMilliseconds(250))
+        {
+            return;
+        }
+
+        PutOver(taskbar, chrome);
+    }
+
+    /// <summary>
+    /// True when the dock, held up by a lift that has nothing to go back under, is to stay in the
+    /// band for the taskbar — and if so, makes the hold the taskbar's, put straight over it.
+    /// </summary>
+    private bool KeepsHoldForTaskbar()
+    {
+        if (!_heldAbove || _applied.AlwaysOnTop || _asideFor != 0 || _chrome is not { } chrome)
+        {
+            return false;
+        }
+
+        var taskbar = Taskbars.On(chrome.Hwnd, ref _taskbar);
+        if (taskbar == 0 || WindowInFrontOver(chrome) is not null)
+        {
+            return false;
+        }
+
+        _overTaskbar = true;
+        PutOver(taskbar, chrome);
+        return true;
+    }
+
+    /// <summary>
+    /// The window in front, or the one it belongs to, when it lies over the dock as it would come
+    /// over a dock that does not float — null when it does not, or it is the shell's or this
+    /// program's own.
+    /// </summary>
+    /// <remarks>
+    /// The window it belongs to as well, since a dialog brought forward brings its owner with it:
+    /// a small one in the middle of the screen, over a window that reaches down over the dock.
+    /// </remarks>
+    private nint? WindowInFrontOver(WindowChrome chrome)
+    {
+        var front = WindowsApi.GetForegroundWindow();
+        if (front == 0 || ForegroundApp.IsShellOrDesktop(front))
+        {
+            return null;
+        }
+
+        WindowsApi.GetWindowThreadProcessId(front, out var process);
+        if (process == (uint)Environment.ProcessId)
+        {
+            return null;
+        }
+
+        var bar = RestingBarOnScreen();
+        var owner = NativeMethods.GetAncestor(front, NativeMethods.GA_ROOTOWNER);
+        if (owner != 0 && owner != front && chrome.WouldCover(owner, bar))
+        {
+            return owner;
+        }
+
+        return chrome.WouldCover(front, bar) ? front : null;
+    }
+
+    /// <summary>
+    /// Puts the dock, and the sheet behind it, straight over <paramref name="taskbar"/> — both in
+    /// one batch, so no frame has the bar on one side of the taskbar and its icons on the other.
+    /// </summary>
+    /// <remarks>
+    /// Under whatever is directly over the taskbar: that is a window that floats over it, and so
+    /// over the dock as well. The dock must be in the band already, since a window put under one
+    /// that floats is not said anywhere to be taken into the band by it.
+    /// </remarks>
+    private void PutOver(nint taskbar, WindowChrome chrome)
+    {
+        _putOverTaskbar = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var sheet = _backdrop is { IsVisible: true } backdrop ? backdrop.Hwnd : 0;
+        var after = NativeMethods.GetWindow(taskbar, NativeMethods.GW_HWNDPREV);
+
+        // Already straight over it: the dock, or the dock and then its sheet.
+        if (after == chrome.Hwnd
+            || (after != 0 && after == sheet && NativeMethods.GetWindow(sheet, NativeMethods.GW_HWNDPREV) == chrome.Hwnd))
+        {
+            return;
+        }
+
+        while (after != 0 && (after == chrome.Hwnd || after == sheet))
+        {
+            after = NativeMethods.GetWindow(after, NativeMethods.GW_HWNDPREV);
+        }
+
+        var insertAfter = after == 0 ? NativeMethods.HWND_TOPMOST : after;
+        const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+
+        // The sheet first and the dock second, both under the same window, leaves the dock over the
+        // sheet.
+        var batch = NativeMethods.BeginDeferWindowPos(sheet != 0 ? 2 : 1);
+        if (batch != 0 && sheet != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, sheet, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        if (batch != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, chrome.Hwnd, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        if (batch == 0 || !NativeMethods.EndDeferWindowPos(batch))
+        {
+            if (sheet != 0)
+            {
+                NativeMethods.SetWindowPos(sheet, insertAfter, 0, 0, 0, 0, flags);
+            }
+
+            NativeMethods.SetWindowPos(chrome.Hwnd, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        RestackBackdrop();
+        KeepOverDock();
+    }
+
+    /// <summary>
+    /// Takes the dock, and the sheet behind it, out of the band under <paramref name="window"/>,
+    /// which has come over it in front — the taskbar's hold given up, as a dock that does not
+    /// float would have been covered.
+    /// </summary>
+    /// <remarks>
+    /// Under it in the one batch, which also takes both out of the band: a window put under one
+    /// that does not float stops floating. Under a window that floats itself there is no place in
+    /// the band for a dock that does not float, and it goes to the top of the ordinary one, as it
+    /// would have been anyway.
+    /// </remarks>
+    private void GiveWay(nint window, WindowChrome chrome)
+    {
+        _heldAbove = false;
+        _overTaskbar = false;
+
+        var floats = WindowChrome.IsTopmostWindow(window);
+        var insertAfter = floats ? NativeMethods.HWND_NOTOPMOST : window;
+        var sheet = _backdrop is { IsVisible: true } backdrop ? backdrop.Hwnd : 0;
+        const uint flags = NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE;
+
+        var batch = NativeMethods.BeginDeferWindowPos(sheet != 0 ? 2 : 1);
+        if (batch != 0 && sheet != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, sheet, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        if (batch != 0)
+        {
+            batch = NativeMethods.DeferWindowPos(batch, chrome.Hwnd, insertAfter, 0, 0, 0, 0, flags);
+        }
+
+        var moved = batch != 0 && NativeMethods.EndDeferWindowPos(batch);
+
+        // Out of the band by hand if the batch did not do it, then under the window.
+        if (!moved || WindowChrome.IsTopmostWindow(chrome.Hwnd))
+        {
+            if (sheet != 0)
+            {
+                NativeMethods.SetWindowPos(sheet, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            }
+
+            NativeMethods.SetWindowPos(chrome.Hwnd, NativeMethods.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+            if (!floats && chrome.CanGoUnder(window))
+            {
+                if (sheet != 0)
+                {
+                    NativeMethods.SetWindowPos(sheet, window, 0, 0, 0, 0, flags);
+                }
+
+                chrome.GoUnder(window);
+            }
+        }
+
+        _backdrop?.SetTopmost(false);
+        RestackBackdrop();
+    }
+
     private void HookForeground()
     {
         if (_foregroundHook != 0)
@@ -2999,170 +3344,6 @@ public sealed partial class DockWindow : Window
 
         WindowsApi.UnhookWinEvent(_foregroundHook);
         _foregroundHook = 0;
-    }
-
-    // ---- the handle -----------------------------------------------------------
-
-    /// <summary>
-    /// Shows the handle while it has a dock out of sight to mark, and puts it under where that
-    /// dock will come up.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Called wherever the sheet behind the bar is synced — the bar changing shape, the window
-    /// moving, a settings change — whenever auto-hide moves the dock between shown and hidden,
-    /// and whenever the dock goes out of sight or comes back into it, or a fullscreen window
-    /// comes to the front or leaves it. Whether the dock can be seen is not
-    /// asked here but read from what <see cref="CheckSight"/> last found, since this runs far
-    /// too often for a walk of the windows. Most of those are nothing to the handle, so it is
-    /// cheap when there is no handle to show and does nothing when there is one already in
-    /// place: <see cref="HandleWindow"/> checks before it moves, fades or recolours anything, as
-    /// every window here must, since this runs on every frame of the dock's slide and of the
-    /// dialog's demonstration wave.
-    /// </para>
-    /// <para>
-    /// The settings in force, not the stored ones, so the dialog previews it like everything
-    /// else.
-    /// </para>
-    /// </remarks>
-    private void SyncHandle()
-    {
-        if (_closed)
-        {
-            return;
-        }
-
-        // A maximized window keeps it — the dock has hidden for that, and the edge brings it
-        // back up over it — and a fullscreen one does not, nor a program on the Exclusions page.
-        if (!MarksDock())
-        {
-            _handle?.Hide();
-            return;
-        }
-
-        // Nothing can be measured before the dock has been laid out — see SyncBackdrop.
-        if (PresentationSource.FromVisual(_dock) is null || _dock.ActualWidth <= 0 || _workArea.IsEmpty)
-        {
-            return;
-        }
-
-        // Only across: the dock's window is below the bottom of the screen while it is hidden,
-        // and on its way there or back, and neither is anything to the handle, which sits on the
-        // work area. The width comes through the same conversion as the sheet's, so a handle as
-        // wide as the dock is exactly as wide as the bar the sheet is cut to.
-        // And no wider than the display: the bar is cut off at its sides (DockBar.OnScreen).
-        var bar = _dock.RestingBarRect;
-        var bounds = DockHandle.Place(
-            Math.Max(_dock.PointToScreen(bar.TopLeft).X, _workArea.Left),
-            Math.Min(_dock.PointToScreen(bar.TopRight).X, _workArea.Right),
-            _workArea.Bottom,
-            _handleScale,
-            _applied.HandleMatchesDock,
-            _applied.HandleWidth);
-
-        _handle ??= new HandleWindow();
-        _handle.FadeInDuration = DockSlide.Duration(reveal: false, _applied.SlideSpeed);
-        _handle.SetLook(_applied.HandleInverts, fallback: BarPalette.Parse(EffectiveBarColor(_applied)));
-        _handle.Place(bounds);
-        _handle.Show();
-    }
-
-    /// <summary>
-    /// True when there is a dock for the handle to mark: it is asked for, and the dock is out of
-    /// sight — hidden as auto-hide hides it, or on screen under the windows in front — or the
-    /// settings dialog is open; and the window in front does not have the whole display —
-    /// fullscreen, or a program on the Exclusions page filling it. The rule is
-    /// <see cref="DockFront.Marks"/>'s.
-    /// </summary>
-    /// <remarks>
-    /// Whether auto-hide is on or not, since 2026-09-30. It used to mark only a dock that
-    /// auto-hide had put away, and the setting greyed out without it — but a dock hides for a
-    /// maximized or fullscreen window in front whatever the setting, and one that does not
-    /// float is out of sight under any window over it. Hidden counts when the dock hides itself
-    /// and was not put away from the tray. It only marks: the edge is what brings the dock up.
-    /// Since 2026-10-01 not over a fullscreen window, so as not to sit over a video; a dock
-    /// hidden for a maximized one is still marked.
-    /// </remarks>
-    private bool MarksDock() =>
-        _autoHide is { } autoHide
-        && DockFront.Marks(
-            _applied.ShowHandle,
-            _fullscreenInFront,
-            _previewing,
-            hides: autoHide.Hides && !autoHide.IsPutAway,
-            autoHide.Visibility,
-            _outOfSight);
-
-    /// <summary>
-    /// Asks again whether the dock can be seen, and brings the handle up to date if that has
-    /// changed.
-    /// </summary>
-    /// <returns>True when it changed, and the handle has been brought up to date.</returns>
-    /// <remarks>
-    /// <para>
-    /// Asked a few times a second by <see cref="CheckFront"/>, and straight after anything the
-    /// dock does to its own place in the z-order — a lift, a hold, a lowering — so the handle
-    /// goes as the dock comes up and returns as it goes back under, rather than up to a quarter
-    /// of a second later. Only of a dock that is shown, settled and wanting a handle: a dock on
-    /// its way somewhere is marked, or not, by auto-hide's own state, and a walk of the windows
-    /// above the dock is not paid for a handle that is turned off.
-    /// </para>
-    /// <para>
-    /// Out of sight means none of the bar can be seen, not some of it — see
-    /// <see cref="WindowChrome.IsHiddenAt"/>. A dock half under a window is plain to see, and
-    /// the pointer brings it up by going to the half that shows.
-    /// </para>
-    /// </remarks>
-    private bool CheckSight()
-    {
-        var outOfSight = !_closed
-            && _applied.ShowHandle
-            && _autoHide is { Visibility: DockVisibility.Shown }
-            && IsBarOutOfSight();
-
-        if (outOfSight == _outOfSight)
-        {
-            return false;
-        }
-
-        _outOfSight = outOfSight;
-        SyncHandle();
-        return true;
-    }
-
-    /// <summary>How many points along the bar are looked at to decide whether it can be seen.</summary>
-    private const int SightPoints = 5;
-
-    /// <summary>
-    /// True when nothing of the bar at rest can be seen, for the windows of other programs lying
-    /// over it.
-    /// </summary>
-    /// <remarks>
-    /// Points along its middle, spread evenly and kept off its ends: the ends are rounded, and
-    /// a window stopping just short of one would otherwise leave a sliver of dock that the point
-    /// under it calls covered.
-    /// </remarks>
-    private bool IsBarOutOfSight()
-    {
-        if (_chrome is not { } chrome)
-        {
-            return false;
-        }
-
-        var bar = RestingBarOnScreen();
-        if (bar.IsEmpty)
-        {
-            return false;
-        }
-
-        Span<Point> points = stackalloc Point[SightPoints];
-        var y = bar.Top + (bar.Height / 2);
-        for (var i = 0; i < SightPoints; i++)
-        {
-            points[i] = new Point(bar.Left + (bar.Width * (i + 0.5) / SightPoints), y);
-        }
-
-        return chrome.IsHiddenAt(points);
     }
 
     /// <summary>
@@ -3821,6 +4002,12 @@ public sealed partial class DockWindow : Window
     private GroupFlyout? _flyout;
 
     /// <summary>
+    /// Groups on their way down into their icons while another has opened in their place: left to
+    /// land, and turned back up should the pointer come back to one before it has.
+    /// </summary>
+    private readonly List<GroupFlyout> _leavingGroups = [];
+
+    /// <summary>
     /// An icon the pointer may rest on without the open group closing (<see cref="WatchGroupLeft"/>):
     /// one just let go on the dock from the group, under the pointer as it lands. Spared until
     /// the pointer is on it no longer.
@@ -3855,35 +4042,45 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    /// <summary>How long the pointer may rest on the dock's other icons before the open group closes.</summary>
-    private static readonly TimeSpan GroupLeftAfter = TimeSpan.FromMilliseconds(500);
-
     /// <summary>
-    /// Closes an open group once the pointer has gone on to another icon on the dock and not come
-    /// back up to the group within half a second (<see cref="GroupLeftAfter"/>): the group is left for
-    /// the dock, as a menu is when the pointer goes on to the next.
+    /// Closes an open group as soon as the pointer is on another icon on the dock: the group is
+    /// left for the dock, as a menu is when the pointer goes on to the next.
     /// </summary>
     /// <remarks>
-    /// The wait starts on the first look at another icon, and only the group itself — its
-    /// card, or its own place on the dock — calls it off; resting on the bar between icons does
-    /// not. Not while an icon is being dragged out of the group, nor once it is closing. Looked
-    /// for a few times a second rather than on every move, which is all half a second's grace needs.
+    /// <para>
+    /// Not on the bar between icons, nor on the group's own place, nor on its card or a little
+    /// round it; not while an icon is being dragged out of the group, nor once it is closing; and
+    /// not on an icon just let go on the dock from the group, until the pointer has left it.
+    /// </para>
+    /// <para>
+    /// At once, since 2026-11-30: half a second on another icon was asked for at first, and the
+    /// group stayed open over the dock while the pointer went on along it. Looked for on the dock's
+    /// own reading of the pointer (<see cref="DockBar.Polled"/>), every frame while its wave runs,
+    /// and on a timer of its own for while it does not.
+    /// </para>
     /// </remarks>
     private void WatchGroupLeft(GroupFlyout flyout)
     {
-        long? since = null;
-        var watch = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(60) };
-        watch.Tick += (_, _) =>
+        var watch = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+
+        void Stop()
+        {
+            watch.Stop();
+            _dock.Polled -= OnPolled;
+        }
+
+        void OnPolled(object? sender, EventArgs e) => Look();
+
+        void Look()
         {
             if (!ReferenceEquals(_flyout, flyout) || !flyout.IsOpen)
             {
-                watch.Stop();
+                Stop();
                 return;
             }
 
             if (flyout.IsClosing || _groupDrag is not null || !NativeMethods.GetCursorPos(out var cursor))
             {
-                since = null;
                 return;
             }
 
@@ -3896,32 +4093,107 @@ public sealed partial class DockWindow : Window
 
             if ((!card.IsEmpty && card.Contains(new Point(cursor.X, cursor.Y))) || OnGroupsPlace(flyout.Group))
             {
-                since = null;
                 return;
             }
 
-            // On another icon: the wait starts, if it has not — but not on one just let go there
-            // from the group, until the pointer has left it.
+            // On another icon — but not on one just let go there from the group, until the
+            // pointer has left it.
             var under = PointerOnDockWindow() ? _dock.ItemUnderCursor() : null;
             if (_groupLeftSpared is { } spared && under?.Id != spared)
             {
                 _groupLeftSpared = null;
             }
 
-            if (since is null && under is { IsSeparator: false } && under.Id != flyout.Group.Id
-                && under.Id != _groupLeftSpared)
+            if (under is { IsSeparator: false } && under.Id != flyout.Group.Id && under.Id != _groupLeftSpared)
             {
-                since = Environment.TickCount64;
-            }
+                // The group beside it on the dock, only once the pointer is well onto it: just
+                // over the line between the two, the wave held for the next stood on that line,
+                // and the least move back went over it again — the two groups trading places on
+                // every wobble, seen as the new one held up and the dock jumping (2026-11-30).
+                var next = AdjacentGroup(flyout, under);
+                if (next is not null && !WellOnto(next, flyout.Group))
+                {
+                    return;
+                }
 
-            if (since is { } started && Environment.TickCount64 - started >= GroupLeftAfter.TotalMilliseconds)
-            {
-                watch.Stop();
+                Stop();
+                WaveTrace.Event($"close {flyout.Group.Id} for {under.Id}{(next is null ? "" : " (next)")}");
                 flyout.Close();
+
+                // That one opens out of its icon at once, as a click on it would open it, while
+                // this one is still closing down into its own. Not at Input, below the frames:
+                // with both groups moving it waited a quarter of a second for a turn (recorded
+                // 2026-11-30).
+                if (next is not null)
+                {
+                    Dispatcher.BeginInvoke(
+                        () =>
+                        {
+                            if (_flyout is not { IsClosing: false } && _pins.Contains(next))
+                            {
+                                ShowGroup(next);
+                            }
+                        },
+                        DispatcherPriority.Normal);
+                }
             }
-        };
-        flyout.Closed += (_, _) => watch.Stop();
+        }
+
+        watch.Tick += (_, _) => Look();
+        _dock.Polled += OnPolled;
+        flyout.Closed += (_, _) => Stop();
         watch.Start();
+    }
+
+    /// <summary>
+    /// The group of the dock's that <paramref name="under"/> is, when it stands right beside the
+    /// open one on the dock — nothing between them, a separator included — and both open out of
+    /// their icons; null otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Asked for on 2026-11-30: the pointer gone on to it opens it at once, as the open one closes.
+    /// Only beside it: the pointer on its way to one further off crosses other icons, and the
+    /// group closes on the first of them. A glide of the open card over to the next group, as the
+    /// window previews glide, was built first and set aside the same day; then the next group
+    /// opened only once the first had landed, and that was too slow.
+    /// </remarks>
+    private DockItem? AdjacentGroup(GroupFlyout flyout, DockItem under)
+    {
+        if (!flyout.Morphs || _groupDrag is not null || !under.IsGroup
+            || _pins.FirstOrDefault(pin => pin.Id == under.Id) is not { IsGroup: true } next
+            || !ReferenceEquals(Shown(next), next))
+        {
+            return null;
+        }
+
+        var ids = _items.Select(item => item.Id).ToList();
+        var open = ids.IndexOf(flyout.Group.Id);
+        var other = ids.IndexOf(next.Id);
+        return open >= 0 && other >= 0 && Math.Abs(open - other) == 1 ? next : null;
+    }
+
+    /// <summary>
+    /// How far onto the group beside the open one the pointer must be for that one to open, as a
+    /// share of its place's width, from the side the open one is on.
+    /// </summary>
+    private const double OntoNextGroup = 0.25;
+
+    /// <summary>
+    /// Whether the pointer is on <paramref name="next"/>'s place by at least <see cref="OntoNextGroup"/>
+    /// of it, from the side <paramref name="open"/> is on; true when either place cannot be found.
+    /// </summary>
+    private bool WellOnto(DockItem next, DockItem open)
+    {
+        if (PresentationSource.FromVisual(_dock) is null || !NativeMethods.GetCursorPos(out var cursor)
+            || _dock.ItemBounds(next) is not { Width: > 0 } slot
+            || _dock.ItemBounds(_pins.FirstOrDefault(pin => pin.Id == open.Id) ?? open) is not { } from)
+        {
+            return true;
+        }
+
+        var x = _dock.PointFromScreen(new Point(cursor.X, cursor.Y)).X;
+        var onto = from.Left < slot.Left ? x - slot.Left : slot.Right - x;
+        return onto >= slot.Width * OntoNextGroup;
     }
 
     /// <summary>The open group's hold on its icon (<see cref="DockBar.FocusItem"/>).</summary>
@@ -4111,7 +4383,30 @@ public sealed partial class DockWindow : Window
     /// <param name="naming">Opened for a group just made, its title to be typed over (<see cref="GroupFlyout"/>).</param>
     private bool ShowGroup(DockItem group, Action<bool>? closed = null, bool naming = false)
     {
-        _flyout?.CloseNow();
+        WaveTrace.Event($"show {group.Id}");
+        // One on its way down into its icon is left to land there while this one opens — the
+        // group beside it, gone on to (WatchGroupLeft); anything else open goes at once.
+        if (_flyout is { IsOpen: true, Morphs: true, IsClosing: true } leaving)
+        {
+            _leavingGroups.Add(leaving);
+            _flyout = null;
+        }
+        else
+        {
+            _flyout?.CloseNow();
+        }
+
+        // This very group still on its way down, gone back to before it has landed: turned back up.
+        if (_leavingGroups.FirstOrDefault(left => left.Group.Id == group.Id && left.IsOpen) is { } back
+            && back.Reopen())
+        {
+            _leavingGroups.Remove(back);
+            _flyout = back;
+            NativeMethods.SetForegroundWindow(new WindowInteropHelper(_menus).Handle);
+            KeepGroupOnTop();
+            WatchGroupLeft(back);
+            return true;
+        }
 
         var shown = Shown(group);
         _previews?.Dismiss();
@@ -4166,7 +4461,7 @@ public sealed partial class DockWindow : Window
                 : new Int32Rect((int)reach.Left, (int)reach.Top, (int)Math.Ceiling(reach.Width), (int)Math.Ceiling(reach.Height)));
         };
         // The wave was let go as the closing began (Closing, below).
-        flyout.Landed += (_, _) => _dock.HideItem(null);
+        flyout.Landed += (_, _) => _dock.HideItem(group.Id, hidden: false);
 
         // Measured as it is drawn, at both ends of the way.
         flyout.IconOnScreen = () =>
@@ -4186,7 +4481,13 @@ public sealed partial class DockWindow : Window
         // As it starts to close, the wave is let go, and goes to the pointer while the card comes
         // down; the card is drawn against the icon's place on every frame, so it lands on the icon
         // wherever that has taken it.
-        flyout.Closing += (_, _) => _dock.HoldForGroup(null);
+        flyout.Closing += (_, _) =>
+        {
+            if (_flyout is null || ReferenceEquals(_flyout, flyout))
+            {
+                _dock.HoldForGroup(null);
+            }
+        };
 
         // A click on the group's place that the flyout, over it, took itself.
         flyout.PlaceClicked += (_, _) => ToggleGroup(flyout);
@@ -4233,11 +4534,17 @@ public sealed partial class DockWindow : Window
                 _flyout = null;
             }
 
+            _leavingGroups.Remove(flyout);
             if (morphs)
             {
-                _dock.HideItem(null);
-                _dock.ShadowOf(null, 1);
-                _dock.HoldForGroup(null);
+                _dock.HideItem(group.Id, hidden: false);
+                _dock.ShadowOf(group.Id, 1);
+
+                // Not the wave held for the group that opened as this one went down.
+                if (_flyout is null)
+                {
+                    _dock.HoldForGroup(null);
+                }
             }
 
             // Closed by a press still going on — a click elsewhere taken by the group itself, when
@@ -4323,7 +4630,7 @@ public sealed partial class DockWindow : Window
             yield break;
         }
 
-        var into = new MenuItem
+        var into = new MenuEntry
         {
             Header = Localizer.Get("Menu.MoveToGroup"),
             Icon = MenuIcons.Glyph(MenuGlyph.MoveToGroup)
@@ -4389,6 +4696,23 @@ public sealed partial class DockWindow : Window
             (group.Items ??= []).Add(pin);
         }
 
+        _settings.Save(settings);
+    }
+
+    /// <summary>Puts an item of a group at another place in it, by dragging it there in the open group.</summary>
+    private void SortInGroup(string groupId, string itemId, int index)
+    {
+        var settings = ContentsToSave();
+        if (settings.PinnedApps.Find(candidate => candidate.Id == groupId && candidate.IsGroup) is not { Items: { } items }
+            || items.FindIndex(pin => pin.Id == itemId) is not (>= 0 and var from)
+            || from == index)
+        {
+            return;
+        }
+
+        var pin = items[from];
+        items.RemoveAt(from);
+        items.Insert(Math.Clamp(index, 0, items.Count), pin);
         _settings.Save(settings);
     }
 
@@ -4607,6 +4931,10 @@ public sealed partial class DockWindow : Window
         _dock.ShowDropNotice(notice);
         _lifted?.SetArmed(drag.State == DragOffState.Armed);
 
+        // Over the group it came from, sorted among the others there; anywhere else, its place
+        // there kept for it as it was.
+        drag.Flyout?.SortAt(drag.State == DragOffState.Lifted ? point : null);
+
     }
 
     /// <summary>Lets go of the item dragged out of a group, doing what letting go there does — or nothing, when <paramref name="cancel"/>.</summary>
@@ -4648,6 +4976,20 @@ public sealed partial class DockWindow : Window
                 || drag.Slot is not null
                 || (drag.Into is { } elsewhere && elsewhere.Id != drag.Group.Id));
         var flies = !goesSomewhere && flyout is not null && _lifted is not null;
+
+        // Called off, it goes back to where it was in the group; let go over the group, it stays
+        // where sorting put it, kept once it has flown into its tile there.
+        if (cancel)
+        {
+            flyout?.SortAt(null);
+        }
+        else if (!goesSomewhere)
+        {
+            // Let go while the group scrolled under it, it is sorted where it was let go.
+            flyout?.SortNow();
+        }
+
+        var sortedTo = goesSomewhere ? null : flyout?.SortedTo;
         flyout?.EndDrag(tileBack: !flies);
 
         if (flies && flyout is not null && _lifted is { } homing)
@@ -4666,9 +5008,21 @@ public sealed partial class DockWindow : Window
                     {
                         _homing = null;
                     }
+
+                    // Saved once it has landed: saving rebuilds the open group, and the tile it
+                    // was flying into with it.
+                    if (sortedTo is { } to)
+                    {
+                        SortInGroup(drag.Group.Id, drag.Item.Id, to);
+                    }
                 });
             KeepGroupOnTop();
             return;
+        }
+
+        if (sortedTo is { } placed)
+        {
+            SortInGroup(drag.Group.Id, drag.Item.Id, placed);
         }
 
         if (!cancel && drag.State == DragOffState.Armed)
@@ -5118,9 +5472,6 @@ public sealed partial class DockWindow : Window
         _display = screen.Bounds;
         _workArea = screen.WorkArea;
         _displayCount = Screens.Count;
-        _handleScale = MonitorDpi.ScaleAt(
-            (int)(screen.Bounds.Left + (screen.Bounds.Width / 2)),
-            (int)(screen.Bounds.Top + (screen.Bounds.Height / 2)));
         var scale = _chrome is { } current
             ? MonitorDpi.ScaleForWindow(current.Hwnd)
             : VisualTreeHelper.GetDpi(this).DpiScaleX;

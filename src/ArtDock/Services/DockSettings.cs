@@ -679,6 +679,19 @@ public sealed class DockSettings
     public double BarRoundness { get; set; } = 0.40;
 
     /// <summary>
+    /// The shape of the bar's corners, by name: <c>Round</c> or <c>Beveled</c>. A string, as
+    /// <see cref="Edge"/> is, so the settings file stays readable; anything else reads as round.
+    /// </summary>
+    public string BarCorners { get; set; } = nameof(Dock.BarCorners.Round);
+
+    /// <summary>The corners as the dock understands them, defaulting to round.</summary>
+    [JsonIgnore]
+    public BarCorners CornerShape =>
+        Enum.TryParse<BarCorners>(BarCorners, ignoreCase: true, out var corners) && Enum.IsDefined(corners)
+            ? corners
+            : Dock.BarCorners.Round;
+
+    /// <summary>
     /// Whether a sheet of system acrylic sits behind the bar, blurring what is under it.
     /// </summary>
     /// <remarks>
@@ -687,6 +700,13 @@ public sealed class DockSettings
     /// better off without an empty window behind it.
     /// </remarks>
     public bool BlurBackground { get; set; } = true;
+
+    /// <summary>
+    /// How strong the bar's shadow is, 0 (none) to 1 (the strongest it gets): the opacity of the
+    /// shadow <see cref="BarShadow"/> lays out. A settings file from before it had no such property
+    /// and reads as the default.
+    /// </summary>
+    public double ShadowStrength { get; set; } = BarShadow.DefaultStrength;
 
     /// <summary>
     /// Whether each icon casts a faint shadow onto the bar, falling a little below it.
@@ -900,43 +920,9 @@ public sealed class DockSettings
     public int PreviewDelayMs { get; set; } = 150;
 
     /// <summary>
-    /// Whether a slim handle marks where the dock is while it cannot be seen — slid away by
-    /// auto-hide, or under the windows in front.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The phone's home indicator, on a desktop: a short bar just above the taskbar, under
-    /// where the dock will come up. A dock out of sight otherwise leaves no trace that it is
-    /// there at all. A mark and nothing more: resting the pointer on it brought the dock up
-    /// until 2026-09-30, and was taken away on request, so the edge is the one way up. It
-    /// floats over everything but the programs of <see cref="NoRevealApps"/>, which the dock
-    /// does not come up over. One hidden from the tray was put away on purpose, and is left
-    /// without one.
-    /// </para>
-    /// <para>
-    /// Off by default since 2026-11-22, asked for; on before then. Until 2026-09-30 it appeared
-    /// only with auto-hide on, and the name is from then. A settings file without the property
-    /// comes up without one.
-    /// </para>
-    /// </remarks>
-    public bool ShowHandle { get; set; }
-
-    /// <summary>
-    /// Whether the handle is as wide as the dock's bar, rather than <see cref="HandleWidth"/>.
-    /// </summary>
-    /// <remarks>
-    /// The width of its own is kept underneath, the way <see cref="BarColor"/> is under
-    /// <see cref="UseTaskbarColor"/>, so going back to it puts back the one that was chosen.
-    /// </remarks>
-    public bool HandleMatchesDock { get; set; } = true;
-
-    /// <summary>The handle's width in DIPs, when it is not the dock's.</summary>
-    public double HandleWidth { get; set; } = DockHandle.DefaultWidth;
-
-    /// <summary>
     /// The programs the dock stays down for: while one of them is in front and fills the
     /// dock's display, the dock is under it, holding the pointer against the edge neither
-    /// brings a hidden dock back nor lifts a covered one, and no handle is shown over it. While
+    /// brings a hidden dock back nor lifts a covered one. While
     /// one is in front at all, whatever its size and whichever display it is on, the dock lets
     /// go of its hotkeys, so their keys reach the program.
     /// </summary>
@@ -1091,7 +1077,79 @@ public sealed class DockSettings
     /// Forces magnification off regardless of the system animation setting. The system
     /// setting is honoured on its own; this is the explicit override.
     /// </summary>
+    /// <remarks>
+    /// Half of the Performance slider's lowest stop, Minimal, with <see cref="NoGpu"/>: the two
+    /// are set together, and a file with only one of them set is read as both
+    /// (<see cref="JoinMinimal"/>).
+    /// </remarks>
     public bool ReduceMotion { get; set; }
+
+    /// <summary>
+    /// The Performance slider's lowest stop, Minimal: no magnification (<see cref="ReduceMotion"/>)
+    /// and nothing drawn with a graphics card (<see cref="NoGpu"/>).
+    /// </summary>
+    [JsonIgnore]
+    public bool Minimal => ReduceMotion && NoGpu;
+
+    /// <summary>
+    /// Sets both halves of <see cref="Minimal"/> where a file has one: they were two settings
+    /// before the slider, and are one stop on it now. Returns true when it changed anything.
+    /// </summary>
+    /// <remarks>
+    /// Not by the version, which would keep a build from before the slider from reading the
+    /// file: both flags are ones it knows, and set together they still mean what they did.
+    /// </remarks>
+    public bool JoinMinimal()
+    {
+        if (ReduceMotion == NoGpu)
+        {
+            return false;
+        }
+
+        ReduceMotion = NoGpu = true;
+        return true;
+    }
+
+    /// <summary>The lowest <see cref="Performance"/> that still magnifies: about 30 frames a second.</summary>
+    public const int PerformanceLight = 1;
+
+    /// <summary>About 60 frames a second.</summary>
+    public const int PerformanceBalanced = 2;
+
+    /// <summary>Every frame the display shows.</summary>
+    public const int PerformanceFull = 3;
+
+    /// <summary>
+    /// How often the wave and the dock's own animations are drawn: <see cref="PerformanceFull"/>,
+    /// <see cref="PerformanceBalanced"/> or <see cref="PerformanceLight"/>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The System page's Performance slider, whose lowest stop is <see cref="Minimal"/> rather
+    /// than a value of this: no magnification and no graphics card are what those two flags
+    /// already meant, and leaving them the flags keeps every file meaning what it did — one with
+    /// either set opens the slider at its lowest stop, and a build from before the slider reads
+    /// the files this one writes. So the slider sets the flags at its lowest stop and this at the
+    /// others, and leaves this as it was at the lowest, which is where it comes back to.
+    /// </para>
+    /// <para>
+    /// Only the frame rate, because that was all the measuring found worth anything — see
+    /// <c>Dock.FramePacing</c>. Not per display: the dock is on one.
+    /// </para>
+    /// </remarks>
+    public int Performance { get; set; } = PerformanceFull;
+
+    /// <summary>
+    /// The most frames a second <see cref="Performance"/> allows, or 0 for every frame; a value
+    /// out of range, edited in by hand, is held to the nearest stop.
+    /// </summary>
+    [JsonIgnore]
+    public int MaxFrameRate => Math.Clamp(Performance, PerformanceLight, PerformanceFull) switch
+    {
+        PerformanceFull => 0,
+        PerformanceBalanced => 60,
+        _ => 30
+    };
 
     /// <summary>
     /// Whether the dock is drawn without a graphics card: for a virtual machine, a remote
@@ -1099,16 +1157,16 @@ public sealed class DockSettings
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The user's to turn on, and off unless they do. The dock decides it once only, on a first
+    /// The other half of the Performance slider's Minimal stop, with <see cref="ReduceMotion"/>.
+    /// The user's to choose, and off unless they do. The dock decides it once only, on a first
     /// run where WPF reports nothing to draw with (<see cref="AdoptNoGpu"/>), and says so; after
-    /// that the settings dialog only says when that is so and the box is not ticked. On, the dock is
+    /// that the settings dialog only says when that is so and the slider is above Minimal. On, the dock is
     /// drawn in software, with no Direct3D device at all (<see cref="SoftwareRendering"/>), and
     /// gives up what leans on the compositor: the blur behind the bar (<see cref="Blurs"/>),
-    /// the bar's translucency (<see cref="BarAlpha"/>), the handle's inversion
-    /// (<see cref="HandleInverts"/>) and the dialogs' Mica. And it draws less: neither the
+    /// the bar's translucency (<see cref="BarAlpha"/>) and the dialogs' Mica. And it draws
+    /// less: neither the
     /// bar nor the icons cast a shadow (<see cref="CastsBarShadow"/>,
-    /// <see cref="CastsIconShadows"/>). The wave itself stays, at the display's own pace —
-    /// <see cref="ReduceMotion"/> is beside it for a machine that cannot keep up even so.
+    /// <see cref="CastsIconShadows"/>).
     /// </para>
     /// <para>
     /// What it overrides is kept underneath, the way <see cref="BarColor"/> is under
@@ -1121,8 +1179,8 @@ public sealed class DockSettings
     public bool NoGpu { get; set; }
 
     /// <summary>
-    /// Turns <see cref="NoGpu"/> on for a dock starting for the first time on a machine with no
-    /// hardware to draw with. Returns true when it did, which is the caller's cue to say so.
+    /// Sets the dock to <see cref="Minimal"/> when it starts for the first time on a machine with
+    /// no hardware to draw with. Returns true when it did, which is the caller's cue to say so.
     /// </summary>
     /// <remarks>
     /// A first run only. A dock with a settings file has an owner, who has had the checkbox and
@@ -1137,7 +1195,7 @@ public sealed class DockSettings
             return false;
         }
 
-        NoGpu = true;
+        NoGpu = ReduceMotion = true;
         return true;
     }
 
@@ -1153,8 +1211,8 @@ public sealed class DockSettings
     /// <summary>
     /// Whether the bar is solid, with no blur behind it: under <see cref="NoGpu"/>, or with
     /// Windows' transparency effects off (<see cref="WindowsTransparency"/>) — where Windows makes
-    /// its own taskbar solid, and the dock's bar follows it. Only the bar: the shadows and the
-    /// handle's inversion are not transparency, and are No GPU's alone.
+    /// its own taskbar solid, and the dock's bar follows it. Only the bar: the shadows are not
+    /// transparency, and are No GPU's alone.
     /// </summary>
     [JsonIgnore]
     public bool SolidBar => NoGpu || !WindowsTransparency;
@@ -1193,6 +1251,10 @@ public sealed class DockSettings
     /// something: it sets how much of the grey comes through, where it used to set how much of
     /// the desktop did. Painted in the stored colour alone, a bar set up translucent was
     /// lighter solid than it had ever been seen.
+    /// <para>
+    /// Nor at the Performance slider's Light stop (<see cref="PerformanceLight"/>), which goes
+    /// without them too; the setting keeps its value underneath, as under No GPU.
+    /// </para>
     /// </remarks>
     public string BarPaint(string color) => BarPaint(color, BarOpacity);
 
@@ -1205,19 +1267,12 @@ public sealed class DockSettings
         : color;
 
     /// <summary>
-    /// Whether the handle shows what is behind it inverted, which takes reading the screen
-    /// under it, or takes the dock's colour — as it does under <see cref="NoGpu"/>.
-    /// </summary>
-    [JsonIgnore]
-    public bool HandleInverts => !NoGpu;
-
-    /// <summary>
     /// Whether the icons cast their shadows: asked for in <see cref="IconShadows"/>, and not
     /// ruled out by <see cref="NoGpu"/>, under which each would be one more picture to scale
     /// for every icon on every frame of the wave.
     /// </summary>
     [JsonIgnore]
-    public bool CastsIconShadows => IconShadows && !NoGpu;
+    public bool CastsIconShadows => IconShadows && !NoGpu && Math.Clamp(Performance, PerformanceLight, PerformanceFull) > PerformanceLight;
 
     /// <summary>
     /// Whether the bar casts its shadow: always, but under <see cref="NoGpu"/>.
@@ -1234,6 +1289,16 @@ public sealed class DockSettings
     /// </remarks>
     [JsonIgnore]
     public bool CastsBarShadow => !NoGpu;
+
+    /// <summary>
+    /// How strong the bar's shadow is drawn: <see cref="ShadowStrength"/>, kept to 0 to 1, and
+    /// nothing at all where <see cref="CastsBarShadow"/> rules the shadow out — the stored value
+    /// stays underneath, and comes back with it.
+    /// </summary>
+    [JsonIgnore]
+    public double BarShadowStrength => !CastsBarShadow
+        ? 0
+        : double.IsFinite(ShadowStrength) ? Math.Clamp(ShadowStrength, 0, 1) : BarShadow.DefaultStrength;
 
     // ---- contents ------------------------------------------------------------
 
@@ -1412,7 +1477,7 @@ public sealed class DockSettings
         size = Math.Clamp(double.IsFinite(size) ? size : IconSize, IconSizeMin, IconSizeMax);
         var gap = size * GapFraction;
 
-        return new DockMetrics
+        var metrics = new DockMetrics
         {
             BaseSize = size,
             MaxSize = size * Math.Clamp(MaxScale, ScaleMin, ScaleMax),
@@ -1423,8 +1488,14 @@ public sealed class DockSettings
             // rather than reshaping it.
             InfluenceRange = Neighbours * (size + gap),
             Gap = gap,
-            Roundness = Math.Clamp(BarRoundness, 0, 1)
+            Roundness = Math.Clamp(BarRoundness, 0, 1),
+            Corners = CornerShape
         };
+
+        // A bevel cuts into the room at the bar's ends, and more the deeper it is: given more,
+        // so the end icons keep clear of it. Set here, where everything about the bar's width —
+        // the layout, the window, the fit to the display — reads it from.
+        return metrics with { PaddingX = BarOutline.EndPadding(metrics) };
     }
 
 
@@ -1451,7 +1522,9 @@ public sealed class DockSettings
         CustomColors = [.. CustomColors],
         AppearancePresets = AppearancePresets?.Select(preset => preset.Copy()).ToList(),
         BarRoundness = BarRoundness,
+        BarCorners = BarCorners,
         BlurBackground = BlurBackground,
+        ShadowStrength = ShadowStrength,
         IconShadows = IconShadows,
         GroupFitsContents = GroupFitsContents,
         IconSet = IconSet,
@@ -1470,9 +1543,6 @@ public sealed class DockSettings
         SlideSpeed = SlideSpeed,
         WindowPreviews = WindowPreviews,
         PreviewDelayMs = PreviewDelayMs,
-        ShowHandle = ShowHandle,
-        HandleMatchesDock = HandleMatchesDock,
-        HandleWidth = HandleWidth,
         NoRevealApps = [.. NoRevealApps],
         BottomMargin = BottomMargin,
         Hotkeys = new Dictionary<string, string>(Hotkeys, StringComparer.Ordinal),
@@ -1485,6 +1555,7 @@ public sealed class DockSettings
         Language = Language,
         SettingsPage = SettingsPage,
         ReduceMotion = ReduceMotion,
+        Performance = Performance,
         NoGpu = NoGpu,
         WindowsTransparency = WindowsTransparency,
         LockItemOrder = LockItemOrder,

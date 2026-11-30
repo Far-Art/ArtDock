@@ -67,7 +67,7 @@ public partial class App : Application
         var noGpuAdopted = settings.AdoptNoGpu(firstRun, SoftwareRendering.HardwareMissing);
 
         // Before any window exists, so that none is ever given a Direct3D device to give back.
-        SoftwareRendering.Apply(settings.NoGpu);
+        SoftwareRendering.Apply(settings.NoGpu || Bench.Software);
 
         ApplyTheme(settings);
 
@@ -76,6 +76,9 @@ public partial class App : Application
 
         // And has every dialog opened under No GPU come up on the theme's plain background.
         WindowMaterial.Register();
+
+        // And every menu on the material the dialogs sit on.
+        MenuMaterial.Register();
 
         // Before any window or menu exists, so that everything is built in the right language
         // rather than built in English and then changed.
@@ -144,6 +147,11 @@ public partial class App : Application
         };
         _dockWindow.Show();
 
+        if (Bench.On)
+        {
+            StartBench(_dockWindow);
+        }
+
         // Now that there is a dock to ask about, a later launch has somewhere to be sent — and
         // the uninstaller somewhere to ask for the dock to go, which it does the way Exit does.
         SingleInstance.Listen(OnRelaunched, ShowSettings, Quit, ToggleDock, () => _dockWindow?.ToggleKeyboard());
@@ -152,6 +160,7 @@ public partial class App : Application
         _tray.SettingsRequested += (_, _) => ShowSettings();
         _tray.ToggleRequested += (_, _) => ToggleDock();
         _tray.ExitRequested += (_, _) => Quit();
+        _tray.FeedbackRequested += (_, _) => ShowFeedback(null);
 
         // Hide dock or Show dock acts on where the dock is, so it is worded from there, whatever
         // moved it — auto-hide, a window in front filling the display, a dialog or the keyboard
@@ -207,6 +216,55 @@ public partial class App : Application
                     OfferTaskbarPins();
                 },
                 System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+        else if (!Bench.On)
+        {
+            // Once the dock is up, like the first run's notices; never on a measuring run,
+            // which nobody is watching.
+            Dispatcher.BeginInvoke(OfferCrashReport, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+    }
+
+    /// <summary>
+    /// Opens the feedback dialog, over the settings dialog when that is open — it is topmost,
+    /// and would otherwise cover it.
+    /// </summary>
+    private void ShowFeedback(CrashRecord? crash)
+    {
+        if (_settings is { } store)
+        {
+            FeedbackWindow.Open(store.Current, _settingsWindow is { IsLoaded: true } ? _settingsWindow : null, crash);
+        }
+    }
+
+    /// <summary>
+    /// After a crash, asks once whether to report it, and opens the feedback dialog with the
+    /// crash attached on a yes (<see cref="CrashLog"/>).
+    /// </summary>
+    /// <remarks>
+    /// Asked once whatever the answer: the crash is marked as offered before the question, so a
+    /// dock that goes down again with the box up does not ask about the same one twice. It is
+    /// still there afterwards, for the dialog to offer on a bug report.
+    /// </remarks>
+    private void OfferCrashReport()
+    {
+        if (CrashLog.Default.Pending() is not { } crash)
+        {
+            return;
+        }
+
+        CrashLog.Default.MarkSeen(crash);
+
+        var answer = MessageBox.Show(
+            Localizer.Format("Crash.Offer", crash.When.ToString("g", Localizer.Culture)),
+            "ArtDock",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning,
+            MessageBoxResult.Yes);
+
+        if (answer == MessageBoxResult.Yes)
+        {
+            ShowFeedback(crash);
         }
     }
 
@@ -343,6 +401,9 @@ public partial class App : Application
         {
             ThemeMode = mode;
 
+            // A title bar off the material is painted in the theme's plain colour.
+            WindowMaterial.ApplyCaptionsToOpen();
+
             // A change of theme puts every window back on the backdrop, as the theme does for a
             // new one, so under No GPU they are taken off it again.
             if (SoftwareRendering.IsOn)
@@ -362,7 +423,7 @@ public partial class App : Application
     /// </remarks>
     private static void ApplyRendering(DockSettings settings)
     {
-        if (SoftwareRendering.Apply(settings.NoGpu))
+        if (SoftwareRendering.Apply(settings.NoGpu || Bench.Software))
         {
             WindowMaterial.ApplyToOpen(solid: settings.NoGpu);
         }
@@ -472,6 +533,30 @@ public partial class App : Application
         _settingsWindow.Activate();
     }
 
+    /// <summary>Runs a measuring pass (<see cref="Bench"/>): a warm-up, the measured stretch, then quits.</summary>
+    private void StartBench(DockWindow dock)
+    {
+        dock.StartBench();
+
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(Bench.WarmupSeconds) };
+        var measuring = false;
+        timer.Tick += (_, _) =>
+        {
+            if (!measuring)
+            {
+                measuring = true;
+                Bench.Begin();
+                timer.Interval = TimeSpan.FromSeconds(Bench.Seconds);
+                return;
+            }
+
+            timer.Stop();
+            Bench.End(dock.IsDockShown);
+            Quit();
+        };
+        timer.Start();
+    }
+
     /// <summary>
     /// Exits the application, from the tray menu or from the settings dialog's About page.
     /// </summary>
@@ -517,6 +602,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        WaveTrace.Flush();
         _memoryTrim?.Dispose();
         _tray?.Dispose();
         _menus?.Close();

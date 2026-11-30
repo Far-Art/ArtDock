@@ -124,6 +124,11 @@ public static class GroupArt
             }
         }
 
+        lock (DrawnMore)
+        {
+            DrawnMore.Clear();
+        }
+
         _empty = _emptyOpen = _emptyIcons = null;
         return true;
     }
@@ -194,6 +199,54 @@ public static class GroupArt
     /// which is the tile itself while it is the icon's size, and draws the tile's face as its own.
     /// </summary>
     public static BitmapSource IconsOnly(IReadOnlyList<ImageSource?> icons) => Picture(icons, Pose.IconsOnly);
+
+    /// <summary>The badge alone, by how many the group holds: see <see cref="MoreOnly"/>.</summary>
+    private static readonly Dictionary<int, BitmapSource> DrawnMore = [];
+
+    /// <summary>
+    /// Whether the picture of a group holding <paramref name="total"/> gives its last place to how
+    /// many more there are (<see cref="FitsContents"/>), rather than to an icon.
+    /// </summary>
+    public static bool HasMore(int total) => FitsContents && total > Shown;
+
+    /// <summary>How many of a group's icons its picture draws, of a group holding <paramref name="total"/>.</summary>
+    public static int IconPlaces(int total) => HasMore(total) ? Shown - 1 : Math.Min(total, Shown);
+
+    /// <summary>
+    /// Where the picture draws the icon in place <paramref name="index"/>, of a group holding
+    /// <paramref name="total"/>, as a share of the picture's side — its shape kept, as drawn.
+    /// For the open group's card, which carries each icon from there to its own tile.
+    /// </summary>
+    public static Rect ShareOf(int index, int total, ImageSource? icon)
+    {
+        var place = PlaceOf(index, Math.Min(total, Shown), FitsContents);
+        var drawn = icon is null ? place : Fit(icon, place);
+        return new Rect(drawn.X / Box, drawn.Y / Box, drawn.Width / Box, drawn.Height / Box);
+    }
+
+    /// <summary>
+    /// The picture's badge alone — how many more — on nothing, where the picture has it; null when
+    /// a group holding <paramref name="total"/> has none (<see cref="HasMore"/>). The rest of the
+    /// tile, for the open group's card, whose icons are carried as icons of their own.
+    /// </summary>
+    public static BitmapSource? MoreOnly(int total)
+    {
+        if (!HasMore(total))
+        {
+            return null;
+        }
+
+        lock (DrawnMore)
+        {
+            if (!DrawnMore.TryGetValue(total, out var drawn))
+            {
+                drawn = Draw([], total, Pose.IconsOnly, fits: true);
+                DrawnMore[total] = drawn;
+            }
+
+            return drawn;
+        }
+    }
 
     private static BitmapSource Picture(IReadOnlyList<ImageSource?> icons, Pose pose)
     {

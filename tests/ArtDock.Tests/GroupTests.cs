@@ -226,7 +226,7 @@ public sealed class GroupTests : IDisposable
     public void AnEmptyGroup_IsTheTileAlone_WithNoPlaces() => OnStaThread(() =>
     {
         // Each place's middle is the tile's own face, as it is between the places at the same
-        // height — the face is shaded from top to bottom.
+        // height â€” the face is shaded from top to bottom.
         for (var i = 0; i < GroupArt.Shown; i++)
         {
             var place = GroupArt.Place(i);
@@ -262,7 +262,7 @@ public sealed class GroupTests : IDisposable
         var first = GroupArt.Place(0);
         Assert.Equal(Colors.Red, PixelAt(open, first.Left + (first.Width / 2), first.Top + (first.Height / 2)));
 
-        // Between the places, where the tile shows: dark and solid open, a faint wash at rest —
+        // Between the places, where the tile shows: dark and solid open, a faint wash at rest â€”
         // the well, which lets the bar show through.
         var dark = PixelAt(open, 128, 128);
         Assert.True(dark.R + dark.G + dark.B < 200);
@@ -359,19 +359,136 @@ public sealed class GroupTests : IDisposable
         }
     }
 
+    [Fact]
+    public void TheOpenGroupCarriesEachIcon_FromWhereThePictureDrawsIt()
+    {
+        for (var i = 0; i < GroupArt.Shown; i++)
+        {
+            var share = GroupArt.ShareOf(i, GroupArt.Shown, icon: null);
+            var place = GroupArt.PlaceOf(i, GroupArt.Shown, GroupArt.FitsContents);
+            Assert.Equal(place.X, share.X * 256, 6);
+            Assert.Equal(place.Y, share.Y * 256, 6);
+            Assert.Equal(place.Width, share.Width * 256, 6);
+        }
+
+        Assert.Equal(Math.Min(3, GroupArt.Shown), GroupArt.IconPlaces(3));
+    }
+
     // ---- the open group -----------------------------------------------------------------
 
     [Theory]
-    [InlineData(0, 1)]
-    [InlineData(1, 1)]
+    [InlineData(0, 2)]
+    [InlineData(1, 2)]
     [InlineData(2, 2)]
     [InlineData(4, 2)]
     [InlineData(5, 3)]
     [InlineData(9, 3)]
     [InlineData(10, 4)]
     [InlineData(30, 4)]
-    public void TheOpenGroup_IsNearSquare_AndNeverWiderThanFour(int count, int columns) =>
+    public void TheOpenGroup_IsNearSquare_AtLeastTwoWide_AndNeverWiderThanFour(int count, int columns) =>
         Assert.Equal(columns, GroupFlyout.ColumnsFor(count));
+
+    [Theory]
+    // Ten in rows of four, in a grid 400 by 300: three rows of 100 by 100.
+    [InlineData(50, 50, 0)]
+    [InlineData(350, 50, 3)]
+    [InlineData(150, 150, 5)]
+    [InlineData(150, 250, 9)]
+    [InlineData(350, 250, 9)]
+    [InlineData(-40, 150, 4)]
+    [InlineData(450, -20, 3)]
+    [InlineData(250, 900, 9)]
+    public void SortingInAGroup_PutsTheIconInTheCellUnderThePointer(double x, double y, int slot) =>
+        Assert.Equal(slot, GroupFlyout.SlotIn(new Point(x, y), new Size(400, 300), 4, 10));
+
+    [Theory]
+    // What scrolls 400 high, scrolling within 40 of either edge: fastest at the edge and past it,
+    // a quarter as fast half way into the zone, not at all past its inner edge.
+    [InlineData(200, 0)]
+    [InlineData(40, 0)]
+    [InlineData(360, 0)]
+    [InlineData(20, -175)]
+    [InlineData(380, 175)]
+    [InlineData(0, -700)]
+    [InlineData(-60, -700)]
+    [InlineData(400, 700)]
+    [InlineData(520, 700)]
+    public void DraggingNearAGroupsEdge_ScrollsIt_FasterTheNearer(double y, double speed) =>
+        Assert.Equal(speed, GroupFlyout.AutoScrollSpeed(y, 400), 6);
+
+    [Fact]
+    public void AScrollingGroup_FadesWhatScrolls_AtTheEdgeWithMorePastIt()
+    {
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                // Solid squares for icons, on the theme the dock uses, so a fade shows in the pixels.
+                var square = new DrawingImage(new GeometryDrawing(Brushes.Crimson, null, new RectangleGeometry(new Rect(0, 0, 64, 64))));
+                square.Freeze();
+                var children = Enumerable.Range(0, 30)
+                    .Select(i => new ArtDock.Dock.DockItem { Id = $"c{i}", Label = $"Item {i}", Icon = square })
+                    .ToList();
+                var group = new ArtDock.Dock.DockItem { Id = "g", Label = "Group", IsGroup = true, Children = children };
+                var flyout = new GroupFlyout(group);
+                var root = (FrameworkElement)flyout.Popup.Child;
+                root.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Light.xaml")
+                });
+                root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                root.Arrange(new Rect(root.DesiredSize));
+                root.UpdateLayout();
+
+                var scroller = Assert.IsType<System.Windows.Controls.ScrollViewer>(flyout.Scroller);
+                Assert.True(scroller.ScrollableHeight > 0, "the group does not scroll, so this proves nothing");
+                var shown = Assert.IsAssignableFrom<UIElement>(scroller.Template.FindName("PART_ScrollContentPresenter", scroller));
+                var grid = Assert.IsType<System.Windows.Controls.Primitives.UniformGrid>(scroller.Content);
+
+                // Scrolled so the second row's icons stand across the top edge, a little of them past it.
+                var crossing = FirstImage(grid.Children[grid.Columns]);
+                scroller.ScrollToVerticalOffset(crossing.TranslatePoint(new Point(0, 0), grid).Y + 6);
+                root.UpdateLayout();
+                var middle = FirstImage(grid.Children[2 * grid.Columns]);
+
+                var picture = new RenderTargetBitmap(
+                    (int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                picture.Render(root);
+
+                var edge = shown.TranslatePoint(new Point(0, 1), root).Y;
+                var x = crossing.TranslatePoint(new Point(crossing.ActualWidth / 2, 0), root).X;
+                var atEdge = PixelAt(picture, x, edge);
+                var whole = PixelAt(picture, x, middle.TranslatePoint(new Point(0, middle.ActualHeight / 2), root).Y);
+
+                // The icon at the edge it is scrolled past all but gone into the card; the one in
+                // the middle as it is.
+                Assert.True(whole.G < 200, $"the icon in the middle is drawn {whole}, not as a square of its colour");
+                Assert.True(
+                    atEdge.G - whole.G > 60,
+                    $"the icon at the top edge is drawn {atEdge} where one in the middle is {whole}: not faded");
+
+                // Only what scrolls fades, not the scroll bar beside it.
+                Assert.Null(scroller.OpacityMask);
+            }
+            catch (Exception ex)
+            {
+                failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        failure?.Throw();
+    }
+
+    [Theory]
+    [InlineData(24, 16)]
+    [InlineData(20, 12)]
+    [InlineData(10, 4)]
+    [InlineData(0, 4)]
+    public void ALitTile_IsALittleLessRoundThanTheCard(double card, double tile) =>
+        Assert.Equal(tile, GroupFlyout.TileCornerFor(card));
 
     // ---- dragging onto a group ----------------------------------------------------------
 
@@ -478,6 +595,37 @@ public sealed class GroupTests : IDisposable
         var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, size * 4);
         bitmap.Freeze();
         return bitmap;
+    }
+
+    private static System.Windows.Controls.Image FirstImage(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is System.Windows.Controls.Image image)
+            {
+                return image;
+            }
+
+            if (FirstImageOrNull(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        throw new InvalidOperationException("no image in the tile");
+    }
+
+    private static System.Windows.Controls.Image? FirstImageOrNull(DependencyObject parent)
+    {
+        try
+        {
+            return FirstImage(parent);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static Color PixelAt(BitmapSource picture, double x, double y)

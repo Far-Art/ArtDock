@@ -16,7 +16,7 @@
          the project. The description goes into the version resource's Comments, which
          Explorer does not show; the About page shows Settings.About.Tagline from en.json
          instead, so it can be translated. The two say the same thing — keep them in step. -->
-    <Version>0.9.15</Version>
+    <Version>0.9.16</Version>
     <Product>ArtDock</Product>
     <Description>An application dock for Windows 11, inspired by macOS. Pin applications, files and folders for quick access.</Description>
 
@@ -41,6 +41,10 @@
          different app, which the installed one cannot update into. -->
     <ArtDockReleasesRepository>https://github.com/Far-Art/ArtDock-Releases</ArtDockReleasesRepository>
     <ArtDockInstallId>ArtDock.App</ArtDockInstallId>
+    <!-- Where the feedback dialog opens new issues (Services/FeedbackReport.cs): the releases
+         repository, which is public and where users find the dock. It needs the issue forms in
+         tools/issue-templates, in its .github/ISSUE_TEMPLATE folder. -->
+    <ArtDockFeedbackRepository>$(ArtDockReleasesRepository)</ArtDockFeedbackRepository>
 
     <!-- Program.Main rather than the one WPF generates from App.xaml, so that Velopack sees
          the process before the application does. See Program.cs. -->
@@ -114,6 +118,7 @@
     <!-- Compiled in, so the running dock knows where its updates come from. -->
     <AssemblyMetadata Include="ReleasesRepository" Value="$(ArtDockReleasesRepository)" />
     <AssemblyMetadata Include="InstallId" Value="$(ArtDockInstallId)" />
+    <AssemblyMetadata Include="FeedbackRepository" Value="$(ArtDockFeedbackRepository)" />
   </ItemGroup>
 
   <ItemGroup>

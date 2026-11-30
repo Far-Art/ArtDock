@@ -29,9 +29,6 @@ namespace ArtDock.Controls;
 /// </remarks>
 public sealed class DockBar : Canvas
 {
-    private const double EnterRampMs = 140;
-    private const double LeaveRampMs = 200;
-
     /// <summary>
     /// How long the launch flash runs, covering both of its pulses.
     /// </summary>
@@ -69,15 +66,31 @@ public sealed class DockBar : Canvas
     /// <summary>
     /// Slack on each side of the widest the bar ever gets. Without it the bar's rounded caps
     /// sit exactly on the window edge at peak magnification, leaving nowhere for the drop
-    /// shadow to fall.
+    /// shadow to fall. Wide enough for the whole of <see cref="BarShadow"/> beside the bar,
+    /// which <c>BarShadowTests</c> holds it to.
     /// </summary>
-    private const double HorizontalSlack = 24;
+    private const double HorizontalSlack = 32;
+
+    /// <summary>
+    /// How far round the bar the stand-in takes clicks for the shadow, at most: the depth the
+    /// shadow reached before it was softened and widened on 2026-11-28.
+    /// </summary>
+    /// <remarks>
+    /// The window reaches down past the work area, over the taskbar, for the shadow to fall
+    /// into, and the stand-in takes every click it is painted under. Over the whole of the
+    /// softer shadow's reach that would be the top half of the taskbar's icons under the dock;
+    /// its faint tail is no part of the dock anyone means to click.
+    /// </remarks>
+    private const double StandInReach = 26;
 
     // ---- shadow ---------------------------------------------------------------
 
-    /// <summary>One brush per pass of <see cref="BarShadow"/>, which says what the shadow is.</summary>
+    /// <summary>
+    /// One brush per ring of <see cref="BarShadow"/>, which says what the shadow is, in the order
+    /// the rings are painted.
+    /// </summary>
     private static readonly Brush[] ShadowBrushes =
-        [.. BarShadow.Passes.Select(pass => Frozen(Color.FromArgb(pass.Alpha, 0x00, 0x00, 0x00)))];
+        [.. BarShadow.Passes.SelectMany(pass => pass.Alphas).Select(alpha => Frozen(Color.FromArgb(alpha, 0x00, 0x00, 0x00)))];
 
     /// <summary>
     /// Room below the bar for the shadow to fall into. The window clips its own content, so
@@ -87,11 +100,6 @@ public sealed class DockBar : Canvas
     /// </summary>
     private static readonly double ShadowSlack = BarShadow.Reach;
 
-    /// <summary>The bar's rim: a pixel of white drawn over its fill, just inside its edge.</summary>
-    public static Color BarBorder { get; } = Color.FromArgb(0x4D, 0xFF, 0xFF, 0xFF);
-
-    private static readonly Brush BarBorderBrush = Frozen(BarBorder);
-
     /// <summary>
     /// What stands in for the bar while the sheet behind it draws it: a single step of alpha,
     /// which no eye can tell from nothing and Windows can — see <see cref="DrawsBar"/>.
@@ -99,7 +107,7 @@ public sealed class DockBar : Canvas
     private static readonly Brush StandInBrush = Frozen(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
     /// <summary>
     /// The running dot's radius and its rim's width, in DIPs: a 6 DIP dot inside a 1 DIP rim,
-    /// which leaves a DIP of the bar's padding above and below it.
+    /// which fills all but two DIPs of the bar's bottom padding (where it sits: <see cref="DotLift"/>).
     /// </summary>
     /// <remarks>
     /// The dot was 4 DIP across with no edge, and on a pale bar — the stock lavender at a half,
@@ -110,6 +118,14 @@ public sealed class DockBar : Canvas
     private const double DotRadius = 3;
 
     private const double DotRim = 1;
+
+    /// <summary>
+    /// How far the dot's centre sits above the middle of the bar's bottom padding, in DIPs. It
+    /// was centred there, which read as low — sitting on the bar's edge more than under the icon.
+    /// Raised 2026-11-28; the icon's own transparent margin takes the DIP it now reaches into
+    /// the icon's square.
+    /// </summary>
+    private const double DotLift = 2;
 
     private static readonly Brush DotBrush = Frozen(Colors.White);
 
@@ -144,8 +160,6 @@ public sealed class DockBar : Canvas
     internal static readonly Brush TooltipFill = Frozen(Color.FromArgb(0xF0, 0x14, 0x16, 0x20));
     internal static readonly Brush TooltipText = Frozen(Colors.White);
 
-    private Pen _barBorder;
-    private Color _barRim = BarBorder;
     private readonly List<DockItemVisual> _items = [];
 
     private Color _barColor = BarPalette.Default;
@@ -294,10 +308,10 @@ public sealed class DockBar : Canvas
     /// <summary>Wave amplitude, 0 (flat) to 1 (full).</summary>
     private double _progress;
 
-    private double _rampFrom;
+    /// <summary>How fast the amplitude is changing, per second: see <see cref="WaveRamp"/>.</summary>
+    private double _rampVelocity;
     private double _rampTo;
-    private double _rampElapsedMs;
-    private double _rampDurationMs;
+    private double _rampRate;
     private bool _rampRunning;
 
     private TimeSpan _lastFrame;
@@ -588,8 +602,6 @@ public sealed class DockBar : Canvas
     public DockBar(DockMetrics metrics)
     {
         _layout = new DockLayout(metrics);
-        _barBorder = new Pen(BarBorderBrush, 1);
-        _barBorder.Freeze();
 
         // No Background: WPF only hit-tests where something is drawn, so the empty space
         // above the bar stays click-through for the window underneath.
@@ -611,7 +623,11 @@ public sealed class DockBar : Canvas
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
         _cursorWatch.Tick += OnCursorWatchTick;
-        Loaded += (_, _) => _cursorWatch.Start();
+        Loaded += (_, _) =>
+        {
+            RefreshPixelScale();
+            _cursorWatch.Start();
+        };
         Unloaded += (_, _) =>
         {
             _cursorWatch.Stop();
@@ -686,6 +702,30 @@ public sealed class DockBar : Canvas
     /// the icon back where the gap is.
     /// </summary>
     public bool GroupDropEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Whether an icon pulled far off the dock can be let go of to remove it — not while the
+    /// dock's items are locked, when it lifts and drops back instead (<see cref="DragOff.Removable"/>).
+    /// Arriving mid-drag, as the settings dialog's checkbox can, it takes <i>Remove</i> away
+    /// from an icon already showing it.
+    /// </summary>
+    public bool RemoveEnabled
+    {
+        get => _dragOff.Removable;
+        set
+        {
+            if (_dragOff.Removable == value)
+            {
+                return;
+            }
+
+            _dragOff.Removable = value;
+            if (_dragging && _dragOff.State != _dragOffShown)
+            {
+                AnnounceDragOff(_dragOff.State);
+            }
+        }
+    }
 
     /// <summary>True from a press becoming a drag until it ends.</summary>
     public bool IsDragging => _dragging;
@@ -768,6 +808,29 @@ public sealed class DockBar : Canvas
     } = true;
 
     /// <summary>
+    /// How strong the bar's shadow is, 0 to 1: the opacity <see cref="BarShadow"/>'s rings are
+    /// drawn at, as a whole. Nothing at 0 — not even the faint footprint that takes clicks.
+    /// </summary>
+    public double ShadowStrength
+    {
+        get;
+        set
+        {
+            value = double.IsFinite(value) ? Math.Clamp(value, 0, 1) : BarShadow.DefaultStrength;
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            InvalidateVisual();
+        }
+    } = BarShadow.DefaultStrength;
+
+    /// <summary>Whether there is any shadow to draw, or to keep the footprint of.</summary>
+    private bool CastsShadow => DrawsShadow && ShadowStrength > 0;
+
+    /// <summary>
     /// Whether this control paints the bar — its fill, its rim and its shadow. Off while the
     /// acrylic sheet behind the dock paints them instead.
     /// </summary>
@@ -800,8 +863,33 @@ public sealed class DockBar : Canvas
 
             field = value;
             InvalidateVisual();
+
+            // Announced as a change of the bar's shape is, once it has been drawn: whatever
+            // takes the bar over, or gives it back, does so on the frame this one reaches the
+            // screen — see RenderedDrawsBar.
+            if (BarRectChanged is null)
+            {
+                RenderedDrawsBar = value;
+                return;
+            }
+
+            var drawnIn = _inFrame ? _frame : _frame + 1;
+            _announceAt = Math.Max(_announceAt ?? 0, drawnIn + 1);
+            EnsureRendering();
         }
     } = true;
+
+    /// <summary>
+    /// <see cref="DrawsBar"/> as of the frames already drawn — what is on the screen, announced
+    /// with <see cref="BarRectChanged"/> as the bar's shape is.
+    /// </summary>
+    /// <remarks>
+    /// For the blur's sheet, which hands the bar over by it. The dock's frames reach the screen
+    /// up to two frames after the sheet's changes do, so a hand-over made in the one step showed:
+    /// switching the blur on, frames with no bar at all, the dock's gone and the sheet's not yet
+    /// there; switching it off, frames with both, the shadow and a translucent fill twice over.
+    /// </remarks>
+    public bool RenderedDrawsBar { get; private set; } = true;
 
     /// <summary>
     /// Whether each icon casts a shadow of its own onto the bar — see
@@ -839,6 +927,38 @@ public sealed class DockBar : Canvas
     /// mean for a dock.
     /// </summary>
     public bool MagnificationEnabled { get; set; } = true;
+
+    /// <summary>
+    /// The most frames a second the wave and the dock's own animations are worked on, or 0 for
+    /// every frame the display shows (<c>DockSettings.Performance</c>).
+    /// </summary>
+    public int MaxFrameRate
+    {
+        get => _maxFrameRate;
+        set
+        {
+            _maxFrameRate = value;
+            PaceFrames();
+        }
+    }
+
+    private int _maxFrameRate;
+
+    /// <summary>One of the display's frames, in ms, as of when the frame loop last started.</summary>
+    private double _refreshMs = 1000.0 / 60;
+
+    /// <summary>The time between the frames worked on under <see cref="MaxFrameRate"/>, or 0 for all of them.</summary>
+    private double _frameIntervalMs;
+
+    /// <summary>
+    /// Works out which frames to take, from the display's rate as it is now — read again each time
+    /// the loop starts, so a display changed to another rate is followed.
+    /// </summary>
+    private void PaceFrames()
+    {
+        _refreshMs = DisplayFrames.RefreshPeriodMs();
+        _frameIntervalMs = FramePacing.IntervalMs(_refreshMs, _maxFrameRate);
+    }
 
     /// <summary>
     /// Whether a drag along the bar may rearrange the icons.
@@ -894,8 +1014,82 @@ public sealed class DockBar : Canvas
     /// </summary>
     public static double SideInset => HorizontalSlack;
 
-    /// <summary>The bar's bottom edge, inset from the window's by the shadow's room.</summary>
-    private double BarBottom => ActualHeight - ShadowSlack;
+    /// <summary>
+    /// The bar's bottom edge, inset from the window's by the shadow's room — on a whole device
+    /// pixel (<see cref="Snap"/>).
+    /// </summary>
+    private double BarBottom => Snap(ActualHeight - ShadowSlack);
+
+    /// <summary>The bar's top edge, on a whole device pixel as its bottom is.</summary>
+    private double BarTop => Snap(BarBottom - Metrics.BarHeight);
+
+    // ---- the pixel grid --------------------------------------------------------
+
+    /// <summary>
+    /// Device pixels to a DIP where this dock is drawn, or 0 while it is in no window — where
+    /// there are no pixels to land on, and nothing is moved to meet them.
+    /// </summary>
+    private double _pixelScale;
+
+    /// <summary>
+    /// Reads the scale this dock is drawn at, and lays the dock out again if it has changed.
+    /// </summary>
+    /// <remarks>
+    /// From the window's own transform, which is the one WPF draws with and the one the sheet
+    /// behind the dock measures the bar by (<c>BackdropWindow.Follow</c>) — so the dock, the
+    /// sheet and the screen agree on where a pixel is, even in the moment WPF's idea of the
+    /// scale lags a change of display.
+    /// </remarks>
+    private void RefreshPixelScale(bool relayout = true)
+    {
+        var scale = PresentationSource.FromVisual(this)?.CompositionTarget is { } target
+            ? target.TransformToDevice.M22
+            : 0;
+        if (!double.IsFinite(scale) || scale < 0)
+        {
+            scale = 0;
+        }
+
+        if (Math.Abs(scale - _pixelScale) < 1e-9)
+        {
+            return;
+        }
+
+        _pixelScale = scale;
+        _rimPen = null;
+        if (relayout)
+        {
+            LayoutAtRest();
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>
+    /// A length across or along the window, in DIPs, moved to the nearest whole device pixel.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For the bar's resting edges, and nothing that moves. The window does not snap to pixels,
+    /// on purpose — the wave moves icons by fractions of one — but the bar's edges at rest are
+    /// static chrome, and a straight edge between two pixels is drawn across both: the rim, a
+    /// pixel wide, came out two pixels wide at under half its strength. Found 2026-11-28: the
+    /// shadow's room under the bar is 42.44 DIPs, so the bar's bottom never sat on a pixel at
+    /// any scale, and its top did not either at 150% with an odd icon size.
+    /// </para>
+    /// <para>
+    /// The dock fills its window from the window's corner, so a whole pixel here is a whole
+    /// pixel on the screen.
+    /// </para>
+    /// </remarks>
+    private double Snap(double dips) =>
+        _pixelScale > 0 ? Math.Round(dips * _pixelScale) / _pixelScale : dips;
+
+    /// <summary>
+    /// How far to move a resting bar's left and right edges, in DIPs, for each to stand on a
+    /// whole device pixel.
+    /// </summary>
+    private (double Left, double Right) PixelNudge(double left, double width) =>
+        (Snap(left) - left, Snap(left + width) - (left + width));
 
     /// <summary>
     /// Where the row sits across the window: 0 against its left, ½ centred, 1 against its
@@ -1832,6 +2026,7 @@ public sealed class DockBar : Canvas
 
         _groupFor = id;
         _groupReach = reach;
+        ArtDock.Services.WaveTrace.Event($"hold for group {id ?? "-"}");
         EnsureRendering();
         InvalidateVisual();
     }
@@ -2093,7 +2288,7 @@ public sealed class DockBar : Canvas
 
         SetWaveCentre(_layout.RestingCentre(_focusIndex), WaveDriver.Parked, ease);
         EnsureRendering();
-        StartRamp(1, EnterRampMs);
+        StartRamp(1, WaveRamp.EnterRate);
     }
 
     /// <summary>Sets the bar's fill colour and how opaque it is, 0 to 1.</summary>
@@ -2143,28 +2338,16 @@ public sealed class DockBar : Canvas
         _barDirection = direction;
         _barMidpoint = middle;
         _barFill = Fill(resolved, clamped, end, direction, endClamped, middle);
+        _rimPen = null;
         InvalidateVisual();
     }
-
-    /// <summary>The bar's rim as it is painted: <see cref="BarBorder"/>, unless it has been given another.</summary>
-    public Color BarRim => _barRim;
 
     /// <summary>
-    /// Sets the rim's colour — the taskbar's edge line, for a bar that matches the taskbar, and
-    /// <see cref="BarBorder"/> to put the dock's own back.
+    /// The bar's rim as it is painted: a line just inside its edge, drawn over its fill, in the
+    /// shade of the bar's colour that suits it (<see cref="BarPalette.Rim"/>). Made from the
+    /// colour and never kept beside it, so it cannot be left behind by a change of colour.
     /// </summary>
-    public void SetBarRim(Color rim)
-    {
-        if (rim == _barRim)
-        {
-            return;
-        }
-
-        _barRim = rim;
-        _barBorder = new Pen(Frozen(rim), 1);
-        _barBorder.Freeze();
-        InvalidateVisual();
-    }
+    public Color BarRim => BarPalette.Rim(_barColor);
 
     /// <summary>
     /// The brush for a bar of a colour at an opacity, 0 to 1 — or, given an end, of a gradient
@@ -2479,8 +2662,19 @@ public sealed class DockBar : Canvas
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
+        RefreshPixelScale(relayout: false);
         LayoutAtRest();
         InvalidateVisual();
+    }
+
+    /// <summary>
+    /// A change of scale moves the pixels the bar's edges stand on, with or without a change of
+    /// the dock's size in its own units.
+    /// </summary>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        RefreshPixelScale();
     }
 
     // ---- input ---------------------------------------------------------------
@@ -3053,7 +3247,7 @@ public sealed class DockBar : Canvas
     {
         EnsureRendering();
         TrackCursor();
-        StartRamp(1, EnterRampMs);
+        StartRamp(1, WaveRamp.EnterRate);
     }
 
     private void EnsureRendering()
@@ -3064,6 +3258,7 @@ public sealed class DockBar : Canvas
         }
 
         _lastFrame = TimeSpan.Zero;
+        PaceFrames();
         CompositionTarget.Rendering += OnRendering;
         _renderingHooked = true;
     }
@@ -3120,7 +3315,14 @@ public sealed class DockBar : Canvas
         }
     }
 
-    private void EndGesture() => StartRamp(0, LeaveRampMs);
+    private void EndGesture() => StartRamp(0, WaveRamp.LeaveRate);
+
+    /// <summary>The time the loop's first frame stands for: one of the frames it works on.</summary>
+    private double FirstFrameMs()
+    {
+        var frame = Math.Max(_frameIntervalMs, _refreshMs);
+        return double.IsFinite(frame) && frame > 0 ? Math.Min(frame, 50) : 1000.0 / 60;
+    }
 
     private void UnhookRendering()
     {
@@ -3135,22 +3337,23 @@ public sealed class DockBar : Canvas
 
     /// <summary>
     /// Ramps the wave's amplitude only. The pointer keeps updating independently, so moving
-    /// the cursor during the entry ramp neither restarts nor stalls the animation.
+    /// the cursor during the entry ramp neither restarts nor stalls the animation. A new target
+    /// keeps the speed the amplitude already has (<see cref="WaveRamp"/>), so turning round
+    /// part-way is a slowing and a turn rather than a jump.
     /// </summary>
-    private void StartRamp(double target, double fullDurationMs)
+    private void StartRamp(double target, double rate)
     {
-        if (Math.Abs(_progress - target) < 0.0001)
+        if (Math.Abs(_progress - target) < 0.0001 && Math.Abs(_rampVelocity) < 0.0001)
         {
             _rampRunning = false;
             _progress = target;
+            _rampVelocity = 0;
             _rampTo = target;
             return;
         }
 
-        _rampFrom = _progress;
         _rampTo = target;
-        _rampElapsedMs = 0;
-        _rampDurationMs = fullDurationMs * Math.Abs(target - _rampFrom);
+        _rampRate = rate;
         _rampRunning = true;
     }
 
@@ -3161,10 +3364,25 @@ public sealed class DockBar : Canvas
             return;
         }
 
+        // The first frame after the loop is hooked is given a frame's time, not none: given none,
+        // it drew nothing new, and WPF raised the next one 20 to 30 ms on (recorded 2026-11-28,
+        // 120 Hz) — so the wave's first visible step was a quarter of its whole entry. Drawing
+        // something on it keeps WPF on the display's frames from the start.
         var deltaMs = _lastFrame == TimeSpan.Zero
-            ? 0
+            ? FirstFrameMs()
             : (args.RenderingTime - _lastFrame).TotalMilliseconds;
+
+        // Under a cap, a frame that comes too soon after the last one worked on is let go by,
+        // and the next one advances by the whole time since — see FramePacing.
+        if (_lastFrame != TimeSpan.Zero && FramePacing.Skips(deltaMs, _frameIntervalMs, _refreshMs))
+        {
+            return;
+        }
+
         _lastFrame = args.RenderingTime;
+        var workStarted = ArtDock.Services.WaveTrace.On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        System.Threading.Interlocked.Increment(ref ArtDock.Services.Bench.FramesRun);
+        ArtDock.Services.Bench.NoteFrame(deltaMs);
 
         // First, while the shape is still the one the last frame drew.
         _frame++;
@@ -3187,6 +3405,7 @@ public sealed class DockBar : Canvas
 
             AdvanceRamp(deltaMs);
             AdvanceFlash(deltaMs);
+            AdvanceLabelFade(deltaMs);
             AdvanceIcons(deltaMs);
             ApplyWave();
         }
@@ -3195,10 +3414,22 @@ public sealed class DockBar : Canvas
             _inFrame = false;
         }
 
+        if (ArtDock.Services.WaveTrace.On)
+        {
+            ArtDock.Services.WaveTrace.Note(
+                args.RenderingTime.TotalMilliseconds, deltaMs, _progress, _rampTo, _barLeft, _barWidth,
+                System.Diagnostics.Stopwatch.GetElapsedTime(workStarted).TotalMilliseconds, _tracedRenderMs,
+                new ArtDock.Services.WaveTrace.Wave(
+                    WaveCentre, _handoverLag, _driver.ToString(),
+                    TryGetLocalCursor(out var traced) ? traced.X - RestingBarLeft() : null,
+                    _hoveredIndex, HeldFor, _steadyCentre));
+            _tracedRenderMs = 0;
+        }
+
         // Once the wave is flat, the pointer has gone and nothing is animating, there is
         // nothing left to do; the cursor watch takes over until it comes back — once the last
         // shape drawn has been announced, which takes a frame after it.
-        if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0
+        if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0 && !_labelFading
             && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
             && !BarIsResizing && !_sweeping && _announceAt is null)
         {
@@ -3294,7 +3525,7 @@ public sealed class DockBar : Canvas
             SetWaveCentre(local.X - RestingBarLeft(), WaveDriver.Pointer);
             if (_rampTo < 1)
             {
-                StartRamp(1, EnterRampMs);
+                StartRamp(1, WaveRamp.EnterRate);
             }
 
             return;
@@ -3329,7 +3560,7 @@ public sealed class DockBar : Canvas
 
             if (_rampTo < 1)
             {
-                StartRamp(1, EnterRampMs);
+                StartRamp(1, WaveRamp.EnterRate);
             }
 
             return;
@@ -3350,7 +3581,7 @@ public sealed class DockBar : Canvas
                 WaveDriver.Parked);
             if (_rampTo < 1)
             {
-                StartRamp(1, EnterRampMs);
+                StartRamp(1, WaveRamp.EnterRate);
             }
 
             return;
@@ -3371,7 +3602,7 @@ public sealed class DockBar : Canvas
 
             if (_rampTo < 1)
             {
-                StartRamp(1, EnterRampMs);
+                StartRamp(1, WaveRamp.EnterRate);
             }
 
             return;
@@ -3574,40 +3805,55 @@ public sealed class DockBar : Canvas
     /// <summary>The foot of every icon, magnified or not, in this element's coordinates.</summary>
     public double IconFoot => BarBottom - Metrics.PaddingY;
 
-    /// <summary>The id of the item not drawn, its slot kept empty; null for none.</summary>
-    private string? _hiddenItemId;
+    /// <summary>The ids of the items not drawn, their slots kept empty.</summary>
+    /// <remarks>
+    /// More than one at a time: an open group closing into its icon while the group beside it
+    /// opens out of its own, both lifted off the dock for a moment (asked for on 2026-11-30).
+    /// </remarks>
+    private readonly HashSet<string> _hiddenItemIds = [];
 
     /// <summary>
-    /// Leaves an item's slot empty, or fills it again for null: an open group, which is its icon
-    /// lifted off the dock until it closes back into it.
+    /// Leaves an item's slot empty, or fills it again: an open group, which is its icon lifted off
+    /// the dock until it closes back into it.
     /// </summary>
-    public void HideItem(string? id)
+    public void HideItem(string id, bool hidden = true)
     {
-        _hiddenItemId = id;
-        ApplyHiddenItem();
-    }
-
-    /// <summary>The item the dock draws only part of the shadow of; null for none.</summary>
-    private string? _shadowItemId;
-
-    /// <summary>How much of that item's shadow the dock draws, 0 to 1.</summary>
-    private double _shadowAmount = 1;
-
-    /// <summary>
-    /// Has the dock draw only that much of an item's shadow, 0 to 1 — or, for null, all of every
-    /// item's again. An open group's icon's: its shadow passes to the group's card as the icon
-    /// lifts off the dock, and back as the card lands (<see cref="DockItemVisual.ShadowAmount"/>).
-    /// </summary>
-    public void ShadowOf(string? id, double amount)
-    {
-        amount = id is null ? 1 : Math.Clamp(amount, 0, 1);
-        if (id == _shadowItemId && amount == _shadowAmount)
+        if (!(hidden ? _hiddenItemIds.Add(id) : _hiddenItemIds.Remove(id)))
         {
             return;
         }
 
-        _shadowItemId = id;
-        _shadowAmount = amount;
+        ArtDock.Services.WaveTrace.Event($"{(hidden ? "lift" : "land")} {id}");
+
+        ApplyHiddenItem();
+
+        // The label is the bar's to draw, not the icon's (DrawTooltipFor): drawn again, so the
+        // pointer still on the group's place as it closes has the group's name back under it —
+        // left as it was, the name stayed off until the pointer went on to another icon.
+        InvalidateVisual();
+    }
+
+    /// <summary>How much of each item's shadow the dock draws, 0 to 1, where that is less than all of it.</summary>
+    private readonly Dictionary<string, double> _shadowAmounts = [];
+
+    /// <summary>
+    /// Has the dock draw only that much of an item's shadow, 0 to 1 — all of it at 1. An open
+    /// group's icon's: its shadow passes to the group's card as the icon lifts off the dock, and
+    /// back as the card lands (<see cref="DockItemVisual.ShadowAmount"/>).
+    /// </summary>
+    public void ShadowOf(string id, double amount)
+    {
+        amount = Math.Clamp(amount, 0, 1);
+        if (amount >= 1 ? !_shadowAmounts.Remove(id) : _shadowAmounts.TryGetValue(id, out var was) && was == amount)
+        {
+            return;
+        }
+
+        if (amount < 1)
+        {
+            _shadowAmounts[id] = amount;
+        }
+
         ApplyHiddenItem();
     }
 
@@ -3620,8 +3866,8 @@ public sealed class DockBar : Canvas
                 continue;
             }
 
-            visual.IsLifted = _hiddenItemId is not null && visual.Item.Id == _hiddenItemId;
-            visual.ShadowAmount = _shadowItemId is not null && visual.Item.Id == _shadowItemId ? _shadowAmount : 1;
+            visual.IsLifted = _hiddenItemIds.Contains(visual.Item.Id);
+            visual.ShadowAmount = _shadowAmounts.TryGetValue(visual.Item.Id, out var amount) ? amount : 1;
         }
     }
 
@@ -3667,16 +3913,8 @@ public sealed class DockBar : Canvas
             return;
         }
 
-        _rampElapsedMs += deltaMs;
-        var t = _rampDurationMs <= 0 ? 1 : Math.Min(_rampElapsedMs / _rampDurationMs, 1);
-
-        // Cubic ease-out, matching the web original's 1 - (1 - t)^3.
-        var eased = 1 - Math.Pow(1 - t, 3);
-        _progress = _rampFrom + ((_rampTo - _rampFrom) * eased);
-
-        if (t >= 1)
+        if (WaveRamp.Step(ref _progress, ref _rampVelocity, _rampTo, _rampRate, deltaMs))
         {
-            _progress = _rampTo;
             _rampRunning = false;
             if (_rampTo <= 0)
             {
@@ -3739,9 +3977,19 @@ public sealed class DockBar : Canvas
         // The row is anchored where the dock has been put along its edge, and grows away from
         // the end it is nearest; the wave grows about the row's middle wherever that is. On a
         // centred dock the two come to the same thing, which is the bar as it always was.
-        _barWidth = resting + lift;
-        _barLeft = RowLeft(resting) - (lift / 2);
-        _iconsLeft = _barLeft;
+        //
+        // Where the row comes to rest, its ends are moved onto whole device pixels, and they
+        // keep that much of a nudge all the while the bar eases and the wave passes: so the
+        // resting bar's ends are sharp, and nothing steps on the way there. The icons take the
+        // mean of the two, which keeps the room at each end of the bar within half a pixel of
+        // the other.
+        RefreshPixelScale(relayout: false);
+        var settled = _layout.RestingWidth(_items.Count);
+        var (nudgeLeft, nudgeRight) = PixelNudge(RowLeft(settled), settled);
+        var left = RowLeft(resting) - (lift / 2);
+        _barWidth = resting + lift + (nudgeRight - nudgeLeft);
+        _barLeft = left + nudgeLeft;
+        _iconsLeft = left + ((nudgeLeft + nudgeRight) / 2);
 
         if (_sizes.Length != _items.Count)
         {
@@ -3900,6 +4148,7 @@ public sealed class DockBar : Canvas
         _paintedSizes = (double[])_sizes.Clone();
         ApplyWaveTransforms();
         InvalidateVisual();
+        System.Threading.Interlocked.Increment(ref ArtDock.Services.Bench.FramesPainted);
     }
 
     /// <summary>
@@ -3937,6 +4186,9 @@ public sealed class DockBar : Canvas
     /// </remarks>
     public double RenderedBarRadius { get; private set; } = -1;
 
+    /// <summary>The corners' shape that went with <see cref="RenderedBarRect"/>, for the same reason.</summary>
+    public BarCorners RenderedBarCorners { get; private set; }
+
     /// <summary>Frames of the render loop so far, counted as each begins.</summary>
     private long _frame;
 
@@ -3954,7 +4206,7 @@ public sealed class DockBar : Canvas
     /// geometry is recomputed on every frame of the wave, most of them changing nothing, and a
     /// note keeps the render loop running.
     /// </summary>
-    private (Rect Rect, double Radius) _noted = (Rect.Empty, -1);
+    private (Rect Rect, double Radius, BarCorners Corners) _noted = (Rect.Empty, -1, default);
 
     /// <summary>
     /// Notes that the bar has changed shape, to be announced once it has been drawn — see
@@ -3964,18 +4216,19 @@ public sealed class DockBar : Canvas
     {
         var rect = BarRect;
         var radius = Metrics.BarRadius;
-        if (SameShape(rect, radius, _noted.Rect, _noted.Radius))
+        var corners = Metrics.Corners;
+        if (corners == _noted.Corners && SameShape(rect, radius, _noted.Rect, _noted.Radius))
         {
             return;
         }
 
-        _noted = (rect, radius);
+        _noted = (rect, radius, corners);
 
         // Nothing follows the bar, so there is nothing to keep in step: the shape is taken as
         // drawn at once, and no frame is run to announce it.
         if (BarRectChanged is null)
         {
-            (RenderedBarRect, RenderedBarRadius) = (rect, radius);
+            (RenderedBarRect, RenderedBarRadius, RenderedBarCorners) = (rect, radius, corners);
             return;
         }
 
@@ -4008,14 +4261,18 @@ public sealed class DockBar : Canvas
 
         _announceAt = null;
 
+        var handedOver = RenderedDrawsBar != DrawsBar;
+        RenderedDrawsBar = DrawsBar;
+
         var rect = BarRect;
         var radius = Metrics.BarRadius;
-        if (SameShape(rect, radius, RenderedBarRect, RenderedBarRadius))
+        var corners = Metrics.Corners;
+        if (!handedOver && corners == RenderedBarCorners && SameShape(rect, radius, RenderedBarRect, RenderedBarRadius))
         {
             return;
         }
 
-        (RenderedBarRect, RenderedBarRadius) = (rect, radius);
+        (RenderedBarRect, RenderedBarRadius, RenderedBarCorners) = (rect, radius, corners);
         BarRectChanged?.Invoke(this, rect);
     }
 
@@ -4031,7 +4288,26 @@ public sealed class DockBar : Canvas
 
     // ---- rendering -----------------------------------------------------------
 
+    /// <summary>The time <see cref="OnRender"/> took since the last frame traced: see <see cref="ArtDock.Services.WaveTrace"/>.</summary>
+    private double _tracedRenderMs;
+
     protected override void OnRender(DrawingContext drawingContext)
+    {
+        var started = ArtDock.Services.WaveTrace.On ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        try
+        {
+            Render(drawingContext);
+        }
+        finally
+        {
+            if (ArtDock.Services.WaveTrace.On)
+            {
+                _tracedRenderMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            }
+        }
+    }
+
+    private void Render(DrawingContext drawingContext)
     {
         base.OnRender(drawingContext);
 
@@ -4052,6 +4328,10 @@ public sealed class DockBar : Canvas
         if (!DrawDropNotice(drawingContext))
         {
             DrawTooltip(drawingContext);
+        }
+        else
+        {
+            HideLabelNow();
         }
     }
 
@@ -4081,14 +4361,17 @@ public sealed class DockBar : Canvas
     {
         get
         {
+            var top = BarTop;
+            var height = BarBottom - top;
             if (_items.Count > 0)
             {
-                return new Rect(_barLeft, BarBottom - Metrics.BarHeight, _barWidth, Metrics.BarHeight);
+                return new Rect(_barLeft, top, _barWidth, height);
             }
 
             var width = EmptyBarWidth;
-            return new Rect(
-                RowLeft(width), BarBottom - Metrics.BarHeight, width, Metrics.BarHeight);
+            var left = RowLeft(width);
+            var (nudgeLeft, nudgeRight) = PixelNudge(left, width);
+            return new Rect(left + nudgeLeft, top, width + (nudgeRight - nudgeLeft), height);
         }
     }
 
@@ -4097,18 +4380,16 @@ public sealed class DockBar : Canvas
     /// coordinates.
     /// </summary>
     /// <remarks>
-    /// What the handle an auto-hidden dock leaves behind is measured from
-    /// (<see cref="DockHandle"/>). It marks where the dock will come up, and a mark that
-    /// breathed with the wave would be following something the dock is not doing while it is
-    /// away — or, while the settings dialog demonstrates the wave, wobbling under a dock that is
-    /// plainly not going anywhere.
+    /// What the edge that brings the dock up, and a lift's look at what covers it, are measured
+    /// from: where the dock will come up, which a bar breathing with the wave is not.
     /// </remarks>
     public Rect RestingBarRect
     {
         get
         {
             var width = _items.Count > 0 ? _layout.RestingWidth(_items.Count) : EmptyBarWidth;
-            return new Rect(RowLeft(width), BarBottom - Metrics.BarHeight, width, Metrics.BarHeight);
+            var top = BarTop;
+            return new Rect(RowLeft(width), top, width, BarBottom - top);
         }
     }
 
@@ -4134,11 +4415,12 @@ public sealed class DockBar : Canvas
 
             // The widest row, grown about its middle the way the wave grows the live bar —
             // which puts every bar this dock can draw inside it, wherever the row is anchored.
+            var top = BarTop;
             return new Rect(
                 RowLeft(resting) - ((width - resting) / 2),
-                BarBottom - Metrics.BarHeight,
+                top,
                 width,
-                Metrics.BarHeight);
+                BarBottom - top);
         }
     }
 
@@ -4153,14 +4435,43 @@ public sealed class DockBar : Canvas
             return;
         }
 
-        if (DrawsShadow)
+        if (CastsShadow)
         {
-            DrawShadow(drawingContext, bar, radius);
+            DrawShadow(drawingContext, bar, radius, ShadowStrength);
         }
 
-        // Inset by half the pen so the 1px border lands inside the bar's bounds.
-        var bounds = new Rect(bar.X + 0.5, bar.Y + 0.5, bar.Width - 1, bar.Height - 1);
-        drawingContext.DrawRoundedRectangle(_barFill, _barBorder, bounds, radius, radius);
+        // The fill to the bar's edge, and the rim over it, inset by half the pen so it lands
+        // inside the bar's bounds. Not the one inset shape filled and stroked, as it was: that
+        // stopped the fill at the rim's middle, so the rim's outer half lay on the desktop — on a
+        // white one, a light line round a dark bar.
+        drawingContext.DrawGeometry(_barFill, pen: null, BarOutline.Geometry(bar, radius, Metrics.Corners));
+
+        var pen = RimPen();
+        var inset = pen.Thickness / 2;
+        var bounds = new Rect(
+            bar.X + inset, bar.Y + inset,
+            Math.Max(0, bar.Width - pen.Thickness), Math.Max(0, bar.Height - pen.Thickness));
+        drawingContext.DrawGeometry(brush: null, pen, BarOutline.Geometry(bounds, radius, Metrics.Corners));
+    }
+
+    /// <summary>The rim's pen at the scale the dock is drawn at, made when either has changed.</summary>
+    private Pen? _rimPen;
+
+    /// <summary>
+    /// The rim's pen: a whole number of device pixels wide (<see cref="BarOutline.RimWidth"/>),
+    /// and a DIP wide where there are no pixels to count.
+    /// </summary>
+    private Pen RimPen()
+    {
+        if (_rimPen is { } made)
+        {
+            return made;
+        }
+
+        var width = _pixelScale > 0 ? BarOutline.RimWidth(_pixelScale) / _pixelScale : 1;
+        var pen = new Pen(Frozen(BarRim), width);
+        pen.Freeze();
+        return _rimPen = pen;
     }
 
     /// <summary>
@@ -4177,19 +4488,22 @@ public sealed class DockBar : Canvas
     private void DrawStandIn(DrawingContext drawingContext, Rect bar, double radius)
     {
         var area = new GeometryGroup { FillRule = FillRule.Nonzero };
-        area.Children.Add(new RectangleGeometry(bar, radius, radius));
+        area.Children.Add(BarOutline.Geometry(bar, radius, Metrics.Corners));
 
-        if (DrawsShadow)
+        if (CastsShadow)
         {
+            var (caster, castRadius) = BarOutline.RoundedInside(bar, radius, Metrics.Corners);
             for (var pass = 0; pass < BarShadow.Passes.Count; pass++)
             {
-                var ring = BarShadow.Outermost(bar, radius, pass);
+                var ring = BarShadow.Outermost(caster, castRadius, pass);
                 area.Children.Add(new RectangleGeometry(ring.Bounds, ring.Radius, ring.Radius));
             }
         }
 
         area.Freeze();
+        drawingContext.PushClip(new RectangleGeometry(Rect.Inflate(bar, StandInReach, StandInReach)));
         drawingContext.DrawGeometry(StandInBrush, pen: null, area);
+        drawingContext.Pop();
     }
 
     /// <summary>
@@ -4208,27 +4522,38 @@ public sealed class DockBar : Canvas
     /// its colour. The sheet, when it draws the shadow, gets the same effect for nothing: the
     /// blur it lays over the bar is opaque.
     /// </para>
+    /// <para>
+    /// The strength is an opacity over the rings together rather than a fainter brush on each:
+    /// the rings are a few steps of alpha apiece, and a fraction of a step on every one of them
+    /// is lost to rounding in the window's eight bits, where the whole stack faded at once is
+    /// rounded only the one time.
+    /// </para>
     /// </remarks>
-    private static void DrawShadow(DrawingContext drawingContext, Rect bar, double radius)
+    private void DrawShadow(DrawingContext drawingContext, Rect bar, double radius, double strength)
     {
         // Even-odd over two figures punches the bar out of the region: the standard donut,
         // and far cheaper per frame than a boolean geometry combine.
         var region = new GeometryGroup { FillRule = FillRule.EvenOdd };
         region.Children.Add(new RectangleGeometry(Rect.Inflate(bar, BarShadow.Reach, BarShadow.Reach)));
-        region.Children.Add(new RectangleGeometry(bar, radius, radius));
+        region.Children.Add(BarOutline.Geometry(bar, radius, Metrics.Corners));
         region.Freeze();
 
         drawingContext.PushClip(region);
+        drawingContext.PushOpacity(BarShadow.Opacity(strength));
 
         Span<BarShadow.Ring> rings = stackalloc BarShadow.Ring[BarShadow.RingCount];
-        BarShadow.Rings(bar, radius, scale: 1, rings);
+        var (caster, castRadius) = BarOutline.RoundedInside(bar, radius, Metrics.Corners);
+        caster = BarShadow.CastFrom(caster, _pixelScale > 0 ? 1 / _pixelScale : 1);
+        BarShadow.Rings(caster, castRadius, scale: 1, rings);
 
-        foreach (var ring in rings)
+        for (var i = 0; i < rings.Length; i++)
         {
+            var ring = rings[i];
             drawingContext.DrawRoundedRectangle(
-                ShadowBrushes[ring.Pass], pen: null, ring.Bounds, ring.Radius, ring.Radius);
+                ShadowBrushes[i], pen: null, ring.Bounds, ring.Radius, ring.Radius);
         }
 
+        drawingContext.Pop();
         drawingContext.Pop();
     }
 
@@ -4238,7 +4563,7 @@ public sealed class DockBar : Canvas
     /// </summary>
     private void DrawRunningIndicators(DrawingContext drawingContext)
     {
-        var y = BarBottom - (Metrics.PaddingY / 2);
+        var y = BarBottom - (Metrics.PaddingY / 2) - DotLift;
 
         for (var i = 0; i < _items.Count; i++)
         {
@@ -4365,7 +4690,32 @@ public sealed class DockBar : Canvas
         return layout;
     }
 
-    private void DrawTooltip(DrawingContext drawingContext)
+    /// <summary>How long a label takes to come up over an icon, and to go from it.</summary>
+    private const double LabelFadeInMs = 120;
+
+    private const double LabelFadeOutMs = 160;
+
+    /// <summary>
+    /// The icon whose label is drawn, or is fading off it, and the name it shows in place of the
+    /// item's own (<see cref="_labelPreview"/>), if any. Held by the icon rather than its place
+    /// in the row, so a label fading as the row is rebuilt goes with its icon or not at all.
+    /// </summary>
+    private DockItemVisual? _labelVisual;
+
+    private string? _labelText;
+
+    /// <summary>How far up the label is, 0 to 1, and where it is heading.</summary>
+    private double _labelOpacity;
+
+    private double _labelTarget;
+
+    /// <summary>Whether the label is on its way up or down (<see cref="AdvanceLabelFade"/>).</summary>
+    private bool _labelFading;
+
+    /// <summary>
+    /// The item to be labelled now, with the name to show in place of its own; -1 for none.
+    /// </summary>
+    private (int Index, string? Text) WantedLabel()
     {
         // A held item outranks the pointer: its label stays up whether or not anything is
         // hovered, so it can be judged while a menu or dialog has focus. The settings
@@ -4373,12 +4723,9 @@ public sealed class DockBar : Canvas
         // own item only as a hovered one would be.
         if (_focusIndex >= 0 && !_focusIsPreview)
         {
-            if (_focusShowsLabel && _focusIndex < _items.Count)
-            {
-                DrawTooltipFor(drawingContext, _focusIndex, _labelPreview);
-            }
-
-            return;
+            return _focusShowsLabel && _focusIndex < _items.Count && !IsHiddenItem(_focusIndex)
+                ? (_focusIndex, _labelPreview)
+                : (-1, null);
         }
 
         // The item selected in the settings dialog is labelled as a hovered one would be, for
@@ -4392,14 +4739,113 @@ public sealed class DockBar : Canvas
             : PreviewedItem is not null && _driver == WaveDriver.Parked ? _focusIndex
             : -1;
 
-        // An icon pulled off the dock is labelled by the window carrying it, if at all.
-        if (labelled < 0 || labelled >= _items.Count || _progress < 0.5
-            || (_dragging && _dragOff.IsLifted && labelled == _dragIndex))
+        // An item not drawn — an open group, lifted off the dock — has no label either: the open
+        // group shows its name.
+        return labelled < 0 || labelled >= _items.Count || _progress < 0.5 || IsHiddenItem(labelled)
+            ? (-1, null)
+            : (labelled, null);
+    }
+
+    private bool IsHiddenItem(int index) =>
+        !_items[index].IsGhost && _hiddenItemIds.Contains(_items[index].Item.Id);
+
+    /// <summary>
+    /// Draws the label of the item wanted (<see cref="WantedLabel"/>), faded up as it comes and
+    /// down as it goes. From one icon to the next it moves at once, as bright as it was: only a
+    /// label coming up from nothing, or going to nothing, fades.
+    /// </summary>
+    private void DrawTooltip(DrawingContext drawingContext)
+    {
+        var (wanted, text) = WantedLabel();
+        if (wanted >= 0)
+        {
+            _labelVisual = _items[wanted];
+            _labelText = text;
+            FadeLabel(1);
+        }
+        else
+        {
+            FadeLabel(0);
+        }
+
+        var index = _labelVisual is { } visual ? _items.IndexOf(visual) : -1;
+
+        // An icon pulled off the dock is labelled by the window carrying it, if at all — at once,
+        // not left fading over the gap it left.
+        if (index < 0 || (_dragging && _dragOff.IsLifted && index == _dragIndex))
+        {
+            HideLabelNow();
+            return;
+        }
+
+        if (_labelOpacity <= 0)
         {
             return;
         }
 
-        DrawTooltipFor(drawingContext, labelled);
+        var opacity = _labelOpacity * _labelOpacity * (3 - (2 * _labelOpacity));
+        drawingContext.PushOpacity(opacity);
+        DrawTooltipFor(drawingContext, index, _labelText);
+        drawingContext.Pop();
+    }
+
+    /// <summary>Sets the label heading up, for 1, or down, for 0, from wherever it stands.</summary>
+    private void FadeLabel(double target)
+    {
+        if (target == _labelTarget && (_labelFading || _labelOpacity == target))
+        {
+            return;
+        }
+
+        _labelTarget = target;
+
+        // Drawn with no window to draw it in — into a picture — there are no frames to fade over.
+        if (PresentationSource.FromVisual(this) is null)
+        {
+            _labelOpacity = target;
+            _labelFading = false;
+            return;
+        }
+
+        _labelFading = _labelOpacity != target;
+        if (_labelFading)
+        {
+            EnsureRendering();
+        }
+    }
+
+    /// <summary>Takes the label down at once: for a bubble of another kind in its place, or its icon gone.</summary>
+    private void HideLabelNow()
+    {
+        _labelVisual = null;
+        _labelText = null;
+        _labelOpacity = 0;
+        _labelTarget = 0;
+        _labelFading = false;
+    }
+
+    /// <summary>One frame of the label's fade, drawn again for it.</summary>
+    private void AdvanceLabelFade(double deltaMs)
+    {
+        if (!_labelFading)
+        {
+            return;
+        }
+
+        _labelOpacity = _labelTarget > _labelOpacity
+            ? Math.Min(_labelTarget, _labelOpacity + (deltaMs / LabelFadeInMs))
+            : Math.Max(_labelTarget, _labelOpacity - (deltaMs / LabelFadeOutMs));
+        if (_labelOpacity == _labelTarget)
+        {
+            _labelFading = false;
+            if (_labelTarget <= 0)
+            {
+                _labelVisual = null;
+                _labelText = null;
+            }
+        }
+
+        InvalidateVisual();
     }
 
     /// <summary>
@@ -4414,13 +4860,6 @@ public sealed class DockBar : Canvas
             return;
         }
 
-        // An item not drawn — an open group, lifted off the dock — has no label either: the open
-        // group shows its name.
-        if (_hiddenItemId is not null && !_items[index].IsGhost && _items[index].Item.Id == _hiddenItemId)
-        {
-            return;
-        }
-
         label ??= _items[index].Item.Label;
         if (string.IsNullOrWhiteSpace(label))
         {
@@ -4429,7 +4868,10 @@ public sealed class DockBar : Canvas
 
         var text = GetTooltipLayout(label);
 
-        var iconTop = BarBottom - Metrics.PaddingY - _sizes[index];
+        // Above the icon or the bar, whichever is higher: an icon at its own size, with
+        // magnification off, stands inside the bar, and a label the gap above it sat on the
+        // bar's top edge.
+        var iconTop = Math.Min(BarBottom - Metrics.PaddingY - _sizes[index], BarBottom - Metrics.BarHeight);
         var centreX = _iconsLeft + _offsets[index] + (_sizes[index] / 2) + SlotShift(index);
 
         var width = text.Width + (TooltipPadX * 2);

@@ -14,40 +14,37 @@
   "strings": {
     "Settings.Page.Behaviour": "Behaviour",
 
-    "Settings.Size.Influence.Hint": "How many icons either side of the pointer lift with it. Counted in icons, so changing the dock size does not change the wave.",
+    "Settings.Size.Influence.Hint": "How many icons either side of the pointer lift with it.",
 
     "Settings.Appearance.Colour": "Colour",
+    "Settings.Appearance.Corners.Beveled": "Bevelled",
     "Settings.Icons.GroupFit.Hint": "One, two or three items are centred, and a group of more than four shows how many more there are.",
-    "Settings.Appearance.MatchTaskbar.Hint": "Paints the bar as Windows paints the taskbar, with the same blur, tint and edge, and keeps following it when the accent changes or the system switches between light and dark. The opacity, colour and blur set here are kept, and come back when this is turned off.",
     "Settings.Appearance.Gradient.Hint": "Fades the bar from the colour above into a second colour.",
     "Settings.Appearance.Customization": "Customisation",
     "Settings.Appearance.GradientColour": "End colour",
     "Settings.Appearance.Picker.Model": "Colour model",
 
-    "Settings.Appearance.NoGpu.Note": "No GPU, on the System page, is holding the bar solid and the blur off. Opacity now mixes the bar's colour with grey instead of letting the desktop show through; the blur keeps its setting, and comes back when No GPU is turned off.",
+    "Settings.Appearance.NoGpu.Note": "Performance is set to Minimal, on the System page, which holds the bar solid, with no blur and no shadow. Opacity now mixes the bar's colour with grey instead of letting the desktop show through; the blur and the shadow keep their settings, and come back when Performance is set higher.",
     "Settings.Appearance.TransparencyOff.Note": "Transparency effects are off in Windows (Settings › Personalisation › Colours), so the bar is solid with no blur behind it, like the taskbar. Opacity now mixes the bar's colour with grey instead of letting the desktop show through; the blur keeps its setting, and comes back when transparency effects are turned on.",
 
     "Settings.Items.LockOrder.Tip": "Stops a drag rearranging the items, here or on the dock. Adding, removing and editing are unaffected.",
     "Settings.Items.LockContents.Tip": "Stops items being added, removed or edited, here or on the dock — the dock's own commands go away, leaving a greyed Locked in their place, and a file dropped on the bar is refused. Reordering is unaffected.",
-    "Settings.Items.Hint.BothLocked": "The order and the items are both locked: nothing here or on the dock can be rearranged, added, removed or edited. Untick a lock to make changes again.",
+    "Settings.Items.Hint.BothLocked": "The order and the items are locked; untick a lock to make changes.",
 
-    "Settings.Position.AlongEdge.Hint": "Slides the dock from the middle of the edge towards either end. At the ends it keeps room for the magnified icons, so the wave never runs off the screen.",
+    "Settings.Position.AlongEdge.Hint": "Slides the dock from the middle of the edge towards either end.",
     "Settings.Position.Centre": "Centre",
 
     "Settings.Behaviour.Title": "Behaviour",
-    "Settings.Behaviour.Handle.Hint": "A slim bar just above the taskbar marks where the dock is while you cannot see it — slid away, or under other windows. It is only a mark: hold the pointer against the bottom edge under the dock to bring it up. It shows the colours behind it reversed, so it stands out on any background, and screenshots and recordings leave it out. It is not shown over anything fullscreen, such as a video or a game.",
     "Settings.Behaviour.Reset": "Reset Behaviour to defaults",
 
-    "Scan.Hint": "Tick a game to exclude all of its programs, or tick them one by one. Programs that give the same name share a row, since a launcher often starts a game under another file name — and a program that never fills the screen changes nothing, so when unsure, tick it. A game that is running is marked Open now and listed first.",
-    "Scan.Hint.Apps": "The apps installed on this computer, from the Start menu and the desktop — games are left to Scan for games. Tick the ones the dock should stay down for while they fill the screen: a video player, a browser, a remote desktop. An app that is running is marked Open now and listed first.",
-    "Scan.Hint.Pin": "Tick the games to put on the dock. Programs that give the same name share a row, and become one item — the one nearest the top of the game's folder, which is usually the one that starts it. Within each game the likeliest is listed first, and a game that is running is marked Open now and listed before the rest.",
-    "Scan.Hint.Apps.Pin": "The apps installed on this computer, from the Start menu and the desktop — games are left to Search games. Tick the ones to put on the dock. An app that is running is marked Open now and listed first.",
+    "Scan.Hint": "Tick a game to exclude all of its programs, or tick them one by one.",
+    "Scan.Hint.Apps": "Tick the apps the dock should stay down for while they fill the screen.",
+    "Scan.Hint.Pin": "Tick the games to put on the dock.",
+    "Scan.Hint.Apps.Pin": "Tick the apps to put on the dock.",
 
-    "Settings.System.Theme.Hint": "How these windows look. The dock keeps its own colour.",
-    "Settings.System.ReduceMotion.Hint": "Also honoured automatically when Windows animations are off.",
-    "Settings.System.NoGpu.Hint": "For a computer with no graphics card to draw with — a virtual machine, a remote session. The dock is drawn by the processor alone and gives up what needs one: the bar is solid with no blur behind it, neither it nor the icons cast a shadow, the handle takes the bar's colour, and these windows go without Mica. Magnification stays.",
+    "Settings.System.Theme.Hint": "How these windows look; the dock keeps its own colour.",
 
-    "Settings.About.StartOver.Hint": "Puts every page back the way ArtDock ships, and the dock back to the items a new dock starts with. Saved colours and excluded apps are left alone. Nothing is written until you press Save.",
+    "Settings.About.StartOver.Hint": "Puts every page and the dock's items back as ArtDock ships them, keeping saved colours and excluded apps.",
 
     "EditItem.Folder.Colour": "Colour",
     "EditItem.Folder.Hex": "The colour in hex, #RRGGBB",

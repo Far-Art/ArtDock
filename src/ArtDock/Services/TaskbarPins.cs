@@ -11,6 +11,9 @@ namespace ArtDock.Services;
 /// <param name="OnTaskbar">How many pins the taskbar has that the dock could open.</param>
 public sealed record TaskbarImport(IReadOnlyList<PinnedAppSetting> Pins, int OnTaskbar);
 
+/// <summary>One of the taskbar's pins, and whether the dock has it already.</summary>
+public sealed record TaskbarPin(PinnedAppSetting Pin, bool OnDock);
+
 /// <summary>
 /// Pins for what is pinned to Windows' taskbar: the Items page's <em>Add from taskbar</em>, and
 /// the question a new dock asks at its first run.
@@ -77,6 +80,45 @@ public static class TaskbarPins
         }
 
         return new TaskbarImport(pins, onTaskbar);
+    }
+
+    /// <summary>
+    /// Every one of the taskbar's pins, in its order, each saying whether <paramref name="existing"/>
+    /// has it already — for the Items page's list to tick from. One the taskbar has twice is
+    /// listed once.
+    /// </summary>
+    /// <remarks>On an STA thread, as <see cref="Find"/>.</remarks>
+    public static List<TaskbarPin> FindAll(IEnumerable<PinnedAppSetting> existing)
+    {
+        var items = TaskbarFavorites.Read();
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var start = new Lazy<IReadOnlyList<StartShortcut>>(StartShortcuts);
+        var have = new HashSet<string>(
+            existing.Select(KeyOf).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var found = new List<TaskbarPin>();
+        foreach (var item in items)
+        {
+            if (Pin(item, start) is not { } pin)
+            {
+                continue;
+            }
+
+            var key = KeyOf(pin);
+            if (key is not null && !listed.Add(key))
+            {
+                continue;
+            }
+
+            found.Add(new TaskbarPin(pin, key is not null && have.Contains(key)));
+        }
+
+        return found;
     }
 
     /// <summary>

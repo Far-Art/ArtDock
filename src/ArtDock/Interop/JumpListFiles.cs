@@ -17,12 +17,22 @@ public static class JumpListFiles
 {
     /// <summary>
     /// The name the shell gives an app's jump-list files: a CRC-64 of its AppUserModelID in
-    /// capitals, as UTF-16, in sixteen hex digits.
+    /// capitals, as UTF-16, in hex digits with no noughts put before them.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// ECMA-182's polynomial, reflected, started from all ones and not inverted at the end —
     /// checked against File Explorer's, <c>Microsoft.Windows.Explorer</c>, whose file is
     /// <c>f01b4d95cf55d32a</c> on every machine.
+    /// </para>
+    /// <para>
+    /// Sixteen digits for fifteen ids in sixteen, and fewer for the rest: Windows does not fill
+    /// the name out. Measured on 2026-11-28, build 26300: of 720 lists written through
+    /// <c>ICustomDestinationList</c>, each for an id of its own, the 45 whose hash began with a
+    /// nought were each written under the digits after the noughts, and none under sixteen; and
+    /// eight of the 151 files then under this machine's <c>Recent</c> had names that short. Filled
+    /// out, the name is of a file that is not there, and such an app had no jump list here.
+    /// </para>
     /// </remarks>
     public static string Id(string appUserModelId)
     {
@@ -38,7 +48,7 @@ public static class JumpListFiles
             }
         }
 
-        return crc.ToString("x16");
+        return crc.ToString("x");
     }
 
     /// <summary>Where a known folder is, or null where there is none.</summary>

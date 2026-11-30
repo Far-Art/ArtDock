@@ -37,13 +37,14 @@ public static class DroppedItems
     }
 
     /// <summary>
-    /// What the drag holds, in the order it holds it: a path for each file or folder, and the
-    /// shell's parsing name — <c>::{CLSID}</c> — for each place that has no path. Null when it
-    /// holds neither.
+    /// What the drag holds, in the order it holds it: a path for each file or folder, the
+    /// shell's parsing name — <c>::{CLSID}</c> — for each place that has no path, and
+    /// <c>shell:AppsFolder\</c> with its app ID for each app out of the Start menu, which has
+    /// none either (<see cref="StartApps"/>). Null when it holds none of them.
     /// </summary>
     /// <remarks>
-    /// Paths are taken from the ID list only when it holds a place, which is exactly when
-    /// Explorer leaves them off the drag. Otherwise a drag of files is read from
+    /// Paths are taken from the ID list only when it holds a place or an app, which is exactly
+    /// when the shell leaves them off the drag. Otherwise a drag of files is read from
     /// <c>CF_HDROP</c>, as it always was, and one from a program that offers nothing else —
     /// most that are not Explorer — is read the same way.
     /// </remarks>
@@ -52,14 +53,9 @@ public static class DroppedItems
         if (IdList(data) is { } ids)
         {
             var items = ShellIdList.Read(ids);
-            if (items.Any(item => item.Path is null && ShellIdList.IsPlace(item.ParsingName)))
+            if (items.Any(item => item.Path is null && Pathless(item) is not null))
             {
-                return
-                [
-                    .. items
-                        .Select(item => item.Path ?? (ShellIdList.IsPlace(item.ParsingName) ? item.ParsingName : null))
-                        .OfType<string>()
-                ];
+                return [.. items.Select(item => item.Path ?? Pathless(item)).OfType<string>()];
             }
         }
 
@@ -69,9 +65,21 @@ public static class DroppedItems
     /// <summary>Builds the pin for one of <see cref="Targets"/>' entries.</summary>
     /// <returns>A pin, or <see langword="null"/> when there is nothing there to pin.</returns>
     public static PinnedAppSetting? Pin(string target) =>
-        ShellIdList.IsPlace(target)
-            ? DockPresets.CreateFromShellName(target)
-            : PinnedAppsService.CreatePin(target);
+        ShellIdList.IsPlace(target) ? DockPresets.CreateFromShellName(target)
+        : StartApps.IsApp(target) ? StartApps.Pin(target)
+        : PinnedAppsService.CreatePin(target);
+
+    /// <summary>
+    /// What makes a dropped pin the same as one on the dock already, for turning it away: the
+    /// app ID of one pinned by it, and for any other what <see cref="PinnedAppsService.TargetKey"/>
+    /// goes by. Null for a pin with nothing to compare.
+    /// </summary>
+    public static string? Key(string? target, string? aumid) =>
+        aumid is { Length: > 0 } ? "app:" + aumid.Trim() : PinnedAppsService.TargetKey(target);
+
+    /// <summary>How an item with no path is named among the targets, or null for one the dock cannot pin.</summary>
+    private static string? Pathless(ShellIdList.Item item) =>
+        ShellIdList.IsPlace(item.ParsingName) ? item.ParsingName : StartApps.TargetOf(item);
 
     /// <summary>
     /// The effect a drop that pins reports: a copy where the source offers one, which is what
@@ -80,7 +88,8 @@ public static class DroppedItems
     /// <remarks>
     /// <para>
     /// The places on the desktop offer nothing but a link — This PC, the Recycle Bin, Control
-    /// Panel, Network, Home and Gallery have <c>SFGAO_CANLINK</c> and neither of the others —
+    /// Panel, Network, Home and Gallery have <c>SFGAO_CANLINK</c> and neither of the others, as
+    /// has every app in the Start menu's folder —
     /// and an answer the source did not offer is taken as none: no drop, and the no-entry
     /// cursor, even over a dock that would have pinned it.
     /// </para>

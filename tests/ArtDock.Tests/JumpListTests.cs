@@ -66,6 +66,16 @@ public class JumpListTests
             "baacb5294867b833",
             JumpListFiles.Id(JumpListApp.Derived(@"C:\Program Files\Notepad++\notepad++.exe", Folder)));
 
+    /// <summary>
+    /// A hash that begins with a nought names its file by the digits after it: fifteen here, where
+    /// sixteen would name a file Windows never writes.
+    /// </summary>
+    [Fact]
+    public void AHashThatBeginsWithANought_IsNotFilledOut() =>
+        Assert.Equal(
+            "12dc1ea8e34b5a6",
+            JumpListFiles.Id(JumpListApp.Derived(@"C:\Windows\System32\mspaint.exe", Folder)));
+
     [Fact]
     public void AppId_PrefersTheStoreAppThenTheShortcutThenTheWindow()
     {
@@ -270,10 +280,24 @@ public class JumpListTests
     /// <c>ICustomDestinationList</c>, reads it back, and deletes it — so nothing of it is left in
     /// the profile, whichever way the test ends.
     /// </summary>
-    [Fact]
-    public void AListWindowsWrote_ReadsBackAsWritten() => OnStaThread(() =>
+    /// <remarks>
+    /// Once for an id whose hash has all sixteen digits and once for one whose hash begins with a
+    /// nought, which Windows names by fewer. The id used to be taken as it came, and one in
+    /// sixteen began with a nought: the test failed about that often, finding no file under the
+    /// sixteen digits it looked for, and so did the dock for every such app.
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AListWindowsWrote_ReadsBackAsWritten(bool beginsWithANought) => OnStaThread(() =>
     {
-        var appId = "ArtDock.Tests.JumpList." + Guid.NewGuid().ToString("N")[..12];
+        string appId;
+        do
+        {
+            appId = "ArtDock.Tests.JumpList." + Guid.NewGuid().ToString("N")[..12];
+        }
+        while (JumpListFiles.Id(appId).Length < 16 != beginsWithANought);
+
         var notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe");
 
         var list = (ICustomDestinationList)new DestinationListCoClass();

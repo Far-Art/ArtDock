@@ -18,6 +18,17 @@ internal static class DesktopComposition
 
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaCaptionColor = 35;
+
+    /// <summary>The colour that leaves a title bar to Windows: <c>DWMWA_COLOR_DEFAULT</c>.</summary>
+    private const int DwmwaColorDefault = unchecked((int)0xFFFFFFFF);
+
+    /// <summary>
+    /// The colour that is no colour, <c>DWMWA_COLOR_NONE</c>: documented for a window's border,
+    /// and taken for its title bar as well, which is then drawn with nothing — so whatever the
+    /// window sits on shows there.
+    /// </summary>
+    private const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
     private const int DwmwaSystemBackdropType = 38;
 
     /// <summary>No material at all.</summary>
@@ -207,6 +218,37 @@ internal static class DesktopComposition
         {
             Marshal.FreeHGlobal(buffer);
         }
+    }
+
+    /// <summary>Paints a window's title bar one plain colour.</summary>
+    public static void SetCaptionColour(nint hwnd, byte red, byte green, byte blue)
+    {
+        // A COLORREF: 0x00BBGGRR.
+        var value = (blue << 16) | (green << 8) | red;
+        DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref value, sizeof(int));
+    }
+
+    /// <summary>
+    /// Has a window's title bar painted with nothing, so the material the window sits on shows
+    /// there as it does below — Windows still draws the title, the icon and the buttons on it.
+    /// </summary>
+    /// <remarks>
+    /// See <c>WindowMaterial.ApplyCaption</c> for why. Tried on 2026-11-28 on a window of the
+    /// theme's, in the dark theme and the light, resizable and not: the call succeeds, the
+    /// title bar reads the same as the window's body to a level, and the border goes on taking
+    /// the accent.
+    /// </remarks>
+    public static void ClearCaptionColour(nint hwnd)
+    {
+        var value = DwmwaColorNone;
+        DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref value, sizeof(int));
+    }
+
+    /// <summary>Leaves a window's title bar to Windows again.</summary>
+    public static void ResetCaptionColour(nint hwnd)
+    {
+        var value = DwmwaColorDefault;
+        DwmSetWindowAttribute(hwnd, DwmwaCaptionColor, ref value, sizeof(int));
     }
 
     /// <summary>Matches the frame DWM draws round a window — its rim — to the dark or light mode.</summary>
