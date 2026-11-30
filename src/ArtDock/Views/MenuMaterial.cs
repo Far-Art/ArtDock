@@ -223,12 +223,14 @@ public static class MenuMaterial
             return true;
         }
 
+        // The sheet's window is the whole display, as the open group's is, so it is placed once
+        // and only the shape in it is the menu's; straight under the menu's own window. A pixel
+        // short of the display all round, not to be taken for a full-screen program.
+        display = BackdropWindow.ShortOfFullScreen(display);
         var covered = new Covered(
             border, sheet, source.Handle, display, target.TransformToDevice.M11, ThemesShadows(border));
         sheet.Material = MaterialFor(themes.Color);
 
-        // The sheet's window is the whole display, as the open group's is, so it is placed once
-        // and only the shape in it is the menu's; straight under the menu's own window.
         sheet.Cover(display.Left, display.Top, display.Right - display.Left, display.Bottom - display.Top, source.Handle);
         Follow(covered);
 

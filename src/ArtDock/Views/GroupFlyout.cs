@@ -657,9 +657,6 @@ public sealed class GroupFlyout
     /// <summary>Where the sheet's window is, in device pixels: over the display the group is on.</summary>
     private NativeMethods.NativeRect _sheetAt;
 
-    /// <summary>How far in from the display's edges the sheet's window stops, so it is not taken for a full-screen program.</summary>
-    private const int FullScreenMargin = 1;
-
     /// <summary>The sheet, made the first time it is asked for; null where it cannot be cut to a shape.</summary>
     private static BackdropWindow? Sheet()
     {
@@ -894,17 +891,8 @@ public sealed class GroupFlyout
             return;
         }
 
-        // A pixel short of the display all round. Covering all of it, the sheet was taken by
-        // Windows for a program gone full-screen: notifications were held back, and the taskbar
-        // showed its bell and changed its shade, for as long as a group was open (reported
-        // 2026-11-30). The open card never reaches the display's outermost pixels.
-        at = new NativeMethods.NativeRect
-        {
-            Left = at.Left + FullScreenMargin,
-            Top = at.Top + FullScreenMargin,
-            Right = at.Right - FullScreenMargin,
-            Bottom = at.Bottom - FullScreenMargin
-        };
+        // A pixel short of the display all round, not to be taken for a full-screen program.
+        at = BackdropWindow.ShortOfFullScreen(at);
         _sheetOwner = this;
         _sheetAt = at;
         sheet.Cover(at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, source.Handle);

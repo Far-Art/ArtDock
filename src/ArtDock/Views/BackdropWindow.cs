@@ -365,9 +365,31 @@ public sealed class BackdropWindow : IDisposable
         return true;
     }
 
+    /// <summary>How far in from a display's edges a sheet laid over it stops (<see cref="ShortOfFullScreen"/>).</summary>
+    private const int FullScreenMargin = 1;
+
+    /// <summary>
+    /// A display's area, a pixel short of it all round: for a sheet laid over the display it is
+    /// on — under an open group, under a menu — which is to cover it all but must not seem to.
+    /// </summary>
+    /// <remarks>
+    /// Covering all of it, the sheet was taken by Windows for a program gone full-screen:
+    /// notifications were held back, and the taskbar showed its bell and changed its shade, for
+    /// as long as a group was open (reported 2026-11-30). What stands on the sheet never reaches
+    /// the display's outermost pixels.
+    /// </remarks>
+    internal static NativeMethods.NativeRect ShortOfFullScreen(NativeMethods.NativeRect display) => new()
+    {
+        Left = display.Left + FullScreenMargin,
+        Top = display.Top + FullScreenMargin,
+        Right = display.Right - FullScreenMargin,
+        Bottom = display.Bottom - FullScreenMargin
+    };
+
     /// <summary>
     /// Puts the sheet over an area of the screen, in device pixels, straight under a window
-    /// there: for a sheet that is not the dock's own — the one under an open group.
+    /// there: for a sheet that is not the dock's own — the one under an open group, or a menu.
+    /// Over a whole display, a pixel short of it (<see cref="ShortOfFullScreen"/>).
     /// </summary>
     /// <remarks>
     /// Only where the sheet can be cut to a shape (<see cref="DrawsBar"/>): the fallback blurs
