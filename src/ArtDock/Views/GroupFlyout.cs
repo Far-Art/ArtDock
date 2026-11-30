@@ -2217,7 +2217,14 @@ public sealed class GroupFlyout
                 return null;
             }
 
-            return new Rect(near, far);
+            // The box the carried icon flies to, which it draws its icon inside of, set in from its
+            // edges as the dock sets its icons (DockItemVisual.IconInset): grown by as much, so the
+            // icon it draws lands on the tile's own at its size. Flown to the tile's icon itself,
+            // it landed a sixth smaller, and grew as the tile took over from it (recorded 2026-11-30).
+            var box = new Rect(near, far);
+            var grow = box.Width * DockItemVisual.IconInset / (1 - (2 * DockItemVisual.IconInset));
+            box.Inflate(grow, grow);
+            return box;
         }
     }
 
