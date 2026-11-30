@@ -47,7 +47,7 @@
     "Settings.Size.IconSize.Overflowing.other": "At {1:0} px, the smallest, and {0:0} more items behind the last icon.",
     "Settings.Size.IconSize.Value": "{0:0} px",
     "Settings.Size.MinIconSize": "Smallest icon size",
-    "Settings.Size.MinIconSize.Hint": "How small the icons may be made to fit the display. Past this, the last items go behind an icon at the end of the dock.",
+    "Settings.Size.MinIconSize.Hint": "Used only when the dock is too full for the display at its size: how small the icons may then be made. Past this, the last items go behind an icon at the end of the dock.",
     "Settings.Size.Magnification": "Magnification",
     "Settings.Size.Magnification.Value": "{0:0.00}x",
     "Settings.Size.Influence": "Influence range",
