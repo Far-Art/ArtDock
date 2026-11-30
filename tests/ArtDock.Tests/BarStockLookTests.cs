@@ -96,7 +96,20 @@ public class BarStockLookTests : IDisposable
     public void TheStockColour_IsOneColour_WhereverItIsWritten()
     {
         Assert.Equal(DockSettings.DefaultBarColor, BarPalette.ToHex(BarPalette.Default));
+        Assert.Equal(DockSettings.DefaultBarColor, BarPalette.ToHex(BarPalette.Parse(DockSettings.DefaultBarColorOklch)));
         Assert.Equal(BarPalette.DefaultOpacity, new DockSettings().BarOpacity);
+    }
+
+    /// <summary>With Match the taskbar off, a new dock has the first ready-made look, as asked on 2026-11-30.</summary>
+    [Fact]
+    public void TheStockLook_IsTheFirstReadyMadeLook()
+    {
+        var first = ReadyMadeLooks.Sections[0].Looks[0].Look;
+        var stock = new DockSettings();
+
+        Assert.Equal(BarPalette.Parse(first.Color), BarPalette.Parse(stock.BarColor));
+        Assert.Equal(first.Opacity, stock.BarOpacity);
+        Assert.Equal(first.Gradient, stock.BarGradient);
     }
 
     [Fact]
@@ -105,8 +118,8 @@ public class BarStockLookTests : IDisposable
         var loaded = Read($$"""{ "Version": 1, "UseTaskbarColor": false, "BarColor": "{{FormerColor}}", "BarOpacity": {{FormerOpacity}} }""");
 
         Assert.Equal(DockSettings.CurrentVersion, loaded.Version);
-        Assert.Equal(DockSettings.DefaultBarColor, loaded.BarColor);
-        Assert.Equal(BarPalette.DefaultOpacity, loaded.BarOpacity);
+        Assert.Equal(DockSettings.FrostBarColor, loaded.BarColor);
+        Assert.Equal(DockSettings.FrostBarOpacity, loaded.BarOpacity);
     }
 
     /// <summary>

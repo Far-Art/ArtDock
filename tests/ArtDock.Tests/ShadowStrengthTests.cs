@@ -85,7 +85,8 @@ public class ShadowStrengthTests
         Assert.Equal(1, BarShadow.Opacity(1), 9);
         Assert.Equal(0, BarShadow.Opacity(0), 9);
         Assert.Equal(1, BarShadow.Opacity(2), 9);
-        Assert.Equal(0.85, BarShadow.Opacity(BarShadow.DefaultStrength), 9);
+        Assert.Equal(0.5, BarShadow.Opacity(BarShadow.DefaultStrength), 9);
+        Assert.Equal(0.85, BarShadow.CardStrength, 9);
         Assert.Equal(0.6, BarShadow.Opacity(BarShadow.CardStrongest / BarShadow.Strongest), 9);
     }
 

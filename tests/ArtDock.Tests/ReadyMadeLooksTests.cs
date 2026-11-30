@@ -13,14 +13,15 @@ public class ReadyMadeLooksTests
     private static IEnumerable<ReadyMadeLook> All => ReadyMadeLooks.All;
 
     /// <summary>
-    /// Every colour the looks are made of but the dock's own stock pair — Frost and the Pastel
-    /// fade's end — kept among them so a click puts back the look a new dock has, though the frost
-    /// has blue at full, on the screen's edge, and the pastel is a little more vivid than the rest.
+    /// Every colour the looks are made of but the dock's stock pair of before 2026-11-30 — Frost
+    /// and the Pastel fade's end — kept among them so a click puts back the look a dock had,
+    /// though the frost has blue at full, on the screen's edge, and the pastel is a little more
+    /// vivid than the rest.
     /// </summary>
     private static IEnumerable<string> Designed =>
         All.SelectMany(ready => new[] { ready.Look.Color, ready.Look.GradientColor })
             .OfType<string>()
-            .Where(color => color != DockSettings.DefaultBarColor && color != DockSettings.DefaultBarGradientColor);
+            .Where(color => color != DockSettings.FrostBarColor && color != DockSettings.DefaultBarGradientColor);
 
     [Fact]
     public void EachRow_IsFourSolids_ThenFourGradients()

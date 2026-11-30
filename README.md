@@ -154,7 +154,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   meets the desktop, and a softer one pushed down below it — darkest below the bar, lighter
   beside it and faint above, rather than a halo the same all round, and fading out slowly and
   wide. *Shadow* on the Appearance page sets how strong it is, from none to 100%, a little
-  stronger than the 85% a dock starts with. Its faint outer edge takes no clicks: what takes them for the shadow, as the
+  twice the 50% a dock starts with. Its faint outer edge takes no clicks: what takes them for the shadow, as the
   strip below the bar always has, stops where the shadow used to.
 - **Matches the taskbar**, by default since 2026-11-22 (*Match the taskbar*, first on the Appearance page): the
   bar is then painted with the taskbar's own material rather than a colour taken from it —
@@ -1502,7 +1502,7 @@ that open as a grid instead are built); and built-in translations beyond English
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand six hundred and sixty-one tests cover the cosine falloff (peak, range boundary,
+One thousand six hundred and sixty-two tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -2001,14 +2001,14 @@ screen reader reached the page names and not one setting; every slider, drop-dow
 checkbox and list has a name, its label's, where 39 of 64 had none; and both lists name their
 rows, which were read as the type of the object each holds.
 
-Eleven hold the dock to painting what its settings say, and the stock bar to the look it
-always had. A dock just made, and one told the stock settings, paint the stock bar — which is
+Twelve hold the dock to painting what its settings say, and the stock bar to the first
+ready-made look, Graphite, which it has been since 2026-11-30. A dock just made, and one told the stock settings, paint the stock bar — which is
 the one that failed: a dock's first fill used to be written out by itself, `#CCD2FF` at a half,
 under settings that said `#EEF1FF` at 0.76, and telling the bar what it was already recorded
 as holding changed nothing, so every dock on the stock settings painted the first until its
 colour or opacity was touched and the second, a good deal lighter, from then until it was next
 started. The stock values are now the ones that were on the screen, and the rest hold the move:
-a file of the older format on the old stock pair is moved to the new one, so no dock changes
+a file of the older format on the old stock pair is moved to the one it showed, now the Frost look, so no dock changes
 colour with the update; a file of this format holding the same pair is somebody's choice and
 is left; so is an older file with a colour or an opacity of its own, or one matching the
 taskbar, all of which were painted as asked all along; and migrating twice changes nothing.

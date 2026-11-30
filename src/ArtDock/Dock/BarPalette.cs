@@ -15,14 +15,14 @@ public static class BarPalette
     /// <summary>The bar's stock colour, and the fallback for anything unparseable.</summary>
     /// <remarks>
     /// With <see cref="DefaultOpacity"/>, the look every dock on the stock settings has had at
-    /// every start. Until 2026-10-01 the settings said <c>#EEF1FF</c> at 0.76 and the dock
-    /// painted this instead — see <c>DockSettings.Migrate</c> — so when the two were made to
-    /// agree, it was the settings that moved to what had been on the screen.
+    /// every start: the first ready-made look, Graphite, since 2026-11-30, as asked — the look a
+    /// dock has when <i>Match the taskbar</i> is off. Before that it was a pale frost,
+    /// <c>#CCD2FF</c> at a half, which the Frost look keeps.
     /// </remarks>
-    public static readonly Color Default = Color.FromRgb(0xCC, 0xD2, 0xFF);
+    public static readonly Color Default = Color.FromRgb(0x1F, 0x22, 0x27);
 
     /// <summary>How opaque the stock bar is, 0 to 1.</summary>
-    public const double DefaultOpacity = 0.5;
+    public const double DefaultOpacity = 0.8;
 
     /// <summary>
     /// Reads <c>#RRGGBB</c> (or <c>#AARRGGBB</c>, or any name WPF knows), falling back to

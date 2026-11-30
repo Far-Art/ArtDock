@@ -449,7 +449,22 @@ public sealed class DockSettings
 
     /// <summary>The stock bar colour, and the fallback for anything unparseable.</summary>
     /// <remarks>The same colour as <see cref="BarPalette.Default"/>, which a test holds it to.</remarks>
-    public const string DefaultBarColor = "#CCD2FF";
+    public const string DefaultBarColor = "#1F2227";
+
+    /// <summary>
+    /// The stock bar colour exactly, as the first ready-made look, Graphite, has it;
+    /// <see cref="DefaultBarColor"/> is it to the nearest hex.
+    /// </summary>
+    public const string DefaultBarColorOklch = "oklch(25% 0.01 260)";
+
+    /// <summary>
+    /// The stock look before 2026-11-30, a pale frost at a half: what a format-1 file on its
+    /// stock bar is moved to (<see cref="Migrate"/>), since that is what it showed.
+    /// </summary>
+    public const string FrostBarColor = "#CCD2FF";
+
+    /// <summary>How opaque <see cref="FrostBarColor"/> was as the stock bar.</summary>
+    public const double FrostBarOpacity = 0.5;
 
     /// <summary>
     /// Whether the bar fades from <see cref="BarColor"/> to <see cref="BarGradientColor"/>,
@@ -591,8 +606,8 @@ public sealed class DockSettings
             && BarPalette.Parse(BarColor) == BarPalette.Parse(FormerBarColor)
             && Math.Abs(BarOpacity - FormerBarOpacity) < 0.0005)
         {
-            BarColor = DefaultBarColor;
-            BarOpacity = BarPalette.DefaultOpacity;
+            BarColor = FrostBarColor;
+            BarOpacity = FrostBarOpacity;
         }
 
         Version = CurrentVersion;

@@ -76,7 +76,9 @@ public static class ReadyMadeLooks
     [
         new("Settings.Appearance.ReadyMade.Muted", ReadyMadeMood.Quiet,
         [
-            new("Settings.Appearance.ReadyMade.Graphite", Plain("oklch(25% 0.01 260)", DarkOpacity)),
+            // The stock look, as asked on 2026-11-30: the bar a dock has with Match the taskbar
+            // off. Tests hold the two together.
+            new("Settings.Appearance.ReadyMade.Graphite", Plain(DockSettings.DefaultBarColorOklch, DarkOpacity)),
             new("Settings.Appearance.ReadyMade.Midnight", Plain("oklch(26% 0.045 265)", DarkOpacity)),
             new("Settings.Appearance.ReadyMade.Plum", Plain("oklch(27% 0.045 320)", DarkOpacity)),
             new("Settings.Appearance.ReadyMade.Pine", Plain("oklch(28% 0.035 170)", DarkOpacity)),
@@ -92,11 +94,11 @@ public static class ReadyMadeLooks
         new("Settings.Appearance.ReadyMade.Soft", ReadyMadeMood.Quiet,
         [
             new("Settings.Appearance.ReadyMade.Mist", Plain("oklch(93% 0.008 260)", LightOpacity)),
-            new("Settings.Appearance.ReadyMade.Frost", Plain(DockSettings.DefaultBarColor, BarPalette.DefaultOpacity)),
+            new("Settings.Appearance.ReadyMade.Frost", Plain(DockSettings.FrostBarColor, DockSettings.FrostBarOpacity)),
             new("Settings.Appearance.ReadyMade.Sand", Plain("oklch(92% 0.03 80)", LightOpacity)),
             new("Settings.Appearance.ReadyMade.Blush", Plain("oklch(91% 0.03 10)", LightOpacity)),
             new("Settings.Appearance.ReadyMade.Pastel", Fade(
-                DockSettings.DefaultBarColor, DockSettings.DefaultBarGradientColor, BarPalette.DefaultOpacity)),
+                DockSettings.FrostBarColor, DockSettings.DefaultBarGradientColor, DockSettings.FrostBarOpacity)),
             new("Settings.Appearance.ReadyMade.Dawn", Fade("oklch(93% 0.035 70)", "oklch(90% 0.04 15)", LightOpacity)),
             new("Settings.Appearance.ReadyMade.Mint", Fade("oklch(93% 0.035 165)", "oklch(91% 0.035 235)", LightOpacity)),
             new("Settings.Appearance.ReadyMade.Sheen", Fade(

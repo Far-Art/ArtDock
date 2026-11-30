@@ -165,17 +165,23 @@ public class NoGpuTests : IDisposable
     /// at its opacity, over the grey that stands in for the desktop.
     /// </summary>
     /// <remarks>
-    /// The stock bar is the case it was reported on — a pale blue at a half, which painted
-    /// solid as stored was lighter than it had ever looked, and hid the white separator.
+    /// The stock bar of the day is the case it was reported on — a pale blue at a half, the
+    /// Frost look now, which painted solid as stored was lighter than it had ever looked, and
+    /// hid the white separator.
     /// </remarks>
     [Fact]
     public void WithoutAGpu_TheBarIsTheColourItLookedOverADesktop_NotTheOneStored()
     {
-        var stock = new DockSettings { NoGpu = true };
+        var frost = new DockSettings
+        {
+            NoGpu = true,
+            BarColor = DockSettings.FrostBarColor,
+            BarOpacity = DockSettings.FrostBarOpacity
+        };
 
-        Assert.Equal("#CCD2FF", stock.BarColor);
-        Assert.Equal(0.5, stock.BarOpacity);
-        Assert.Equal("#9A9EB5", stock.BarPaint(stock.BarColor));
+        Assert.Equal("#CCD2FF", frost.BarColor);
+        Assert.Equal(0.5, frost.BarOpacity);
+        Assert.Equal("#9A9EB5", frost.BarPaint(frost.BarColor));
     }
 
     [Fact]

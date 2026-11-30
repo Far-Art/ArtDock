@@ -194,8 +194,10 @@ public class TaskbarMatchTests : IDisposable
             Assert.InRange(rim.A, 0x40, 0xC0);
         }
 
-        // The stock bar is a pale one, and black a dark one.
-        Assert.True(BarPalette.Lightness(BarPalette.Rim(BarPalette.Default)) < BarPalette.Lightness(BarPalette.Default));
+        // Frost is a pale one; the stock bar, Graphite, a dark one, as black is.
+        var frost = BarPalette.Parse(DockSettings.FrostBarColor);
+        Assert.True(BarPalette.Lightness(BarPalette.Rim(frost)) < BarPalette.Lightness(frost));
+        Assert.True(BarPalette.Lightness(BarPalette.Rim(BarPalette.Default)) > BarPalette.Lightness(BarPalette.Default));
         Assert.True(BarPalette.Lightness(BarPalette.Rim(Colors.Black)) > 0);
     }
 

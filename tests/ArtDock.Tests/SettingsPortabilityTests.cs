@@ -172,7 +172,7 @@ public class SettingsPortabilityTests : IDisposable
         Assert.Equal(DockSettings.CurrentVersion, loaded.Version);
         Assert.Equal(44, loaded.BaseSize);
         Assert.True(loaded.AutoHide);
-        Assert.Equal(DockSettings.DefaultBarColor, loaded.BarColor);
+        Assert.Equal(DockSettings.FrostBarColor, loaded.BarColor);
     }
 
     [Fact]

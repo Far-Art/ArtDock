@@ -237,8 +237,14 @@ public static class BarShadow
     /// </remarks>
     public const double Strongest = 1.0;
 
-    /// <summary>The strength a dock starts with, 0 to 1.</summary>
-    public const double DefaultStrength = 0.85;
+    /// <summary>The strength a dock starts with, 0 to 1: a half since 2026-11-30, as asked.</summary>
+    public const double DefaultStrength = 0.5;
+
+    /// <summary>
+    /// The strength a window preview's card casts its shadow at, whatever the bar's is: the
+    /// dock's own default until 2026-11-30, kept when that was lowered.
+    /// </summary>
+    public const double CardStrength = 0.85;
 
     /// <summary>
     /// The opacity at full strength for the shadows under a menu and a window preview's card,
