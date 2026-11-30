@@ -97,7 +97,10 @@ public enum MenuGlyph
     Open,
 
     /// <summary>The symbol font's <em>Link</em>, for what makes shortcuts.</summary>
-    Shortcut
+    Shortcut,
+
+    /// <summary>The symbol font's <em>Cancel</em>, the cross the taskbar's <em>Close window</em> draws.</summary>
+    Close
 }
 
 /// <summary>
@@ -226,6 +229,7 @@ public static class MenuIcons
         MenuGlyph.Save => "",
         MenuGlyph.Open => "",
         MenuGlyph.Shortcut => "",
+        MenuGlyph.Close => "",
         _ => throw new ArgumentOutOfRangeException(nameof(glyph), glyph, null)
     };
 

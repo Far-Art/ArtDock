@@ -514,6 +514,8 @@
     "Menu.Full": "Dock is full",
     "Menu.EmptyRecycleBin": "Empty Recycle Bin",
     "Menu.EndTask": "End task",
+    "Menu.CloseWindow": "Close window",
+    "Menu.CloseAllWindows": "Close all windows",
     "Menu.JumpList.Pinned": "Pinned",
     "Menu.JumpList.Recent": "Recent",
     "Menu.JumpList.Frequent": "Frequent",

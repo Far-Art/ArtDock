@@ -1863,6 +1863,19 @@ public sealed partial class DockWindow : Window
             acts = true;
         }
 
+        // Close, while the item has windows: each asked to close as its title bar's close button
+        // asks, the taskbar's Close window. Greyed where every one belongs to a program running
+        // as administrator, which does not take the request from the dock.
+        if (item is { IsRunning: true, IsGroup: false }
+            && _runningApps.WindowsOf(item.RunningTarget) is { Count: > 0 } windows)
+        {
+            var header = Localizer.Get(windows.Count == 1 ? "Menu.CloseWindow" : "Menu.CloseAllWindows");
+            menu.Items.Add(windows.Any(WindowsApi.CanClose)
+                ? MenuHost.Item(header, MenuGlyph.Close, () => CloseWindowsOf(item))
+                : MenuHost.Note(header, MenuGlyph.Close));
+            acts = true;
+        }
+
         if (acts)
         {
             menu.Items.Add(new Separator());
@@ -2333,6 +2346,22 @@ public sealed partial class DockWindow : Window
         if (confirmed)
         {
             EndTask.End(EndTask.TargetsOf(_runningApps.WindowsOf(item.RunningTarget)));
+        }
+    }
+
+    /// <summary>
+    /// Asks every open window of an item to close, as the close button on its title bar would —
+    /// its windows as they are now, not as they were when the menu opened. Any question about
+    /// unsaved work is the program's to ask.
+    /// </summary>
+    private void CloseWindowsOf(DockItem item)
+    {
+        foreach (var window in _runningApps.WindowsOf(item.RunningTarget))
+        {
+            if (WindowsApi.CanClose(window))
+            {
+                WindowsApi.RequestClose(window);
+            }
         }
     }
 
