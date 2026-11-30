@@ -3728,35 +3728,45 @@ public sealed partial class DockWindow : Window
         }
     }
 
-    /// <summary>How long the pointer may rest on the dock's other icons before the open group closes.</summary>
-    private static readonly TimeSpan GroupLeftAfter = TimeSpan.FromMilliseconds(500);
-
     /// <summary>
-    /// Closes an open group once the pointer has gone on to another icon on the dock and not come
-    /// back up to the group within half a second (<see cref="GroupLeftAfter"/>): the group is left for
-    /// the dock, as a menu is when the pointer goes on to the next.
+    /// Closes an open group as soon as the pointer is on another icon on the dock: the group is
+    /// left for the dock, as a menu is when the pointer goes on to the next.
     /// </summary>
     /// <remarks>
-    /// The wait starts on the first look at another icon, and only the group itself — its
-    /// card, or its own place on the dock — calls it off; resting on the bar between icons does
-    /// not. Not while an icon is being dragged out of the group, nor once it is closing. Looked
-    /// for a few times a second rather than on every move, which is all half a second's grace needs.
+    /// <para>
+    /// Not on the bar between icons, nor on the group's own place, nor on its card or a little
+    /// round it; not while an icon is being dragged out of the group, nor once it is closing; and
+    /// not on an icon just let go on the dock from the group, until the pointer has left it.
+    /// </para>
+    /// <para>
+    /// At once, since 2026-11-30: half a second on another icon was asked for at first, and the
+    /// group stayed open over the dock while the pointer went on along it. Looked for on the dock's
+    /// own reading of the pointer (<see cref="DockBar.Polled"/>), every frame while its wave runs,
+    /// and on a timer of its own for while it does not.
+    /// </para>
     /// </remarks>
     private void WatchGroupLeft(GroupFlyout flyout)
     {
-        long? since = null;
-        var watch = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(60) };
-        watch.Tick += (_, _) =>
+        var watch = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(30) };
+
+        void Stop()
+        {
+            watch.Stop();
+            _dock.Polled -= OnPolled;
+        }
+
+        void OnPolled(object? sender, EventArgs e) => Look();
+
+        void Look()
         {
             if (!ReferenceEquals(_flyout, flyout) || !flyout.IsOpen)
             {
-                watch.Stop();
+                Stop();
                 return;
             }
 
             if (flyout.IsClosing || _groupDrag is not null || !NativeMethods.GetCursorPos(out var cursor))
             {
-                since = null;
                 return;
             }
 
@@ -3769,31 +3779,27 @@ public sealed partial class DockWindow : Window
 
             if ((!card.IsEmpty && card.Contains(new Point(cursor.X, cursor.Y))) || OnGroupsPlace(flyout.Group))
             {
-                since = null;
                 return;
             }
 
-            // On another icon: the wait starts, if it has not — but not on one just let go there
-            // from the group, until the pointer has left it.
+            // On another icon — but not on one just let go there from the group, until the
+            // pointer has left it.
             var under = PointerOnDockWindow() ? _dock.ItemUnderCursor() : null;
             if (_groupLeftSpared is { } spared && under?.Id != spared)
             {
                 _groupLeftSpared = null;
             }
 
-            if (since is null && under is { IsSeparator: false } && under.Id != flyout.Group.Id
-                && under.Id != _groupLeftSpared)
+            if (under is { IsSeparator: false } && under.Id != flyout.Group.Id && under.Id != _groupLeftSpared)
             {
-                since = Environment.TickCount64;
-            }
-
-            if (since is { } started && Environment.TickCount64 - started >= GroupLeftAfter.TotalMilliseconds)
-            {
-                watch.Stop();
+                Stop();
                 flyout.Close();
             }
-        };
-        flyout.Closed += (_, _) => watch.Stop();
+        }
+
+        watch.Tick += (_, _) => Look();
+        _dock.Polled += OnPolled;
+        flyout.Closed += (_, _) => Stop();
         watch.Start();
     }
 
@@ -4265,6 +4271,23 @@ public sealed partial class DockWindow : Window
         _settings.Save(settings);
     }
 
+    /// <summary>Puts an item of a group at another place in it, by dragging it there in the open group.</summary>
+    private void SortInGroup(string groupId, string itemId, int index)
+    {
+        var settings = ContentsToSave();
+        if (settings.PinnedApps.Find(candidate => candidate.Id == groupId && candidate.IsGroup) is not { Items: { } items }
+            || items.FindIndex(pin => pin.Id == itemId) is not (>= 0 and var from)
+            || from == index)
+        {
+            return;
+        }
+
+        var pin = items[from];
+        items.RemoveAt(from);
+        items.Insert(Math.Clamp(index, 0, items.Count), pin);
+        _settings.Save(settings);
+    }
+
     /// <summary>Moves an item out of its group onto the dock: at <paramref name="at"/>, or just after the group.</summary>
     private void MoveOutOfGroup(DockItem item, int? at = null)
     {
@@ -4480,6 +4503,10 @@ public sealed partial class DockWindow : Window
         _dock.ShowDropNotice(notice);
         _lifted?.SetArmed(drag.State == DragOffState.Armed);
 
+        // Over the group it came from, sorted among the others there; anywhere else, its place
+        // there kept for it as it was.
+        drag.Flyout?.SortAt(drag.State == DragOffState.Lifted ? point : null);
+
     }
 
     /// <summary>Lets go of the item dragged out of a group, doing what letting go there does — or nothing, when <paramref name="cancel"/>.</summary>
@@ -4521,6 +4548,15 @@ public sealed partial class DockWindow : Window
                 || drag.Slot is not null
                 || (drag.Into is { } elsewhere && elsewhere.Id != drag.Group.Id));
         var flies = !goesSomewhere && flyout is not null && _lifted is not null;
+
+        // Called off, it goes back to where it was in the group; let go over the group, it stays
+        // where sorting put it, kept once it has flown into its tile there.
+        if (cancel)
+        {
+            flyout?.SortAt(null);
+        }
+
+        var sortedTo = goesSomewhere ? null : flyout?.SortedTo;
         flyout?.EndDrag(tileBack: !flies);
 
         if (flies && flyout is not null && _lifted is { } homing)
@@ -4539,9 +4575,21 @@ public sealed partial class DockWindow : Window
                     {
                         _homing = null;
                     }
+
+                    // Saved once it has landed: saving rebuilds the open group, and the tile it
+                    // was flying into with it.
+                    if (sortedTo is { } to)
+                    {
+                        SortInGroup(drag.Group.Id, drag.Item.Id, to);
+                    }
                 });
             KeepGroupOnTop();
             return;
+        }
+
+        if (sortedTo is { } placed)
+        {
+            SortInGroup(drag.Group.Id, drag.Item.Id, placed);
         }
 
         if (!cancel && drag.State == DragOffState.Armed)

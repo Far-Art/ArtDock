@@ -460,7 +460,8 @@
     "Group.Name": "Group name",
     "Group.More": "+{0}",
     "Group.Empty": "Drag icons or files onto this group on the dock, or choose Move to group from an icon's menu.",
-    "Group.Rename": "Rename",
+    "Group.Count.one": "{0:N0} item",
+    "Group.Count.other": "{0:N0} items",
 
     "Key.Win": "Win",
     "Key.Ctrl": "Ctrl",

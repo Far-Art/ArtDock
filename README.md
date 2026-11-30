@@ -457,14 +457,16 @@ lands; bring it back into the
   the icon's label; and a click on one of those opens it as a
   click on the dock would — Shift and the middle button for another window included. A new one
   comes from the Add menu's *Group*, named apart from the others (*Group 2*, *Group 3*), and opens
-  at once with its name selected, to be typed over — as a click on the open group's name does later;
+  at once with its name selected, to be typed over — the one time it is named there;
   an icon goes into one by being dragged along the dock and let go over the group's middle,
   where the group grows with a little spring and turns dark with a light rim to show it will take
   it, or from its menu's *Move to group*, which can also make a new group in its place. Files
   dragged from Explorer go in the same way, let go over its middle — and need no room on the dock
   to. Out of the open group an icon is dragged: onto the dock, where a gap opens for it; onto
   another group's middle, into that one; or away from the dock and the group until *Remove*
-  shows, off the dock altogether. Let go anywhere else and it stays, the group open again. Its
+  shows, off the dock altogether. Dragged about over the open group itself, it is sorted there: its
+  faded place moves to the one under the pointer, the others sliding aside, and let go there it
+  stays in that place. Let go anywhere else and it stays where it was, the group open again. Its
   right-click menu, or the menu key, opens over the open group, which stays open under it, and
   *Move out of group* there puts it on the dock beside the group; *Remove from group* takes it off.
   An item whose program has gone is drawn faded there and does not open, but its menu and

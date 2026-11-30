@@ -3283,6 +3283,7 @@ public sealed class DockBar : Canvas
 
             AdvanceRamp(deltaMs);
             AdvanceFlash(deltaMs);
+            AdvanceLabelFade(deltaMs);
             AdvanceIcons(deltaMs);
             ApplyWave();
         }
@@ -3302,7 +3303,7 @@ public sealed class DockBar : Canvas
         // Once the wave is flat, the pointer has gone and nothing is animating, there is
         // nothing left to do; the cursor watch takes over until it comes back — once the last
         // shape drawn has been announced, which takes a frame after it.
-        if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0
+        if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0 && !_labelFading
             && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
             && !BarIsResizing && !_sweeping && _announceAt is null)
         {
@@ -3687,8 +3688,18 @@ public sealed class DockBar : Canvas
     /// </summary>
     public void HideItem(string? id)
     {
+        if (id == _hiddenItemId)
+        {
+            return;
+        }
+
         _hiddenItemId = id;
         ApplyHiddenItem();
+
+        // The label is the bar's to draw, not the icon's (DrawTooltipFor): drawn again, so the
+        // pointer still on the group's place as it closes has the group's name back under it —
+        // left as it was, the name stayed off until the pointer went on to another icon.
+        InvalidateVisual();
     }
 
     /// <summary>The item the dock draws only part of the shadow of; null for none.</summary>
@@ -4187,6 +4198,10 @@ public sealed class DockBar : Canvas
         {
             DrawTooltip(drawingContext);
         }
+        else
+        {
+            HideLabelNow();
+        }
     }
 
     /// <summary>
@@ -4544,7 +4559,32 @@ public sealed class DockBar : Canvas
         return layout;
     }
 
-    private void DrawTooltip(DrawingContext drawingContext)
+    /// <summary>How long a label takes to come up over an icon, and to go from it.</summary>
+    private const double LabelFadeInMs = 120;
+
+    private const double LabelFadeOutMs = 160;
+
+    /// <summary>
+    /// The icon whose label is drawn, or is fading off it, and the name it shows in place of the
+    /// item's own (<see cref="_labelPreview"/>), if any. Held by the icon rather than its place
+    /// in the row, so a label fading as the row is rebuilt goes with its icon or not at all.
+    /// </summary>
+    private DockItemVisual? _labelVisual;
+
+    private string? _labelText;
+
+    /// <summary>How far up the label is, 0 to 1, and where it is heading.</summary>
+    private double _labelOpacity;
+
+    private double _labelTarget;
+
+    /// <summary>Whether the label is on its way up or down (<see cref="AdvanceLabelFade"/>).</summary>
+    private bool _labelFading;
+
+    /// <summary>
+    /// The item to be labelled now, with the name to show in place of its own; -1 for none.
+    /// </summary>
+    private (int Index, string? Text) WantedLabel()
     {
         // A held item outranks the pointer: its label stays up whether or not anything is
         // hovered, so it can be judged while a menu or dialog has focus. The settings
@@ -4552,12 +4592,9 @@ public sealed class DockBar : Canvas
         // own item only as a hovered one would be.
         if (_focusIndex >= 0 && !_focusIsPreview)
         {
-            if (_focusShowsLabel && _focusIndex < _items.Count)
-            {
-                DrawTooltipFor(drawingContext, _focusIndex, _labelPreview);
-            }
-
-            return;
+            return _focusShowsLabel && _focusIndex < _items.Count && !IsHiddenItem(_focusIndex)
+                ? (_focusIndex, _labelPreview)
+                : (-1, null);
         }
 
         // The item selected in the settings dialog is labelled as a hovered one would be, for
@@ -4571,14 +4608,113 @@ public sealed class DockBar : Canvas
             : PreviewedItem is not null && _driver == WaveDriver.Parked ? _focusIndex
             : -1;
 
-        // An icon pulled off the dock is labelled by the window carrying it, if at all.
-        if (labelled < 0 || labelled >= _items.Count || _progress < 0.5
-            || (_dragging && _dragOff.IsLifted && labelled == _dragIndex))
+        // An item not drawn — an open group, lifted off the dock — has no label either: the open
+        // group shows its name.
+        return labelled < 0 || labelled >= _items.Count || _progress < 0.5 || IsHiddenItem(labelled)
+            ? (-1, null)
+            : (labelled, null);
+    }
+
+    private bool IsHiddenItem(int index) =>
+        _hiddenItemId is not null && !_items[index].IsGhost && _items[index].Item.Id == _hiddenItemId;
+
+    /// <summary>
+    /// Draws the label of the item wanted (<see cref="WantedLabel"/>), faded up as it comes and
+    /// down as it goes. From one icon to the next it moves at once, as bright as it was: only a
+    /// label coming up from nothing, or going to nothing, fades.
+    /// </summary>
+    private void DrawTooltip(DrawingContext drawingContext)
+    {
+        var (wanted, text) = WantedLabel();
+        if (wanted >= 0)
+        {
+            _labelVisual = _items[wanted];
+            _labelText = text;
+            FadeLabel(1);
+        }
+        else
+        {
+            FadeLabel(0);
+        }
+
+        var index = _labelVisual is { } visual ? _items.IndexOf(visual) : -1;
+
+        // An icon pulled off the dock is labelled by the window carrying it, if at all — at once,
+        // not left fading over the gap it left.
+        if (index < 0 || (_dragging && _dragOff.IsLifted && index == _dragIndex))
+        {
+            HideLabelNow();
+            return;
+        }
+
+        if (_labelOpacity <= 0)
         {
             return;
         }
 
-        DrawTooltipFor(drawingContext, labelled);
+        var opacity = _labelOpacity * _labelOpacity * (3 - (2 * _labelOpacity));
+        drawingContext.PushOpacity(opacity);
+        DrawTooltipFor(drawingContext, index, _labelText);
+        drawingContext.Pop();
+    }
+
+    /// <summary>Sets the label heading up, for 1, or down, for 0, from wherever it stands.</summary>
+    private void FadeLabel(double target)
+    {
+        if (target == _labelTarget && (_labelFading || _labelOpacity == target))
+        {
+            return;
+        }
+
+        _labelTarget = target;
+
+        // Drawn with no window to draw it in — into a picture — there are no frames to fade over.
+        if (PresentationSource.FromVisual(this) is null)
+        {
+            _labelOpacity = target;
+            _labelFading = false;
+            return;
+        }
+
+        _labelFading = _labelOpacity != target;
+        if (_labelFading)
+        {
+            EnsureRendering();
+        }
+    }
+
+    /// <summary>Takes the label down at once: for a bubble of another kind in its place, or its icon gone.</summary>
+    private void HideLabelNow()
+    {
+        _labelVisual = null;
+        _labelText = null;
+        _labelOpacity = 0;
+        _labelTarget = 0;
+        _labelFading = false;
+    }
+
+    /// <summary>One frame of the label's fade, drawn again for it.</summary>
+    private void AdvanceLabelFade(double deltaMs)
+    {
+        if (!_labelFading)
+        {
+            return;
+        }
+
+        _labelOpacity = _labelTarget > _labelOpacity
+            ? Math.Min(_labelTarget, _labelOpacity + (deltaMs / LabelFadeInMs))
+            : Math.Max(_labelTarget, _labelOpacity - (deltaMs / LabelFadeOutMs));
+        if (_labelOpacity == _labelTarget)
+        {
+            _labelFading = false;
+            if (_labelTarget <= 0)
+            {
+                _labelVisual = null;
+                _labelText = null;
+            }
+        }
+
+        InvalidateVisual();
     }
 
     /// <summary>
@@ -4589,13 +4725,6 @@ public sealed class DockBar : Canvas
     {
         if (index < 0 || index >= _sizes.Length || index >= _items.Count
             || _items[index].Item.IsSeparator)
-        {
-            return;
-        }
-
-        // An item not drawn — an open group, lifted off the dock — has no label either: the open
-        // group shows its name.
-        if (_hiddenItemId is not null && !_items[index].IsGhost && _items[index].Item.Id == _hiddenItemId)
         {
             return;
         }
