@@ -202,6 +202,12 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   the bar — *Shadow under the icons* on the Icons page, on unless turned off. Only the
   shadow is added: each icon is drawn over it exactly as it is drawn without one, and none of
   the shadow lies under the icon itself.
+- **Can recolour the icons** — *Colour overlay* on the Appearance page, off unless turned
+  on, with its strength and a colour of its own or *Use the dock's colour*: the bar's colour,
+  or, on a gradient, the colour the bar has where each icon stands. Each icon takes the
+  colour's hue at its own lightness, so its shading stays, as the *color* blend of image
+  editors and CSS does, and a saved look keeps it with the bar's. Worked out once per icon, as
+  the shadow is, so the wave costs nothing more; the icons keep their outline and their shadow.
 - **Pulses an icon twice** when a click actually launches something (not when it just
   raises a window that was already open).
 - **The Items page is a picture of the dock**: every row shows its item's icon as the dock
@@ -692,14 +698,14 @@ lands; bring it back into the
   magnification, influence range, gap, bar opacity, bar colour (hex; a colour picker — a
   square of lightness against how vivid, beside three sliders in OKLCH, HSL or RGB; or
   presets: a ready-made colour, or a whole look you have saved, its colour, gradient,
-  opacity and blur together, put back with one click; kept in the settings file as CSS's
+  opacity, blur and the icons' colour overlay together, put back with one click; kept in the settings file as CSS's
   `oklch()`, unrounded, with hex beside it for older copies of the dock), a gradient from it into a second colour, each at an opacity of its own and meeting where you set, along a line at any
   angle or out from the middle in a circle, either way round, the corners' shape (round, eased smoothly into the edges, or beveled) and
   roundness, each shape keeping its own, the blurred backdrop, which display the dock
   lives on — remembered by the monitor itself, so it stays put when Windows renames its
   displays — and where along its edge, always-on-top, hide/reveal delays, how fast the dock
   slides away and back (half to twice the standard pace), the excluded apps
-  the edge and the hotkeys stand down for, pinned apps, the icon set, the icons' shadow, the
+  the edge and the hotkeys stand down for, pinned apps, the icon set, the icons' shadow and colour overlay, the
   labels' font, emphasis and size, the hotkeys, the language, run-at-login. The dialog is paged
   — Size, Appearance (the bar), Behaviour, Icons, Items, Hotkeys, Exclusions, Position, System,
   About — and

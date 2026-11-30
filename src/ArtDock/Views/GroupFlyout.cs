@@ -407,6 +407,12 @@ public sealed class GroupFlyout
     /// <summary>How an icon that cannot be opened is drawn, as the dock draws one.</summary>
     private const double UnopenableOpacity = 0.45;
 
+    /// <summary>The colour laid over the icons, as the dock lays it over its own, or null for none.</summary>
+    private readonly IconOverlay? _overlay;
+
+    /// <summary>An item's icon as the dock draws it: with the overlay, if there is one.</summary>
+    private ImageSource? Shown(ImageSource? icon) => icon is not null && _overlay is { } overlay ? overlay.Over(icon) : icon;
+
     /// <param name="group">The group, with what it holds and their icons.</param>
     /// <param name="naming">
     /// Opened for a group just made: its title is a box with the name it was given selected, to
@@ -426,15 +432,18 @@ public sealed class GroupFlyout
     /// Whether the card stands on a blur of what is behind it, see-through, rather than on a
     /// menu's plain ground: where Windows' transparency effects are on and there is a GPU to do it.
     /// </param>
+    /// <param name="overlay">The colour laid over the dock's icons, laid over the group's as well.</param>
     public GroupFlyout(
         DockItem group,
         bool naming = false,
         bool canEdit = true,
         double morphIcon = 0,
         double morphReach = 0,
-        bool blurred = false)
+        bool blurred = false,
+        IconOverlay? overlay = null)
     {
         Group = group;
+        _overlay = overlay;
         _canEdit = canEdit;
         _morphIcon = Math.Max(0, morphIcon);
         _morphReach = Math.Max(0, morphReach);
@@ -1809,7 +1818,7 @@ public sealed class GroupFlyout
             var item = group.Children[i];
             var image = new Image
             {
-                Source = item.Icon,
+                Source = Shown(item.Icon),
                 Stretch = Stretch.Uniform,
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed
@@ -3025,7 +3034,7 @@ public sealed class GroupFlyout
 
     private Button Tile(DockItem item)
     {
-        var icon = new Image { Source = item.Icon, Width = IconSize, Height = IconSize };
+        var icon = new Image { Source = Shown(item.Icon), Width = IconSize, Height = IconSize };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         _tileIcons.Add(icon);
 

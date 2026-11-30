@@ -794,6 +794,39 @@ public sealed class DockSettings
     public bool IconShadows { get; set; } = true;
 
     /// <summary>
+    /// Whether a colour is laid over the icons — <see cref="IconOverlayColor"/> at
+    /// <see cref="IconOverlayStrength"/> — see <see cref="Services.IconOverlay"/>.
+    /// </summary>
+    /// <remarks>Off by default: a new dock shows the apps' icons as they are.</remarks>
+    public bool IconColorOverlay { get; set; }
+
+    /// <summary>The colour laid over the icons, written as <see cref="BarColor"/> is.</summary>
+    public string IconOverlayColor { get; set; } = Services.IconOverlay.DefaultColor;
+
+    /// <summary>The overlay's colour exactly, as <see cref="BarColorOklch"/> is the bar's colour.</summary>
+    public string? IconOverlayColorOklch { get; set; }
+
+    /// <summary>The overlay's colour as exactly as it is known — see <see cref="BarColorOklch"/>.</summary>
+    [JsonIgnore]
+    public string ExactIconOverlayColor => Exact(IconOverlayColor, IconOverlayColorOklch);
+
+    /// <summary>How strongly the icons are recoloured, 0 (not at all) to 1 (wholly, their shading kept).</summary>
+    public double IconOverlayStrength { get; set; } = Services.IconOverlay.DefaultStrength;
+
+    /// <summary>
+    /// Whether the icons take the bar's colour rather than <see cref="IconOverlayColor"/>: each
+    /// the colour the bar is painted where it stands, along the gradient where there is one.
+    /// </summary>
+    public bool IconOverlayFromBar { get; set; }
+
+    /// <summary>The overlay the icons are drawn with, or null for none.</summary>
+    [JsonIgnore]
+    public IconOverlay? IconOverlay =>
+        IconColorOverlay && double.IsFinite(IconOverlayStrength) && IconOverlayStrength > 0
+            ? new IconOverlay(BarPalette.Parse(IconOverlayColor), Math.Clamp(IconOverlayStrength, 0, 1))
+            : null;
+
+    /// <summary>
     /// Whether a group's picture places its icons by how many it holds — one, two or three
     /// centred, and past four a count of the rest in the last place — rather than always two by two.
     /// </summary>
@@ -1605,6 +1638,11 @@ public sealed class DockSettings
         BlurBackground = BlurBackground,
         ShadowStrength = ShadowStrength,
         IconShadows = IconShadows,
+        IconColorOverlay = IconColorOverlay,
+        IconOverlayColor = IconOverlayColor,
+        IconOverlayColorOklch = IconOverlayColorOklch,
+        IconOverlayStrength = IconOverlayStrength,
+        IconOverlayFromBar = IconOverlayFromBar,
         GroupFitsContents = GroupFitsContents,
         IconSet = IconSet,
         LabelFontFamily = LabelFontFamily,

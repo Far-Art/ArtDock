@@ -924,6 +924,73 @@ public sealed class DockBar : Canvas
         }
     }
 
+    /// <summary>
+    /// The colour laid over every icon, or null for none — see <see cref="Services.IconOverlay"/>.
+    /// A repaint of the icons and nothing else, as <see cref="IconShadows"/> is.
+    /// </summary>
+    public Services.IconOverlay? IconOverlay
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            ColourIcons();
+        }
+    }
+
+    /// <summary>
+    /// Whether each icon takes its overlay's colour from the bar where the icon stands, rather
+    /// than from <see cref="IconOverlay"/>'s own: the bar's colour, or along its gradient.
+    /// </summary>
+    public bool IconOverlayFromBar
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            ColourIcons();
+        }
+    }
+
+    /// <summary>The overlay an item's icon is drawn with, by its id: the overlay, or its own share of the bar's colour.</summary>
+    public Services.IconOverlay? OverlayOf(string id) =>
+        _items.FirstOrDefault(visual => visual.Item.Id == id)?.Overlay ?? IconOverlay;
+
+    /// <summary>
+    /// Gives every icon its overlay: the one overlay, or — taking the bar's colour — the colour the
+    /// bar is painted at the icon's middle as the dock rests, so a gradient passes along the row.
+    /// </summary>
+    /// <remarks>
+    /// By the resting row, never the wave's: a colour that moved with the pointer would have every
+    /// icon worked out again on every frame. Called whenever the bar's paint, the row or its
+    /// measures change.
+    /// </remarks>
+    private void ColourIcons()
+    {
+        var width = _layout.RestingWidth(_items.Count);
+        var height = Metrics.BarHeight;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            _items[i].Overlay = IconOverlay is { } overlay && IconOverlayFromBar
+                ? overlay with
+                {
+                    Color = BarPalette.ColorAt(
+                        _barColor, _barEnd, _barMidpoint, _barAngle, _barShape, _layout.RestingCentre(i), height / 2, width, height)
+                }
+                : IconOverlay;
+        }
+    }
+
     /// <summary>The item under the cursor, or null if the cursor is not on one.</summary>
     public DockItem? HoveredItem =>
         _hoveredIndex >= 0 && _hoveredIndex < _items.Count ? _items[_hoveredIndex].Item : null;
@@ -1272,6 +1339,7 @@ public sealed class DockBar : Canvas
         // pointer still expressed in the old geometry would jerk the wave sideways.
         PinFocusPointer(claim: false);
         LayoutAtRest();
+        ColourIcons();
         _paintedSizes = [];
         InvalidateVisual();
     }
@@ -1329,7 +1397,7 @@ public sealed class DockBar : Canvas
             }
             else
             {
-                visual = new DockItemVisual(item, Metrics.BaseSize, isGhost) { CastsShadow = IconShadows };
+                visual = new DockItemVisual(item, Metrics.BaseSize, isGhost) { CastsShadow = IconShadows, Overlay = IconOverlay };
                 visual.SnapToSlot(slot);
 
                 // A drop preview grows into the slot the row is opening for it, rather than
@@ -1355,6 +1423,7 @@ public sealed class DockBar : Canvas
         _items.Clear();
         _items.AddRange(next);
         ApplyBadges();
+        ColourIcons();
 
         // The row that was just composed is the order to draw, so nothing is displaced.
         ResetDisplayOrder();
@@ -2408,6 +2477,7 @@ public sealed class DockBar : Canvas
         _barMidpoint = middle;
         _barFill = Fill(resolved, clamped, end, angle, endClamped, middle, _barFillSize, shape);
         _rimPen = null;
+        ColourIcons();
         InvalidateVisual();
     }
 

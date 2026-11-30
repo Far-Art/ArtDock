@@ -458,6 +458,28 @@ public sealed class DockItemVisual : FrameworkElement
     }
 
     /// <summary>
+    /// The colour laid over the icon, or null for none — see <see cref="IconOverlay"/>. Its
+    /// shadow is the icon's own, cast by the outline the overlay keeps.
+    /// </summary>
+    public IconOverlay? Overlay
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>A picture as it is drawn here: with the overlay, if there is one.</summary>
+    private ImageSource Shown(ImageSource picture) => Overlay?.Over(picture) ?? picture;
+
+    /// <summary>
     /// The number on the icon's corner — the item's place for the hotkeys, 1 to 9 — or null for
     /// none. Up while the Windows key and Ctrl are held; see <see cref="DrawBadge"/>.
     /// </summary>
@@ -585,7 +607,7 @@ public sealed class DockItemVisual : FrameworkElement
             }
             else
             {
-                drawingContext.DrawImage(icon, drawn);
+                drawingContext.DrawImage(Shown(icon), drawn);
             }
         }
         else
@@ -628,12 +650,12 @@ public sealed class DockItemVisual : FrameworkElement
         if (_openness < 1)
         {
             drawingContext.PushOpacity(1 - _openness);
-            drawingContext.DrawImage(icon, drawn);
+            drawingContext.DrawImage(Shown(icon), drawn);
             drawingContext.Pop();
         }
 
         drawingContext.PushOpacity(_openness);
-        drawingContext.DrawImage(GroupArt.Open([.. Item.Children.Select(child => child.Icon)]), drawn);
+        drawingContext.DrawImage(Shown(GroupArt.Open([.. Item.Children.Select(child => child.Icon)])), drawn);
         drawingContext.Pop();
     }
 

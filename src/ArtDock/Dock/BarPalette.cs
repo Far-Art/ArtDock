@@ -340,6 +340,64 @@ public static class BarPalette
     }
 
     /// <summary>
+    /// The colour a bar <paramref name="width"/> by <paramref name="height"/> is painted at the
+    /// point (<paramref name="x"/>, <paramref name="y"/>) in it: <paramref name="start"/> where it
+    /// is one colour, or where along its gradient to <paramref name="end"/> the point falls — the
+    /// same three stops, ends and shape the bar's brush is made of — opaque.
+    /// </summary>
+    public static Color ColorAt(
+        Color start,
+        Color? end,
+        double midpoint,
+        double angle,
+        GradientShape shape,
+        double x,
+        double y,
+        double width,
+        double height)
+    {
+        start = Color.FromRgb(start.R, start.G, start.B);
+        if (end is not { } last)
+        {
+            return start;
+        }
+
+        last = Color.FromRgb(last.R, last.G, last.B);
+        width = width > 0 && double.IsFinite(width) ? width : 1;
+        height = height > 0 && double.IsFinite(height) ? height : 1;
+
+        double along;
+        if (shape == GradientShape.Linear)
+        {
+            var (from, to) = GradientEnds(angle, width, height);
+            var (fx, fy) = (from.X * width, from.Y * height);
+            var (dx, dy) = ((to.X - from.X) * width, (to.Y - from.Y) * height);
+            var length = (dx * dx) + (dy * dy);
+            along = length > 0 ? (((x - fx) * dx) + ((y - fy) * dy)) / length : 0;
+        }
+        else
+        {
+            var (radiusX, radiusY) = GradientRadii(shape, width, height);
+            var (ox, oy) = ((x - (width / 2)) / radiusX, (y - (height / 2)) / radiusY);
+            along = Math.Sqrt((ox * ox) + (oy * oy));
+        }
+
+        along = double.IsFinite(along) ? Math.Clamp(along, 0, 1) : 0;
+        var middle = Midpoint(midpoint);
+        var halfway = Midway(start, last);
+        return along <= middle
+            ? Between(start, halfway, along / middle)
+            : Between(halfway, last, (along - middle) / (1 - middle));
+    }
+
+    /// <summary>The colour <paramref name="share"/> of the way from one to the other, 0 to 1.</summary>
+    private static Color Between(Color from, Color to, double share)
+    {
+        byte Mix(byte a, byte b) => (byte)Math.Round(a + ((b - a) * share));
+        return Color.FromRgb(Mix(from.R, to.R), Mix(from.G, to.G), Mix(from.B, to.B));
+    }
+
+    /// <summary>
     /// Whether a gradient's ends fall at the same fractions of a box whatever its size: at a
     /// right angle to a side, the line runs from edge to edge, as the box grows or not.
     /// </summary>

@@ -244,6 +244,7 @@ public sealed partial class SettingsWindow : Window
         // is the one source of truth without the picker walking away from the pointer.
         BarChannels.ColorPicked += (_, color) => BarColorBox.Text = BarPalette.ToHex(color);
         GradientChannels.ColorPicked += (_, color) => GradientColorBox.Text = BarPalette.ToHex(color);
+        IconOverlayChannels.ColorPicked += (_, color) => IconOverlayColorBox.Text = BarPalette.ToHex(color);
         FillGradientShapeBox();
 
         // Keep the chosen page's name in view when the list scrolls: Ctrl+Tab, or opening on
@@ -356,6 +357,7 @@ public sealed partial class SettingsWindow : Window
         GradientMidpointSlider.Value = settings.GradientMidpoint;
         BlurCheck.IsChecked = settings.BlurBackground;
         IconShadowsCheck.IsChecked = settings.IconShadows;
+        ShowIconOverlay(settings);
         GroupFitCheck.IsChecked = settings.GroupFitsContents;
         BuildIconSetList(settings.IconSet);
         LoadLabelFont(settings.LabelFontFamily, settings.LabelFontSize, settings.LabelFontStyle);
@@ -442,7 +444,32 @@ public sealed partial class SettingsWindow : Window
         BlurCheck.Unchecked += (_, _) => Preview();
         IconShadowsCheck.Checked += (_, _) => Preview();
         IconShadowsCheck.Unchecked += (_, _) => Preview();
-        GroupFitCheck.Checked += (_, _) => Preview();
+        IconOverlayCheck.Checked += (_, _) =>
+        {
+            ShowIconOverlayRows();
+            Preview();
+        };
+        IconOverlayCheck.Unchecked += (_, _) =>
+        {
+            ShowIconOverlayRows();
+            Preview();
+        };
+        IconOverlayFromBarCheck.Checked += (_, _) =>
+        {
+            ShowIconOverlayRows();
+            Preview();
+        };
+        IconOverlayFromBarCheck.Unchecked += (_, _) =>
+        {
+            ShowIconOverlayRows();
+            Preview();
+        };
+        IconOverlayColorBox.TextChanged += (_, _) =>
+        {
+            RefreshIconOverlayPreview();
+            Preview();
+        };
+        IconOverlayStrengthSlider.ValueChanged += (_, _) => Preview();        GroupFitCheck.Checked += (_, _) => Preview();
         GroupFitCheck.Unchecked += (_, _) => Preview();
 
         ThemeBox.SelectionChanged += (_, _) =>
@@ -774,7 +801,11 @@ public sealed partial class SettingsWindow : Window
             ShadowStrength = Math.Round(ShadowSlider.Value, 2),
             BlurBackground = BlurCheck.IsChecked == true,
             IconShadows = IconShadowsCheck.IsChecked == true,
-            IconSet = SelectedIconSet,
+            IconColorOverlay = IconOverlayCheck.IsChecked == true,
+            IconOverlayColorOklch = StoredColor(IconOverlayChannels),
+            IconOverlayColor = BarPalette.ToHex(BarPalette.Parse(StoredColor(IconOverlayChannels))),
+            IconOverlayStrength = Math.Round(IconOverlayStrengthSlider.Value, 2),
+            IconOverlayFromBar = IconOverlayFromBarCheck.IsChecked == true,            IconSet = SelectedIconSet,
             GroupFitsContents = GroupFitCheck.IsChecked == true,
             LabelFontFamily = SelectedLabelFont,
             LabelFontSize = SelectedLabelSize,
@@ -1410,6 +1441,7 @@ public sealed partial class SettingsWindow : Window
         GradientOpacitySlider.Value = look.GradientOpacity;
         GradientMidpointSlider.Value = look.GradientMidpoint;
         BlurCheck.IsChecked = look.BlurBackground;
+        ShowIconOverlay(look);
         UpdateColorControls();
         RefreshColorPreview();
         _loading = false;
@@ -1526,6 +1558,19 @@ public sealed partial class SettingsWindow : Window
             said = Localizer.Format("Settings.Appearance.Preset.Join", said, Localizer.Get("Settings.Appearance.Preset.Blurred"));
         }
 
+        if (preset is { IconOverlay: true, IconOverlayFromBar: true })
+        {
+            said = Localizer.Format(
+                "Settings.Appearance.Preset.Join", said, Localizer.Get("Settings.Appearance.Preset.IconOverlayFromBar"));
+        }
+        else if (preset is { IconOverlay: true, IconOverlayColor: { } tint })
+        {
+            said = Localizer.Format(
+                "Settings.Appearance.Preset.Join",
+                said,
+                Localizer.Format("Settings.Appearance.Preset.IconOverlay", BarPalette.ToHex(BarPalette.Parse(tint))));
+        }
+
         return said;
     }
 
@@ -1637,6 +1682,7 @@ public sealed partial class SettingsWindow : Window
         GradientOpacitySlider.Value = defaults.GradientOpacity;
         GradientMidpointSlider.Value = defaults.GradientMidpoint;
         BlurCheck.IsChecked = defaults.BlurBackground;
+        ShowIconOverlay(defaults);
         UpdateColorControls();
         RefreshColorPreview();
         _loading = false;
@@ -1660,6 +1706,39 @@ public sealed partial class SettingsWindow : Window
         _loading = false;
 
         Preview();
+    }
+
+    // ---- the icons' colour overlay ------------------------------------------
+
+    /// <summary>Puts a settings' overlay on its controls: the box, the colour and the strength.</summary>
+    private void ShowIconOverlay(DockSettings settings)
+    {
+        IconOverlayCheck.IsChecked = settings.IconColorOverlay;
+        IconOverlayFromBarCheck.IsChecked = settings.IconOverlayFromBar;
+        ShowStoredColor(settings.ExactIconOverlayColor, IconOverlayColorBox, IconOverlayChannels);
+        IconOverlayStrengthSlider.Value = double.IsFinite(settings.IconOverlayStrength)
+            ? Math.Clamp(settings.IconOverlayStrength, 0, 1)
+            : IconOverlay.DefaultStrength;
+        RefreshIconOverlayPreview();
+        ShowIconOverlayRows();
+    }
+
+    /// <summary>
+    /// Shows the overlay's controls only while it is on, and its own colour's only while it does
+    /// not take the bar's.
+    /// </summary>
+    private void ShowIconOverlayRows()
+    {
+        IconOverlayPanel.Visibility = IconOverlayCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        IconOverlayColorPanel.Visibility = IconOverlayFromBarCheck.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Shows the overlay's colour beside its box, and aims its picker at it.</summary>
+    private void RefreshIconOverlayPreview()
+    {
+        var color = BarPalette.Parse(IconOverlayColorBox.Text);
+        IconOverlayPreview.Color = color;
+        ShowColorOn(IconOverlayChannels, IconOverlayColorBox.Text, color);
     }
 
     /// <summary>Greys the preview delay while the previews are off: a slider that changes nothing should say so.</summary>

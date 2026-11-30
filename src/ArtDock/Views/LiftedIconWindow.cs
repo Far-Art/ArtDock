@@ -7,6 +7,7 @@ using ArtDock.Controls;
 using ArtDock.Dock;
 using ArtDock.Interop;
 using ArtDock.Localization;
+using ArtDock.Services;
 
 namespace ArtDock.Views;
 
@@ -103,7 +104,9 @@ public sealed class LiftedIconWindow : IDisposable
     /// <param name="iconSize">The icon's size, in the dock's units.</param>
     /// <param name="lettering">The dock's labels' lettering, for <i>Remove</i>.</param>
     /// <param name="scale">Device pixels to the dock's unit, on the dock's display.</param>
-    public LiftedIconWindow(DockItem item, double iconSize, (Typeface Typeface, double Size) lettering, double scale)
+    /// <param name="overlay">The colour laid over the dock's icons, or null for none.</param>
+    public LiftedIconWindow(
+        DockItem item, double iconSize, (Typeface Typeface, double Size) lettering, double scale, IconOverlay? overlay = null)
     {
         var text = new TextBlock
         {
@@ -130,6 +133,7 @@ public sealed class LiftedIconWindow : IDisposable
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
+            Overlay = overlay,
         };
 
         // Shrinking about the icon's middle, which is where the pointer let go of it — by a

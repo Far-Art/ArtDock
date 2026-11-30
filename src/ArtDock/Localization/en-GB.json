@@ -18,6 +18,11 @@
 
     "Settings.Appearance.Colour": "Colour",
     "Settings.Appearance.Corners.Beveled": "Bevelled",
+    "Settings.Appearance.IconOverlay": "Colour overlay",
+    "Settings.Appearance.IconOverlay.Hint": "Recolours the icons, keeping their shading.",
+    "Settings.Appearance.IconOverlay.Colour": "Colour",
+    "Settings.Appearance.IconOverlay.FromBar": "Use the dock's colour",
+    "Settings.Appearance.Preset.IconOverlayFromBar": "icons in the dock's colour",
     "Settings.Icons.GroupFit.Hint": "One, two or three items are centred, and a group of more than four shows how many more there are.",
     "Settings.Appearance.Gradient.Hint": "Fades the bar from the colour above into a second colour.",
     "Settings.Appearance.Customization": "Customisation",

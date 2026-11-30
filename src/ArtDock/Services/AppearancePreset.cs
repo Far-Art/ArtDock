@@ -4,8 +4,8 @@ using ArtDock.Dock;
 namespace ArtDock.Services;
 
 /// <summary>
-/// A look for the bar the user has kept, to put back with one click: its colour, its gradient,
-/// its opacity and its blur.
+/// A look for the dock the user has kept, to put back with one click: the bar's colour, its
+/// gradient, its opacity and its blur, and the colour the icons are recoloured in.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -70,6 +70,21 @@ public sealed record AppearancePreset
     /// <summary>Whether the bar blurs what is behind it; null to leave it.</summary>
     public bool? Blur { get; set; }
 
+    /// <summary>
+    /// Whether the icons are recoloured (<see cref="DockSettings.IconColorOverlay"/>); null to leave
+    /// it — as a colour alone and a look saved before the overlay do.
+    /// </summary>
+    public bool? IconOverlay { get; set; }
+
+    /// <summary>The colour the icons are recoloured in, written as <see cref="Color"/> is; null to leave it.</summary>
+    public string? IconOverlayColor { get; set; }
+
+    /// <summary>How strongly the icons are recoloured, 0 to 1; null to leave it.</summary>
+    public double? IconOverlayStrength { get; set; }
+
+    /// <summary>Whether the icons take the bar's colour rather than <see cref="IconOverlayColor"/>; null to leave it.</summary>
+    public bool? IconOverlayFromBar { get; set; }
+
     /// <summary>A preset of a colour alone, as a saved colour from before presets is read.</summary>
     public static AppearancePreset OfColor(string color) => new() { Color = color };
 
@@ -87,7 +102,17 @@ public sealed record AppearancePreset
         Opacity = Math.Round(Math.Clamp(settings.BarOpacity, 0, 1), 2),
         GradientOpacity = Math.Round(settings.GradientOpacity, 2),
         GradientMidpoint = Math.Round(settings.GradientMidpoint, 2),
-        Blur = settings.BlurBackground
+        Blur = settings.BlurBackground,
+        // The overlay's colour and strength only while it is on, so a look without one is the
+        // same look whatever colour the overlay was left at.
+        IconOverlay = settings.IconColorOverlay,
+        IconOverlayFromBar = settings.IconColorOverlay ? settings.IconOverlayFromBar : null,
+        IconOverlayColor = settings.IconColorOverlay && !settings.IconOverlayFromBar ? settings.ExactIconOverlayColor : null,
+        IconOverlayStrength = settings.IconColorOverlay
+            ? Math.Round(double.IsFinite(settings.IconOverlayStrength)
+                ? Math.Clamp(settings.IconOverlayStrength, 0, 1)
+                : Services.IconOverlay.DefaultStrength, 2)
+            : null
     };
 
     /// <summary>Whether the preset carries more than a colour.</summary>
@@ -153,6 +178,26 @@ public sealed record AppearancePreset
         if (Blur is { } blur)
         {
             settings.BlurBackground = blur;
+        }
+
+        if (IconOverlay is { } overlay)
+        {
+            settings.IconColorOverlay = overlay;
+        }
+
+        if (IconOverlayFromBar is { } fromBar)
+        {
+            settings.IconOverlayFromBar = fromBar;
+        }
+
+        if (IconOverlayColor is { } tint)
+        {
+            SetColor(tint, hex => settings.IconOverlayColor = hex, oklch => settings.IconOverlayColorOklch = oklch);
+        }
+
+        if (IconOverlayStrength is { } strength && double.IsFinite(strength))
+        {
+            settings.IconOverlayStrength = Math.Clamp(strength, 0, 1);
         }
     }
 

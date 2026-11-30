@@ -1096,6 +1096,103 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- The icons recoloured, as part of the look, so a preset keeps it: in a
+                             colour of their own or in the bar's, each where it stands on the bar's
+                             gradient. Its own card, not greyed with the bar's colour while the bar
+                             matches the taskbar: the icons can take the taskbar's colour too. -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource Settings.Appearance.IconOverlay}" />
+                                        <TextBlock
+                                            Style="{StaticResource CardHint}"
+                                            Text="{DynamicResource Settings.Appearance.IconOverlay.Hint}" />
+                                    </StackPanel>
+                                    <CheckBox
+                                        x:Name="IconOverlayCheck"
+                                        AutomationProperties.Name="{DynamicResource Settings.Appearance.IconOverlay}"
+                                        AutomationProperties.HelpText="{DynamicResource Settings.Appearance.IconOverlay.Hint}"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center" />
+                                </Grid>
+
+                                <StackPanel x:Name="IconOverlayPanel" Margin="0,16,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="220" />
+                                            <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.IconOverlay.Strength}" />
+                                        <Slider
+                                            x:Name="IconOverlayStrengthSlider"
+                                            AutomationProperties.Name="{DynamicResource Settings.Appearance.IconOverlay.Strength}"
+                                            Grid.Column="1"
+                                            Style="{StaticResource RowSlider}"
+                                            Maximum="1"
+                                            Minimum="0"
+                                            TickFrequency="0.02" />
+                                        <TextBlock
+                                            Grid.Column="2"
+                                            Style="{StaticResource RowValue}"
+                                            loc:Localized.Key="Settings.Appearance.Opacity.Value"
+                                            loc:Localized.Value="{Binding ElementName=IconOverlayStrengthSlider, Path=Value}" />
+                                    </Grid>
+
+                                    <!-- The bar's colour, gradient and all, in place of one of their own:
+                                         the colour's controls go while it is ticked. -->
+                                    <Grid Margin="0,12,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.IconOverlay.FromBar}" />
+                                        <CheckBox
+                                            x:Name="IconOverlayFromBarCheck"
+                                            AutomationProperties.Name="{DynamicResource Settings.Appearance.IconOverlay.FromBar}"
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center" />
+                                    </Grid>
+
+                                    <StackPanel x:Name="IconOverlayColorPanel" Margin="0,12,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Appearance.IconOverlay.Colour}" />
+                                            <TextBox
+                                                x:Name="IconOverlayColorBox"
+                                                AutomationProperties.Name="{DynamicResource Settings.Appearance.IconOverlay.Colour}"
+                                                Grid.Column="1"
+                                                Margin="12,0,12,0"
+                                                VerticalAlignment="Center" />
+                                            <Border
+                                                Grid.Column="2"
+                                                Width="52"
+                                                Height="28"
+                                                VerticalAlignment="Center"
+                                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="4">
+                                                <Border.Background>
+                                                    <SolidColorBrush x:Name="IconOverlayPreview" />
+                                                </Border.Background>
+                                            </Border>
+                                        </Grid>
+
+                                        <controls:ColorChannels x:Name="IconOverlayChannels" Margin="0,16,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <Button
                             x:Name="ResetAppearanceButton"
                             Style="{StaticResource PageReset}"

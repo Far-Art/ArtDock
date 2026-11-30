@@ -541,6 +541,8 @@ public sealed partial class DockWindow : Window
             }
 
             _dock.IconShadows = settings.CastsIconShadows && !Bench.NoIconShadows;
+            _dock.IconOverlay = settings.IconOverlay;
+            _dock.IconOverlayFromBar = settings.IconOverlayFromBar;
             // A measuring run sets its own, the full rate included.
             _dock.MaxFrameRate = Bench.On ? Bench.Fps : settings.MaxFrameRate;
 
@@ -4446,7 +4448,8 @@ public sealed partial class DockWindow : Window
             canEdit: !_applied.LockItemContents,
             morphIcon: morphs ? _dock.Metrics.MaxSize : 0,
             morphReach: morphs ? _dock.WaveReach : 0,
-            blurred: !_applied.SolidBar)
+            blurred: !_applied.SolidBar,
+            overlay: _dock.OverlayOf(group.Id))
         {
             Anchor = new Point(anchor.X, anchor.Y)
         };
@@ -4828,7 +4831,7 @@ public sealed partial class DockWindow : Window
         _dock.FreezeWave = true;
 
         _lifted?.Dispose();
-        _lifted = new LiftedIconWindow(item, _dock.Metrics.MaxSize, _dock.LabelLettering, scale);
+        _lifted = new LiftedIconWindow(item, _dock.Metrics.MaxSize, _dock.LabelLettering, scale, _dock.OverlayOf(group.Id));
 
         // Moved by the mouse's own moves, the dock's window holding the mouse for the length of the
         // drag — as an icon pulled off the dock is, and never by a frame clock. For two rounds on
@@ -5316,7 +5319,7 @@ public sealed partial class DockWindow : Window
 
             // As big as the dock's magnified icon, in the dock's display's pixels.
             _lifted = new LiftedIconWindow(
-                change.Item, _dock.Metrics.MaxSize, _dock.LabelLettering, MonitorDpi.ScaleForWindow(chrome.Hwnd));
+                change.Item, _dock.Metrics.MaxSize, _dock.LabelLettering, MonitorDpi.ScaleForWindow(chrome.Hwnd), _dock.OverlayOf(change.Item.Id));
             if (NativeMethods.GetCursorPos(out var cursor))
             {
                 _lifted.Follow(cursor.X, cursor.Y);
