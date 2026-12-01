@@ -1545,7 +1545,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand five hundred and eight tests cover the cosine falloff (peak, range boundary,
+One thousand five hundred and twelve tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
