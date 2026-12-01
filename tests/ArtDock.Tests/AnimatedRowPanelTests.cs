@@ -34,7 +34,7 @@ public sealed class AnimatedRowPanelTests
             ItemsSource = items
         };
 
-#pragma warning disable WPF0001 // ThemeMode, as App.xaml sets it.
+#pragma warning disable WPF0001 // ThemeMode, as App sets it.
         var window = new Window
         {
             Left = -32000,

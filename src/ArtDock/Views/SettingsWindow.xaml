@@ -17,7 +17,7 @@
     Topmost="True"
     WindowStartupLocation="CenterScreen">
 
-    <!-- Everything here is WPF's own Fluent theme (App.xaml's ThemeMode), so the controls
+    <!-- Everything here is WPF's own Fluent theme (the application's ThemeMode), so the controls
          are Windows 11 controls rather than an imitation of them, and the colours below are
          the system's own resource keys rather than hex this project invented. Nothing is
          hard-coded except spacing. -->

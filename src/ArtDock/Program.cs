@@ -48,8 +48,7 @@ public static class Program
 
         Interop.SignInEnvironment.Adopt();
 
-        var app = new App();
-        app.InitializeComponent();
-        app.Run();
+        // No InitializeComponent: App.xaml has nothing to load, so WPF generates none.
+        new App().Run();
     }
 }

@@ -1,5 +1,6 @@
+<!-- ThemeMode is set in App.OnStartup, from the settings, before any window exists. Not
+     here: the XAML editor flags it as experimental (WPF0001) and ignores the csproj's NoWarn. -->
 <Application
     x:Class="ArtDock.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    ThemeMode="System" />
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" />
