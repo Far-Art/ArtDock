@@ -123,8 +123,10 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   the foreground, and back as it loses it — at once under reduced motion. A group or the
   overflow item has it while what is in front is inside.
 - **Floats above other windows**, or not — a dock that can be covered like any other window
-  is one setting away. Either way it is **over the taskbar**: the bar's shadow falls on it, and
-  an auto-hiding taskbar slides up behind the dock rather than over it. Not floating, the dock
+  is one setting away. Either way it is **over the taskbar**: the bar's shadow falls on it. It
+  **rests above an auto-hiding taskbar** too, as above one that shows, so the two are never on
+  top of each other, and comes up with it from the edge rather than after it (since
+  2026-12-01). Not floating, the dock
   is in the topmost band all the same while no window covers it, straight over the taskbar and
   under everything else that floats, and leaves it under the window in front as soon as one
   comes over it — so windows cover it as before (since 2026-11-30). Either way it is **never over a window that fills its display** — a

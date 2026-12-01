@@ -47,19 +47,63 @@ internal static class Taskbars
             return last;
         }
 
+        last = Find(monitor);
+        return last;
+    }
+
+    /// <summary>
+    /// Where the taskbar of the display at <paramref name="display"/> is, in physical pixels — the
+    /// whole window, a hidden one's included — or <see cref="System.Windows.Rect.Empty"/> when that
+    /// display has none.
+    /// </summary>
+    /// <param name="display">The display's bounds, in physical pixels.</param>
+    /// <param name="last">The taskbar this last found, asked first — see <see cref="On"/>.</param>
+    /// <remarks>
+    /// By the display rather than by a window: the dock is placed for the display it is being sent
+    /// to, which need not be the one it is on yet.
+    /// </remarks>
+    public static System.Windows.Rect RectOn(System.Windows.Rect display, ref nint last)
+    {
+        if (display.IsEmpty)
+        {
+            return System.Windows.Rect.Empty;
+        }
+
+        var bounds = new NativeMethods.NativeRect
+        {
+            Left = (int)Math.Round(display.Left),
+            Top = (int)Math.Round(display.Top),
+            Right = (int)Math.Round(display.Right),
+            Bottom = (int)Math.Round(display.Bottom)
+        };
+
+        var monitor = NativeMethods.MonitorFromRect(ref bounds, NativeMethods.MONITOR_DEFAULTTONULL);
+        if (monitor == 0)
+        {
+            return System.Windows.Rect.Empty;
+        }
+
+        var taskbar = last != 0 && IsTaskbarOn(last, monitor) ? last : Find(monitor);
+        last = taskbar;
+
+        return taskbar != 0 && NativeMethods.GetWindowRect(taskbar, out var rect)
+            ? new System.Windows.Rect(rect.Left, rect.Top, Math.Max(0, rect.Right - rect.Left), Math.Max(0, rect.Bottom - rect.Top))
+            : System.Windows.Rect.Empty;
+    }
+
+    private static nint Find(nint monitor)
+    {
         foreach (var name in Classes)
         {
             for (var taskbar = FindWindowEx(0, 0, name, null); taskbar != 0; taskbar = FindWindowEx(0, taskbar, name, null))
             {
                 if (IsTaskbarOn(taskbar, monitor))
                 {
-                    last = taskbar;
                     return taskbar;
                 }
             }
         }
 
-        last = 0;
         return 0;
     }
 

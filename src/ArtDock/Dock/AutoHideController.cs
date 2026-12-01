@@ -542,11 +542,7 @@ public sealed class AutoHideController
         // front has it hiding the way auto-hide would.
         if (IsEdgeHeld() && !IsPutAway)
         {
-            if (_atEdgeSince == DateTime.MaxValue)
-            {
-                _atEdgeSince = now;
-            }
-            else if (now - _atEdgeSince >= RevealDelay)
+            if (HasDwelt(now))
             {
                 Reveal();
             }
@@ -556,6 +552,33 @@ public sealed class AutoHideController
 
         _atEdgeSince = DateTime.MaxValue;
     }
+
+    /// <summary>
+    /// True when the pointer, held against the edge, has been there long enough to bring the dock
+    /// up or lift it — <see cref="RevealDelay"/>, or less once an auto-hiding taskbar has started
+    /// to come up for it. Starts the wait on the first look at the edge.
+    /// </summary>
+    /// <remarks>
+    /// The taskbar answers the same edge, and the dock waiting out its own delay on top of that
+    /// came up after the taskbar had finished — reported 2026-12-01. Going with the taskbar, the
+    /// two come up together; a delay shorter than the taskbar's still brings the dock first.
+    /// </remarks>
+    private bool HasDwelt(DateTime now)
+    {
+        if (_atEdgeSince == DateTime.MaxValue)
+        {
+            _atEdgeSince = now;
+            return IsTaskbarComingUp?.Invoke() == true;
+        }
+
+        return now - _atEdgeSince >= RevealDelay || IsTaskbarComingUp?.Invoke() == true;
+    }
+
+    /// <summary>
+    /// True while an auto-hiding taskbar on the dock's display is coming up or up — the owner's to
+    /// say; null for no such taskbar to go by.
+    /// </summary>
+    public Func<bool>? IsTaskbarComingUp { get; set; }
 
     /// <summary>
     /// True when the cursor is held against the reveal edge and the edge is not standing
@@ -595,13 +618,7 @@ public sealed class AutoHideController
             return;
         }
 
-        if (_atEdgeSince == DateTime.MaxValue)
-        {
-            _atEdgeSince = now;
-            return;
-        }
-
-        if (!_raised && now - _atEdgeSince >= RevealDelay)
+        if (!_raised && HasDwelt(now))
         {
             _raised = true;
             Lift();

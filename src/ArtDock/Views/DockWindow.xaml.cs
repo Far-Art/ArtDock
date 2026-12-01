@@ -382,7 +382,8 @@ public sealed partial class DockWindow : Window
             this, _chrome, () => _dock.IsDragging || _dock.IsPointerOverDock(), IsCovered, Raise, HoldAbove, Lower,
             IsFullscreenAppInFront, RestingBarOnScreen)
         {
-            MoveTo = SlideTo
+            MoveTo = SlideTo,
+            IsTaskbarComingUp = IsTaskbarComingUp
         };
 
         _autoHide.VisibilityChanged += (_, _) =>
@@ -3216,6 +3217,7 @@ public sealed partial class DockWindow : Window
 
         KeepOverTaskbar(thorough: true);
         KeepOverDock();
+        KeepTaskbarRoom();
         KeepHiddenInPlace();
     }
 
@@ -5814,7 +5816,13 @@ public sealed partial class DockWindow : Window
             screen.WorkArea.Width - (2 * side),
             width,
             settings.EdgeAlignment));
-        var top = (int)Math.Round(screen.WorkArea.Bottom - height - margin);
+        // Above an auto-hiding taskbar as well as a showing one, which the work area does not
+        // leave out: resting where it comes up, the dock and the taskbar took turns on top of
+        // each other (TaskbarSpace).
+        var reserve = (int)Math.Round(TaskbarSpace.Reserve(
+            screen.Bounds, screen.WorkArea, Taskbars.RectOn(screen.Bounds, ref _taskbarOnDisplay)));
+        _taskbarReserve = reserve;
+        var top = (int)Math.Round(screen.WorkArea.Bottom - reserve - height - margin);
 
         // Where it hides: the whole window below where its bottom is when shown, and a little
         // more, worked out here in the same physical pixels and the same scale as the shown
@@ -5823,7 +5831,11 @@ public sealed partial class DockWindow : Window
         // the scale does. After a wake on 2026-09-30 the dock had been counted on the 4K display
         // for a moment, and hid at 1266 + 142 ÷ 1.5 + 4 = 1364 instead of 1412: the top of the
         // bar left showing over the taskbar, for as long as it stayed hidden.
-        var hidden = top + height + (int)Math.Round(HiddenGap * scale);
+        //
+        // Below where it would show without the room kept for an auto-hiding taskbar, which is
+        // off the display: kept from there, the hidden window's top would lie on the screen where
+        // the hidden taskbar leaves it bare.
+        var hidden = top + reserve + height + (int)Math.Round(HiddenGap * scale);
         _hiddenPlace = (left, hidden, width, height);
         _shownTop = top;
 
@@ -5874,6 +5886,49 @@ public sealed partial class DockWindow : Window
 
     /// <summary>Where the window's top is when it is shown, in physical pixels, as it was last worked out.</summary>
     private int? _shownTop;
+
+    /// <summary>
+    /// The room kept under the dock for an auto-hiding taskbar when it was last placed, in
+    /// physical pixels — see <see cref="TaskbarSpace"/>.
+    /// </summary>
+    private int _taskbarReserve;
+
+    /// <summary>The taskbar last found on the dock's display by its bounds, so a look need not search again.</summary>
+    private nint _taskbarOnDisplay;
+
+    /// <summary>The dock's display's taskbar as it is now, in physical pixels; empty for none.</summary>
+    private Rect TaskbarOnDisplay() => Taskbars.RectOn(_display, ref _taskbarOnDisplay);
+
+    /// <summary>
+    /// True while the dock's display has an auto-hiding taskbar and it is coming up or up — for
+    /// auto-hide, which brings the dock up with it (<see cref="AutoHideController.IsTaskbarComingUp"/>).
+    /// </summary>
+    private bool IsTaskbarComingUp() => TaskbarSpace.IsComingUp(_display, _workArea, TaskbarOnDisplay());
+
+    /// <summary>
+    /// Places the dock again when the room an auto-hiding taskbar needs is no longer what it was
+    /// placed with.
+    /// </summary>
+    /// <remarks>
+    /// The work area does not change for it, so nothing else would: a taskbar that comes after
+    /// the dock — Explorer starting late at sign-in, or again after a crash — or that changes
+    /// its height. Not while the dock slides, which the re-placing would leave to its slide
+    /// anyway. Asked by every look at what is in front, a few times a second.
+    /// </remarks>
+    private void KeepTaskbarRoom()
+    {
+        if (_display.IsEmpty
+            || _autoHide?.Visibility is DockVisibility.Hiding or DockVisibility.Revealing)
+        {
+            return;
+        }
+
+        var reserve = (int)Math.Round(TaskbarSpace.Reserve(_display, _workArea, TaskbarOnDisplay()));
+        if (reserve != _taskbarReserve)
+        {
+            ApplySettings(_applied);
+        }
+    }
 
     /// <summary>
     /// The bar at rest where it is when the dock is shown, in physical screen pixels — which, for
