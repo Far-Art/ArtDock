@@ -12,9 +12,9 @@ using ArtDock.Services;
 namespace ArtDock.Views;
 
 /// <summary>
-/// An icon pulled off the dock, carried under the pointer, with <i>Remove</i> over it once
-/// letting go will take it off (<see cref="DragOff"/>) — and, let go there, going up in a puff of
-/// cloud (<see cref="PoofCloud"/>).
+/// An icon pulled off the dock, carried under the pointer, with <i>Remove</i> over it and a bin
+/// on its corner once letting go will take it off (<see cref="DragOff"/>) — and, let go there,
+/// going up in a puff of cloud (<see cref="PoofCloud"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -39,6 +39,9 @@ public sealed class LiftedIconWindow : IDisposable
     /// <summary>How long <i>Remove</i> takes to come up, and to go.</summary>
     private static readonly Duration BubbleFade = new(TimeSpan.FromMilliseconds(120));
 
+    /// <summary>How long the bin on the icon's corner takes to go.</summary>
+    private static readonly Duration BinFadeOut = new(TimeSpan.FromMilliseconds(160));
+
     /// <summary>How long the icon takes to go once it has been let go of: a shrink and a fade, inside the cloud.</summary>
     private static readonly Duration GoneFade = new(TimeSpan.FromMilliseconds(140));
 
@@ -60,6 +63,7 @@ public sealed class LiftedIconWindow : IDisposable
     private readonly HwndSource _source;
     private readonly nint _hwnd;
     private readonly FrameworkElement _icon;
+    private readonly DockItemVisual _visual;
     private readonly Border _bubble;
     private readonly PoofCloud _poof = new();
     private readonly ScaleTransform _shrink = new(1, 1);
@@ -129,7 +133,7 @@ public sealed class LiftedIconWindow : IDisposable
             Opacity = 0,
         };
 
-        var icon = new DockItemVisual(item, iconSize)
+        var icon = _visual = new DockItemVisual(item, iconSize)
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -245,7 +249,7 @@ public sealed class LiftedIconWindow : IDisposable
             NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
     }
 
-    /// <summary>Shows <i>Remove</i> over the icon, or takes it down.</summary>
+    /// <summary>Shows <i>Remove</i> over the icon and the bin on its corner, or takes them down.</summary>
     public void SetArmed(bool armed)
     {
         if (_disposed || armed == _armed)
@@ -255,6 +259,8 @@ public sealed class LiftedIconWindow : IDisposable
 
         _armed = armed;
         _bubble.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(armed ? 1 : 0, BubbleFade));
+        _visual.BeginAnimation(
+            DockItemVisual.RemoveBadgeProperty, new DoubleAnimation(armed ? 1 : 0, armed ? BubbleFade : BinFadeOut));
     }
 
     /// <summary>The icon has been let go of and is coming off the dock: it shrinks and fades, then the window goes.</summary>
@@ -304,6 +310,7 @@ public sealed class LiftedIconWindow : IDisposable
         _landed = landed;
         _flightFrom = new Point(placed.X + (_width / 2.0), placed.Y + _hotY);
         _bubble.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, BubbleFade));
+        _visual.BeginAnimation(DockItemVisual.RemoveBadgeProperty, new DoubleAnimation(0, BinFadeOut));
         _clock = new CompositorClock(_source.Dispatcher, OnFlightFrame);
     }
 
@@ -405,6 +412,7 @@ public sealed class LiftedIconWindow : IDisposable
         CallLanded();
         _bubble.BeginAnimation(UIElement.OpacityProperty, null);
         _icon.BeginAnimation(UIElement.OpacityProperty, null);
+        _visual.BeginAnimation(DockItemVisual.RemoveBadgeProperty, null);
         _poof.BeginAnimation(PoofCloud.ProgressProperty, null);
         _source.Dispose();
     }

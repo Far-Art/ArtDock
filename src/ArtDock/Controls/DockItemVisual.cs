@@ -639,13 +639,29 @@ public sealed class DockItemVisual : FrameworkElement
                 drawingContext.DrawImage(Shown(icon), drawn);
             }
 
-            if (Item.TypeIcon is { } mark && !Item.IsGroup && keep <= 0)
+            // Giving way to the bin, which goes in the same corner: faded out as it fades in.
+            var typeShown = 1 - Math.Clamp(RemoveBadge, 0, 1);
+            if (typeShown > 0 && typeShown < 1)
+            {
+                drawingContext.PushOpacity(typeShown);
+            }
+
+            if (typeShown <= 0)
+            {
+                // Under the bin.
+            }
+            else if (Item.TypeIcon is { } mark && !Item.IsGroup && keep <= 0)
             {
                 DrawTypeIcon(drawingContext, mark);
             }
             else if (Item.TypeLabel is { Length: > 0 } label && !Item.IsGroup && keep <= 0)
             {
                 DrawTypeLabel(drawingContext, label);
+            }
+
+            if (typeShown > 0 && typeShown < 1)
+            {
+                drawingContext.Pop();
             }
 
             if (crossing)
@@ -664,7 +680,15 @@ public sealed class DockItemVisual : FrameworkElement
         if (keep > 0)
         {
             drawingContext.PushOpacity(keep);
-            DrawPinBadge(drawingContext);
+            DrawGlyphBadge(drawingContext, PinGlyph);
+            drawingContext.Pop();
+        }
+
+        // The bin that says letting go will take it off the dock, in the same corner.
+        if (RemoveBadge > 0)
+        {
+            drawingContext.PushOpacity(RemoveBadge);
+            DrawGlyphBadge(drawingContext, RemoveGlyph, danger: true);
             drawingContext.Pop();
         }
 
@@ -963,11 +987,43 @@ public sealed class DockItemVisual : FrameworkElement
     }
 
     /// <summary>
-    /// Draws a pin on the item's corner, where an icon's badge goes, while a running app is dragged
-    /// in among the pins (<see cref="ShowsAsPin"/>): the pin the menu's <em>Keep in dock</em> shows,
-    /// in white on a disc of the accent colour, as the hotkeys' numbers are drawn.
+    /// How far the bin that says letting go will remove the item shows, 0 to 1 — on an icon pulled
+    /// off the dock far enough that <i>Remove</i> shows. Animatable, so it fades with that. A
+    /// file's type icon or label, in the same corner, fades out as it fades in.
     /// </summary>
-    private void DrawPinBadge(DrawingContext drawingContext)
+    public static readonly DependencyProperty RemoveBadgeProperty = DependencyProperty.Register(
+        nameof(RemoveBadge),
+        typeof(double),
+        typeof(DockItemVisual),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <inheritdoc cref="RemoveBadgeProperty"/>
+    public double RemoveBadge
+    {
+        get => (double)GetValue(RemoveBadgeProperty);
+        set => SetValue(RemoveBadgeProperty, value);
+    }
+
+    /// <summary>The symbol font's <em>Delete</em>, a bin.</summary>
+    private const string RemoveGlyph = "";
+
+    /// <summary>
+    /// The bin's disc: Windows' red for something that cannot be taken back, a shade lighter at
+    /// the top than at the bottom, as the accent badges are.
+    /// </summary>
+    private static readonly Brush DangerFill = FrozenBrush(new LinearGradientBrush(
+        Color.FromRgb(0xD9, 0x3B, 0x2E), Color.FromRgb(0xC4, 0x2B, 0x1C), 90));
+
+    /// <summary>The bin itself, white on the red.</summary>
+    private static readonly Brush DangerInk = Frozen(Colors.White);
+
+    /// <summary>
+    /// Draws a symbol on the item's corner, where an icon's badge goes, in white on a disc of the
+    /// accent colour, as the hotkeys' numbers are drawn: the pin while a running app is dragged in
+    /// among the pins (<see cref="ShowsAsPin"/>) — and the bin while letting go will remove it
+    /// (<see cref="RemoveBadge"/>), on red rather than the accent.
+    /// </summary>
+    private void DrawGlyphBadge(DrawingContext drawingContext, string symbol, bool danger = false)
     {
         var inset = RestingSize * IconInset;
         var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
@@ -975,7 +1031,7 @@ public sealed class DockItemVisual : FrameworkElement
         var diameter = RestingSize * 0.42;
         var radius = diameter / 2;
         var centre = new Point(spot.X + (spot.Width / 2), spot.Y + (spot.Height / 2));
-        var (fill, ink) = BadgeColours();
+        var (fill, ink) = danger ? (DangerFill, DangerInk) : BadgeColours();
 
         drawingContext.DrawEllipse(
             BadgeShadow, pen: null, new Point(centre.X, centre.Y + (diameter * 0.08)), radius * 1.22, radius * 1.22);
@@ -985,7 +1041,7 @@ public sealed class DockItemVisual : FrameworkElement
         drawingContext.DrawEllipse(fill, rim, centre, radius, radius);
 
         var glyph = new FormattedText(
-            PinGlyph,
+            symbol,
             CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight,
             SymbolTypeface,
