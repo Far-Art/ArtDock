@@ -90,11 +90,11 @@ public class RunningSectionTests
     }
 
     [Fact]
-    public void RunningApps_AreShownByDefault_FromEveryDisplay()
+    public void RunningApps_AreOffByDefault_FromEveryDisplay()
     {
         var settings = new DockSettings();
 
-        Assert.True(settings.ShowRunningApps);
+        Assert.False(settings.ShowRunningApps);
         Assert.Equal(RunningAppsScope.AllDisplays, settings.RunningAppsScope);
     }
 

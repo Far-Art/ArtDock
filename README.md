@@ -111,7 +111,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   labelled *Keep in dock*; taken back, it fades back. Let go there, it arrives as its pin with the
   pin on its corner, and the pin fades off it. They are not dragged off the dock, nor is
   anything dropped among them, and nothing of them is saved. *Show running apps* on
-  the Behaviour page turns them off, and *Running apps from* shows only the ones with a window on
+  the Behaviour page turns them on (off unless turned on), and *Running apps from* shows only the ones with a window on
   the dock's display.
 - **Shows an app's windows, live, above its icon**: rest the pointer on a running app for the
   *Preview delay* (150 ms unless changed), and a panel of cards comes up over it, a picture of each window
@@ -221,7 +221,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   the page drawn in Windows' caution colours — the theme's own, so they follow light and dark —
   since it is not a box to tick in passing.
 - **Casts a faint shadow under each icon**, falling a little below it so the icons stand off
-  the bar — *Shadow under the icons* on the Icons page, on unless turned off. Only the
+  the bar, and the same round an open app's live window — *Shadow under the icons* on the Icons page, on unless turned off. Only the
   shadow is added: each icon is drawn over it exactly as it is drawn without one, and none of
   the shadow lies under the icon itself.
 - **Can recolour the icons** — *Colour overlay* on the Appearance page, off unless turned
@@ -1545,7 +1545,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand five hundred and six tests cover the cosine falloff (peak, range boundary,
+One thousand five hundred and eight tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -1751,7 +1751,7 @@ while This PC, the Recycle Bin and a `.zip` do not;
 and that a folder in an imported settings file is drawn from the file alone, with nothing on
 disk beside it to have gone missing.
 
-Nine cover the shadow an icon casts onto the bar. The one that matters is what it was asked
+Eleven cover the shadow an icon casts onto the bar. The one that matters is what it was asked
 for with — a shadow that would not blur the icons: every pixel an icon covers whole is the same
 with its shadow as without it, so the icon is drawn over the shadow untouched rather than merged
 into one picture with it. The rest: that it falls below the icon, faint at its sides and next
@@ -1760,7 +1760,9 @@ of it lies under the icon, where it would darken the icon's antialiased rim; tha
 on the icon and grows with it, a photo's thumbnail included; that an icon is shadowed once and
 an empty picture not at all; that none is drawn when it is turned off; that the dock shadows
 every icon, ones added later included, and takes them all away again; and that it is on for a
-new dock, and for one whose settings were written before it existed.
+new dock, and for one whose settings were written before it existed. Two more: that an open
+app's live window casts the same shadow round its box, and that windows of about one shape
+share one.
 
 Twenty cover the bar's shadow and how strong it is. The one that matters is that below the
 bar, where the shadow is seen most, the stack of rings makes what a real Gaussian blur of the
@@ -1963,7 +1965,7 @@ Eleven cover the running apps shown after the pins (`RunningSectionTests`): the 
 claims, one app to an app ID or else to a program, each where its first window is; two Store
 apps in the frame host every such app shares kept apart; a window not on the dock's display left
 out when only those count; the order they came onto the dock kept as others are brought
-forward, the new ones at the end; and the settings, on and from every display unless changed.
+forward, the new ones at the end; and the settings, off and from every display unless changed.
 Nine more cover where their live windows go (`LiveWindowBoxTests`): inside the item's square and
 never down to the app's icon on its corner, whatever the window's shape; their shape kept, across
 the middle; and a wide window as wide as the square, raised rather than shrunk.

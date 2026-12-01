@@ -1041,8 +1041,8 @@ public sealed class DockSettings
     /// pins and a divider of the dock's own, for as long as they run — as macOS does. Never pins:
     /// nothing of them is saved. See <c>DockWindow.RefreshRunningApps</c>.
     /// </summary>
-    /// <remarks>Asked for on 2026-12-01, on by default with a setting to turn it off.</remarks>
-    public bool ShowRunningApps { get; set; } = true;
+    /// <remarks>Asked for on 2026-12-01, with a setting to turn it off; off by default for now.</remarks>
+    public bool ShowRunningApps { get; set; }
 
     /// <summary>
     /// Which running apps <see cref="ShowRunningApps"/> shows, by
