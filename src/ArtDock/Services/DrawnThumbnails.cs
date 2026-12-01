@@ -107,7 +107,8 @@ public static class DrawnThumbnails
                 return null;
             }
 
-            var start = new byte[64];
+            // Enough to tell text from what is not.
+            var start = new byte[4096];
             int read;
             using (var file = OpenShared(path))
             {
@@ -118,8 +119,9 @@ public static class DrawnThumbnails
             return head.StartsWith("%PDF"u8) ? PdfFirstPage(path, longest)
                 : head.StartsWith("8BPS"u8) ? PhotoshopPreview(path, longest)
                 : head.StartsWith("PK\x03\x04"u8) ? PackagePreview(path, longest)
-                : head.StartsWith(Gzip) ? SvgPicture(path, longest, zipped: true)
-                : IsMarkup(head) ? SvgPicture(path, longest, zipped: false)
+                : head.StartsWith(Gzip) ? SvgPicture(ReadMarkup(path, zipped: true), longest)
+                : IsMarkup(head) ? MarkupPicture(path, longest)
+                : IsText(head) ? TextPage(path, longest)
                 : null;
         }
         catch (Exception)
@@ -203,7 +205,8 @@ public static class DrawnThumbnails
         entry ??= PreviewEntries.Select(name => entries.GetValueOrDefault(name)).FirstOrDefault(found => found is not null);
         if (entry is null)
         {
-            return null;
+            // No preview saved: an Office document's first page is drawn from the document.
+            return OfficePages.Draw(entries, longest);
         }
 
         using var picture = new MemoryStream();
@@ -271,6 +274,56 @@ public static class DrawnThumbnails
     /// <summary>UTF-8's byte order mark.</summary>
     private static ReadOnlySpan<byte> ByteOrderMark => [0xEF, 0xBB, 0xBF];
 
+    /// <summary>How UTF-16 marks itself at a file's start, little-end first and big.</summary>
+    private static ReadOnlySpan<byte> Utf16Little => [0xFF, 0xFE];
+
+    private static ReadOnlySpan<byte> Utf16Big => [0xFE, 0xFF];
+
+    /// <summary>A text file's first page, its lines as bars; a Markdown file's headings darker.</summary>
+    private static ImageSource TextPage(string path, int longest) =>
+        OfficePages.TextPage(path, longest, Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown");
+
+    /// <summary>What a reading gives, or null where it throws: HTML, as often as not, is no good XML.</summary>
+    private static T? Quietly<T>(Func<T?> draw) where T : class
+    {
+        try
+        {
+            return draw();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether a file's start is text: marked as UTF-16, or with no zero byte and hardly a control
+    /// character but tabs and line ends in it — in any encoding that writes letters as bytes.
+    /// </summary>
+    public static bool IsText(ReadOnlySpan<byte> head)
+    {
+        if (head.StartsWith(Utf16Little) || head.StartsWith(Utf16Big))
+        {
+            return true;
+        }
+
+        if (head.IsEmpty || head.Contains((byte)0))
+        {
+            return false;
+        }
+
+        var control = 0;
+        foreach (var b in head)
+        {
+            if (b < 0x20 && b is not (0x09 or 0x0A or 0x0D or 0x0C))
+            {
+                control++;
+            }
+        }
+
+        return control * 100 <= head.Length;
+    }
+
     /// <summary>The most of an SVG read, unpacked: a picture, not a data set.</summary>
     private const int SvgLimit = 16 * 1024 * 1024;
 
@@ -287,11 +340,22 @@ public static class DrawnThumbnails
     }
 
     /// <summary>
-    /// An SVG, drawn by Windows' renderer (<see cref="Interop.D2DSvg"/>) at the size the document
-    /// gives itself, fitted to the thumbnail — grown as well as shrunk, as it is drawn rather
-    /// than scaled. Any other markup — HTML, a project file — is read and let go.
+    /// A file of markup: an SVG drawn, or — for markup that is no SVG, an HTML page or a project
+    /// file — its lines as a text page. An SVG that draws nothing, or will not read, keeps its icon.
     /// </summary>
-    private static ImageSource? SvgPicture(string path, int longest, bool zipped)
+    private static ImageSource? MarkupPicture(string path, int longest)
+    {
+        var document = Quietly(() => ReadMarkup(path, zipped: false));
+        if (document?.Root is { } root && root.Name.LocalName == "svg")
+        {
+            return SvgPicture(document, longest);
+        }
+
+        return Path.GetExtension(path).ToLowerInvariant() is ".svg" or ".svgz" ? null : TextPage(path, longest);
+    }
+
+    /// <summary>A file's markup, read whole up to <see cref="SvgLimit"/>; null for one too large or, gzipped, not markup.</summary>
+    private static XDocument? ReadMarkup(string path, bool zipped)
     {
         byte[] bytes;
         using (var file = OpenShared(path))
@@ -321,13 +385,18 @@ public static class DrawnThumbnails
         // A document type is skipped, not read: nothing is fetched for it, and no entity it
         // defines is expanded.
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null };
-        XDocument document;
-        using (var reader = XmlReader.Create(new MemoryStream(bytes), settings))
-        {
-            document = XDocument.Load(reader);
-        }
+        using var reader = XmlReader.Create(new MemoryStream(bytes), settings);
+        return XDocument.Load(reader);
+    }
 
-        if (document.Root is not { } root || root.Name.LocalName != "svg")
+    /// <summary>
+    /// An SVG, drawn by Windows' renderer (<see cref="Interop.D2DSvg"/>) at the size the document
+    /// gives itself, fitted to the thumbnail — grown as well as shrunk, as it is drawn rather
+    /// than scaled; null for a document that is no SVG, or that draws nothing.
+    /// </summary>
+    private static ImageSource? SvgPicture(XDocument? document, int longest)
+    {
+        if (document?.Root is not { } root || root.Name.LocalName != "svg")
         {
             return null;
         }

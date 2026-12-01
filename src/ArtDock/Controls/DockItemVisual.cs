@@ -614,6 +614,10 @@ public sealed class DockItemVisual : FrameworkElement
             {
                 DrawTypeIcon(drawingContext, mark);
             }
+            else if (Item.TypeLabel is { Length: > 0 } label && !Item.IsGroup)
+            {
+                DrawTypeLabel(drawingContext, label);
+            }
         }
         else
         {
@@ -678,6 +682,55 @@ public sealed class DockItemVisual : FrameworkElement
 
         drawingContext.DrawImage(Shown(mark), placed);
     }
+
+    /// <summary>The file-type label's height, as a share of the item's square.</summary>
+    public const double TypeLabelHeight = 0.3;
+
+    /// <summary>
+    /// Draws a file's type on its item (<see cref="DockItem.TypeLabel"/>) — "PDF" — so a file
+    /// shown by an icon like its program's reads as the file: a dark pill with the letters in
+    /// white, centred where the type's icon would hang, off the item's bottom-right corner.
+    /// </summary>
+    /// <remarks>
+    /// In the icon's own frame, so the wave magnifies it with the icon. Ringed in half-white, as
+    /// the number badge is, so it stands off a dark icon and a dark bar alike.
+    /// </remarks>
+    private void DrawTypeLabel(DrawingContext drawingContext, string label)
+    {
+        var inset = RestingSize * IconInset;
+        var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
+        var height = square.Height * TypeLabelHeight;
+
+        var text = new FormattedText(
+            label,
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            BadgeTypeface,
+            height * 0.64,
+            Brushes.White,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+        // Centred where the type's icon would sit, so a file shows its type in one place whichever
+        // mark it carries.
+        var width = Math.Min(square.Width, text.Width + (height * 0.8));
+        var spot = ThumbnailBadge.In(square, TypeIconPlace ?? ThumbnailBadge.Place.Default);
+        var pill = new Rect(spot.X + ((spot.Width - width) / 2), spot.Y + ((spot.Height - height) / 2), width, height);
+
+        var rim = new Pen(BadgeRimBrush, Math.Max(0.75, height * 0.06));
+        rim.Freeze();
+        drawingContext.DrawRoundedRectangle(TypeLabelFill, rim, pill, height / 2, height / 2);
+
+        // Centred by its ink, as the badge's number is: capitals have nothing below the line.
+        var bounds = text.BuildGeometry(default).Bounds;
+        drawingContext.PushClip(new RectangleGeometry(pill));
+        drawingContext.DrawText(
+            text,
+            new Point(pill.X + ((pill.Width - bounds.Width) / 2) - bounds.X, pill.Y + ((pill.Height - bounds.Height) / 2) - bounds.Y));
+        drawingContext.Pop();
+    }
+
+    /// <summary>The file-type label's fill: a dark grey, nearly solid.</summary>
+    private static readonly Brush TypeLabelFill = Frozen(Color.FromArgb(0xEB, 0x3A, 0x3F, 0x45));
 
     /// <summary>A group's picture part of the way to its open look, the one fading as the other comes.</summary>
     private void DrawOpening(DrawingContext drawingContext, ImageSource icon, Rect drawn)

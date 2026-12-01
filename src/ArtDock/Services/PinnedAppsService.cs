@@ -356,6 +356,7 @@ public sealed class PinnedAppsService
             Aumid = app.Aumid,
             IconPath = app.IconPath,
             UseIconNotThumbnail = app.UseIconNotThumbnail,
+            FileTypeMark = FileTypeMarks.Parse(app.FileType),
             FolderColor = app.FolderColor,
             FolderSymbol = app.FolderSymbol,
             FolderText = app.FolderText,
@@ -593,6 +594,7 @@ public sealed class PinnedAppsService
     {
         // Only a thumbnail has one; whatever the item showed before, it shows what it is given now.
         item.TypeIcon = null;
+        item.TypeLabel = null;
 
         if (item.IsGroup)
         {
@@ -601,9 +603,11 @@ public sealed class PinnedAppsService
 
         if (item.IconPath is not { Length: > 0 } && ThumbnailFor(item) is { } thumbnail)
         {
-            item.TypeIcon = TypeIconOf(item.TargetPath!);
+            MarkFileType(item, thumbnail: true);
             return thumbnail;
         }
+
+        MarkFileType(item, thumbnail: false);
 
         // The set's key carries when its files last changed, so an edited set is not served
         // from what was cached for the old one.
@@ -719,7 +723,7 @@ public sealed class PinnedAppsService
         {
             source = extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ? ThumbnailSource.None
                 : ShellIcons.IsPictureType(extension) || ShellIcons.HasThumbnailHandler(extension) ? ThumbnailSource.Shell
-                : DrawnThumbnails.LooksInside(extension) ? ThumbnailSource.Dock
+                : DrawnThumbnails.LooksInside(extension) && !IsProgramType(extension) ? ThumbnailSource.Dock
                 : ThumbnailSource.None;
             ThumbnailTypes[extension] = source;
         }
@@ -924,6 +928,25 @@ public sealed class PinnedAppsService
         thread.Start();
     }
 
+    /// <summary>
+    /// Tells each listener a thumbnail is made, one at a time, so one that throws neither keeps
+    /// it from the rest nor — on this thread, where nothing would catch it — takes the dock down.
+    /// </summary>
+    private static void Announce(string path)
+    {
+        foreach (var listener in ThumbnailDrawn?.GetInvocationList() ?? [])
+        {
+            try
+            {
+                ((Action<string>)listener)(path);
+            }
+            catch (Exception)
+            {
+                // A listener's own failure is its own: the thumbnail is kept, and asked for again.
+            }
+        }
+    }
+
     /// <summary>Draws what is queued, and ends when nothing is.</summary>
     private static void DrawQueued()
     {
@@ -971,9 +994,89 @@ public sealed class PinnedAppsService
 
             if (image is not null)
             {
-                ThumbnailDrawn?.Invoke(next.Path);
+                Announce(next.Path);
             }
         }
+    }
+
+    /// <summary>
+    /// Sets how a file shows its type, for <see cref="LoadIcon"/>: as chosen for the item, or its
+    /// own — the type's icon on a thumbnail, the badge on a file shown by its icon. Nothing for
+    /// what is no plain file (<see cref="TypeLabelOf"/>), unless it has a thumbnail.
+    /// </summary>
+    private static void MarkFileType(DockItem item, bool thumbnail)
+    {
+        if (item.IsGroup)
+        {
+            return;
+        }
+
+        var label = TypeLabelOf(item);
+        if (!thumbnail && label is null)
+        {
+            return;
+        }
+
+        switch (item.FileTypeMark ?? (thumbnail ? FileTypeMark.Icon : FileTypeMark.Badge))
+        {
+            case FileTypeMark.Icon:
+                item.TypeIcon = TypeIconOf(item.TargetPath!);
+                break;
+            case FileTypeMark.Badge:
+                item.TypeLabel = label;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Types that start something rather than open as a document: programs, the scripts Windows
+    /// runs as commands, installers and Control Panel items, and shortcuts, which stand for what
+    /// they start. Such a pin keeps its own icon, with no type on it and nothing looked for inside.
+    /// </summary>
+    /// <remarks>
+    /// A list rather than Windows' word: whether a type has <em>Run as administrator</em> is no
+    /// test of it — a reader can give PDFs the verb, as one on the machine this was written on
+    /// does. A script written as text — PowerShell, Python, JavaScript — is a file to read, and
+    /// is drawn as one.
+    /// </remarks>
+    private static readonly HashSet<string> ProgramTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".com", ".scr", ".msi", ".msc", ".cpl", ".bat", ".cmd", ".pif", ".lnk", ".url", ".appref-ms"
+    };
+
+    /// <summary>Whether a type of file starts something rather than opens as a document — see <see cref="ProgramTypes"/>.</summary>
+    public static bool IsProgramType(string extension) => ProgramTypes.Contains(extension);
+
+    /// <summary>
+    /// The label a file shown by its icon carries (<see cref="DockItem.TypeLabel"/>): its
+    /// extension in capitals, at most five letters — or null for what is not a plain file.
+    /// </summary>
+    /// <remarks>
+    /// Not for a program, nor a shortcut, which stands for what it starts (<see cref="IsProgramType"/>),
+    /// nor a folder, a Store app, a command or
+    /// the Recycle Bin; not for an item given an image of its own, whose look was chosen; and not
+    /// for a file with no extension, which has nothing to say.
+    /// </remarks>
+    public static string? TypeLabelOf(DockItem item)
+    {
+        if (item.IsGroup
+            || item.Aumid is { Length: > 0 }
+            || item.IconPath is { Length: > 0 }
+            || item.FolderColor is { Length: > 0 }
+            || item.TargetPath is not { Length: > 0 } path
+            || !Path.IsPathFullyQualified(path))
+        {
+            return null;
+        }
+
+        var extension = Path.GetExtension(path);
+        if (extension.Length < 2 || IsProgramType(extension) || Directory.Exists(path))
+        {
+            return null;
+        }
+
+        var label = extension[1..].ToUpperInvariant();
+        return label.Length > 5 ? label[..5] : label;
     }
 
     /// <summary>

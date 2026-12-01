@@ -1213,6 +1213,7 @@ public sealed partial class DockWindow : Window
             pin.Aumid,
             pin.IconPath,
             pin.UseIconNotThumbnail ? "icon" : null,
+            pin.FileType,
             pin.FolderColor,
             pin.FolderSymbol,
             pin.FolderText,
@@ -2175,6 +2176,56 @@ public sealed partial class DockWindow : Window
     /// <summary>Shows a name being typed on the held label.</summary>
     public void PreviewItemLabel(string? label) => _dock.PreviewLabel(label);
 
+    /// <summary>
+    /// What items' looks were before the item editor's boxes were clicked, by id, to be put back
+    /// when it closes without saving.
+    /// </summary>
+    private readonly Dictionary<string, (bool UseIcon, FileTypeMark? Mark)> _looksBeforePreview = [];
+
+    /// <summary>
+    /// Shows an item as the item editor has it — by its icon or its thumbnail, its file type as
+    /// chosen — as its boxes are clicked; a null <paramref name="useIcon"/> leaves that as saved,
+    /// and a null <paramref name="mark"/> is the item's own.
+    /// </summary>
+    /// <remarks>
+    /// On the item itself, in place, as the Recycle Bin is redrawn: a save rebuilds the items
+    /// anyway, and nothing else about the dock changes meanwhile. A thumbnail not yet made comes
+    /// when it is, as one does for an item added.
+    /// </remarks>
+    public void PreviewItemLook(string id, bool? useIcon, FileTypeMark? mark)
+    {
+        foreach (var pin in _pins.Where(pin => pin.Id == id && !pin.IsGroup))
+        {
+            if (!_looksBeforePreview.TryGetValue(id, out var saved))
+            {
+                saved = (pin.UseIconNotThumbnail, pin.FileTypeMark);
+                _looksBeforePreview[id] = saved;
+            }
+
+            pin.UseIconNotThumbnail = useIcon ?? saved.UseIcon;
+            pin.FileTypeMark = mark;
+            pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
+            _dock.RefreshIcon(pin);
+        }
+    }
+
+    /// <summary>Puts an item back as it is saved, when the item editor closes without saving.</summary>
+    public void EndItemLookPreview(string id)
+    {
+        if (!_looksBeforePreview.Remove(id, out var saved))
+        {
+            return;
+        }
+
+        foreach (var pin in _pins.Where(pin => pin.Id == id && !pin.IsGroup))
+        {
+            pin.UseIconNotThumbnail = saved.UseIcon;
+            pin.FileTypeMark = saved.Mark;
+            pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
+            _dock.RefreshIcon(pin);
+        }
+    }
+
     /// <summary>Adds one of the ready-made entries, or browses or searches for targets.</summary>
     private void AddPreset(string key, int index)
     {
@@ -2327,6 +2378,7 @@ public sealed partial class DockWindow : Window
             if (GroupHolding(item) is null)
             {
                 _dock.PreviewLabel(editor.EditedLabel);
+                PreviewItemLook(item.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark);
             }
         };
 
@@ -2350,6 +2402,9 @@ public sealed partial class DockWindow : Window
             HoldRevealed(false);
         }
 
+        // What was shown while the boxes were clicked goes back to what the item has; a save
+        // rebuilds the items with what it now has.
+        EndItemLookPreview(item.Id);
         if (!saved)
         {
             return;
@@ -2366,6 +2421,7 @@ public sealed partial class DockWindow : Window
         pin.Label = editor.EditedLabel;
         pin.IconPath = editor.EditedIconPath;
         pin.UseIconNotThumbnail = editor.EditedUseIconNotThumbnail;
+        pin.FileType = editor.EditedFileType;
         pin.FolderColor = editor.EditedFolderColor;
         pin.FolderSymbol = editor.EditedFolderSymbol;
         pin.FolderText = editor.EditedFolderText;

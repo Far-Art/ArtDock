@@ -945,7 +945,11 @@ public sealed partial class SettingsWindow
         var group = row.GroupId is { } groupId ? _pinned.FirstOrDefault(pin => pin.Id == groupId) : null;
         if (group is null)
         {
-            editor.PreviewChanged += (_, _) => ItemLabelPreviewed?.Invoke(this, editor.EditedLabel);
+            editor.PreviewChanged += (_, _) =>
+            {
+                ItemLabelPreviewed?.Invoke(this, editor.EditedLabel);
+                ItemLookPreviewed?.Invoke(this, (selected.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark));
+            };
         }
 
         bool saved;
@@ -956,8 +960,10 @@ public sealed partial class SettingsWindow
         }
         finally
         {
-            // Released whichever way the dialog went, including if it threw.
+            // Released whichever way the dialog went, including if it threw; a save is shown
+            // when the edited list is applied, below.
             ItemBeingEdited?.Invoke(this, null);
+            ItemLookPreviewEnded?.Invoke(this, selected.Id);
         }
 
         if (saved)
@@ -978,6 +984,7 @@ public sealed partial class SettingsWindow
             Aumid = editor.EditedAumid,
             IconPath = editor.EditedIconPath,
             UseIconNotThumbnail = editor.EditedUseIconNotThumbnail,
+            FileType = editor.EditedFileType,
             FolderColor = editor.EditedFolderColor,
             FolderSymbol = editor.EditedFolderSymbol,
             FolderText = editor.EditedFolderText,
@@ -2227,5 +2234,5 @@ public sealed partial class SettingsWindow
     private static string ContentsKey(PinnedAppSetting group) =>
         string.Join("\u001e", (group.Items ?? []).Select(item => string.Join(
             "\u001f", item.Id, item.Label, item.TargetPath, item.Aumid, item.IconPath, item.FolderColor,
-            item.FolderSymbol, item.FolderText, item.FolderSymbolTone, item.UseIconNotThumbnail, item.RunAsAdministrator)));
+            item.FolderSymbol, item.FolderText, item.FolderSymbolTone, item.UseIconNotThumbnail, item.FileType, item.RunAsAdministrator)));
 }

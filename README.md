@@ -342,11 +342,16 @@ lands; bring it back into the
   where there is none to go back to — an `ms-settings:` address, say. **A pinned file is drawn by its contents** — a picture as
   itself, a video by a frame, a PDF or an Illustrator file by its first page, an SVG
   drawn by Windows' own renderer (shapes, not text), an Office,
-  Photoshop, LibreOffice, Krita or Procreate file by the preview saved inside it: Windows'
+  Photoshop, LibreOffice, Krita or Procreate file by the preview saved inside it, and a Word,
+  Excel or PowerPoint file saved without one by its first page drawn from the document, its text
+  as grey bars, and a text file — notes, Markdown, code, data — by a page of its own lines, each
+  at its indent and length: Windows'
   thumbnail where it has one, otherwise one the dock finds in the file by what it starts with,
   drawn off the dock's thread and swapped in after the icon (not for a file OneDrive keeps only
   online). Fitted to keep its shape, with the file type's icon hanging off its bottom-right
-  corner on the dock, unless the editor's *Use the file's icon instead of a thumbnail* is
+  corner on the dock; a file with no thumbnail keeps its icon and carries its extension
+  (*PDF*, *TXT*) in a pill in the same place, so it is not taken for its program — or either
+  mark, or none, as the item editor's *File type* chooses for that item. Unless the editor's *Use the file's icon instead of a thumbnail* is
   ticked; an image chosen for the item wins over both. **A folder can be drawn by the dock
   instead of with Windows' folder icon**, in the manner of Windows 11's own folders:
   *Customize* draws it, and opens under it a colour of its own — from swatches, a colour wheel

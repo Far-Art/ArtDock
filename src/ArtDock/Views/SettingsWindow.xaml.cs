@@ -149,6 +149,16 @@ public sealed partial class SettingsWindow : Window
     public event EventHandler<string?>? ItemLabelPreviewed;
 
     /// <summary>
+    /// Raised with an item's id and how the dock should show it — by its icon or its thumbnail,
+    /// its file type as chosen — as the item editor's boxes are clicked: a null thumbnail choice
+    /// for a box not offered, a null mark for the item's own.
+    /// </summary>
+    public event EventHandler<(string Id, bool? UseIcon, Dock.FileTypeMark? Mark)>? ItemLookPreviewed;
+
+    /// <summary>Raised with an item's id when the item editor closes, for the dock to show the item as it is saved.</summary>
+    public event EventHandler<string>? ItemLookPreviewEnded;
+
+    /// <summary>
     /// Raised with the id of the item the dock should hold up — the row selected on the Items
     /// page while that page is open, and an item with a label while the Icons page is — and
     /// with null when there is none.

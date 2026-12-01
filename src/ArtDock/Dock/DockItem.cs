@@ -37,7 +37,15 @@ public sealed class DockItem
     /// For a pin that opens a picture: draw it with its file's icon rather than its thumbnail.
     /// Means nothing for anything else — see <c>PinnedAppsService.ThumbnailFor</c>.
     /// </summary>
-    public bool UseIconNotThumbnail { get; init; }
+    /// <remarks>Settable so the item editor's box can be shown on the dock as it is clicked.</remarks>
+    public bool UseIconNotThumbnail { get; set; }
+
+    /// <summary>
+    /// How the file shows its type, as chosen in the item editor, or null for its own: the
+    /// type's icon on a thumbnail, the badge on an icon. Settable, as
+    /// <see cref="UseIconNotThumbnail"/> is.
+    /// </summary>
+    public FileTypeMark? FileTypeMark { get; set; }
 
     /// <summary>
     /// For a folder the dock draws rather than the shell: its colour, <c>#RRGGBB</c>. Null for
@@ -69,6 +77,14 @@ public sealed class DockItem
     /// the file's thumbnail. Set with it, by <c>PinnedAppsService.LoadIcon</c>.
     /// </summary>
     public ImageSource? TypeIcon { get; set; }
+
+    /// <summary>
+    /// The file's type, as its extension in capitals — "PDF" — drawn by the item where its type's icon would hang, on
+    /// its icon, so a file shown by an icon like its program's is not taken for the program; null
+    /// for anything but a plain file shown by its icon. Set with <see cref="Icon"/>, by
+    /// <c>PinnedAppsService.LoadIcon</c>.
+    /// </summary>
+    public string? TypeLabel { get; set; }
 
     /// <summary>
     /// Where a shortcut points, when <see cref="TargetPath"/> is one. Null for everything

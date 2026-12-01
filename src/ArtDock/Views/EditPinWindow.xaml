@@ -140,15 +140,32 @@
                                 TextTrimming="CharacterEllipsis" />
                         </StackPanel>
 
-                        <!-- Only for a picture, which is all that has a thumbnail to turn down. -->
-                        <CheckBox
-                            x:Name="UseIconBox"
-                            Grid.Row="1"
-                            Grid.Column="1"
-                            Grid.ColumnSpan="2"
-                            Margin="0,12,0,0"
-                            Content="{DynamicResource EditItem.UseIconNotThumbnail}"
-                            Visibility="Collapsed" />
+                        <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2">
+                            <!-- Only for a file with a thumbnail to turn down. -->
+                            <CheckBox
+                                x:Name="UseIconBox"
+                                Margin="0,12,0,0"
+                                Content="{DynamicResource EditItem.UseIconNotThumbnail}"
+                                Visibility="Collapsed" />
+
+                            <!-- Only for a file the dock shows the type of. -->
+                            <Grid x:Name="FileTypeRow" Margin="0,12,0,0" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Margin="0,0,12,0"
+                                    VerticalAlignment="Center"
+                                    Text="{DynamicResource EditItem.FileType}" />
+                                <ComboBox
+                                    x:Name="FileTypeBox"
+                                    Grid.Column="1"
+                                    MinWidth="140"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="{DynamicResource EditItem.FileType}" />
+                            </Grid>
+                        </StackPanel>
 
                         <!-- The drawn folder's colour and symbol, under the button that opens them. -->
                         <Grid

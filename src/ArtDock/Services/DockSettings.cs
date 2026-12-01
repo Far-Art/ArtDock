@@ -82,6 +82,14 @@ public sealed class PinnedAppSetting
     public bool UseIconNotThumbnail { get; set; }
 
     /// <summary>
+    /// For a file: how it shows its type on the dock — <c>Hidden</c>, <c>Icon</c> or <c>Badge</c>
+    /// (<see cref="Dock.FileTypeMark"/>) — or null, as most are, for its own: the type's icon on a
+    /// thumbnail, the badge on a file shown by its icon. Left out of the file while null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FileType { get; set; }
+
+    /// <summary>
     /// For a folder: its colour, as <c>#RRGGBB</c>, which has the dock draw it in place of the
     /// shell's folder icon. Null keeps the shell's.
     /// </summary>
@@ -174,6 +182,7 @@ public sealed class PinnedAppSetting
         Aumid = Aumid,
         IconPath = IconPath,
         UseIconNotThumbnail = UseIconNotThumbnail,
+        FileType = FileType,
         FolderColor = FolderColor,
         FolderSymbol = FolderSymbol,
         FolderText = FolderText,

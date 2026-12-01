@@ -328,9 +328,11 @@ public sealed class DrawnThumbnailTests : IDisposable
         Assert.Null(DrawnThumbnails.Draw(SvgFile("words.svg",
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><text x=\"0\" y=\"20\">Hello</text></svg>"), 128));
 
-        Assert.Null(DrawnThumbnails.Draw(SvgFile("page.html", "<!DOCTYPE html><html><body><p>Hello</p></body></html>"), 128));
-        Assert.Null(DrawnThumbnails.Draw(SvgFile("project.xml", "<Project><Item/></Project>"), 128));
         Assert.Null(DrawnThumbnails.Draw(SvgFile("broken.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect"), 128));
+
+        // Markup that is no SVG is no blank: it is drawn as the text it is.
+        Assert.NotNull(DrawnThumbnails.Draw(SvgFile("page.html", "<!DOCTYPE html><html><body><p>Hello</p></body></html>"), 128));
+        Assert.NotNull(DrawnThumbnails.Draw(SvgFile("project.xml", "<Project><Item/></Project>"), 128));
     });
 
     /// <summary>
@@ -465,6 +467,7 @@ public sealed class DrawnThumbnailTests : IDisposable
         var bitmap = (BitmapSource)icon!;
         Assert.True(PixelAt(icon!, bitmap.PixelWidth - 3, bitmap.PixelHeight - 3) is { R: > 200, G: < 60, B: < 60 }, "the thumbnail's corner is not bare");
         Assert.NotNull(pin.TypeIcon);
+        Assert.Null(pin.TypeLabel);
 
         var asIcon = new DockItem { Id = "icon", Label = "Icon", TargetPath = path, UseIconNotThumbnail = true };
         PinnedAppsService.LoadIcon(asIcon);
@@ -477,15 +480,449 @@ public sealed class DrawnThumbnailTests : IDisposable
         Assert.Null(plain.TypeIcon);
     });
 
+    private const string WordNamespaces =
+        "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
+        + "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"";
+
+    private static byte[] Xml(string text) => Encoding.UTF8.GetBytes(text);
+
+    /// <summary>A Word document of the given body, with a styles part that may make Normal run right to left.</summary>
+    private string WordFile(string name, string body, bool normalRightToLeft = false) => Package(
+        name,
+        ("word/document.xml", Xml($"<w:document {WordNamespaces}><w:body>{body}</w:body></w:document>")),
+        ("word/styles.xml", Xml(
+            $"<w:styles {WordNamespaces}>"
+            + "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/>"
+            + (normalRightToLeft ? "<w:pPr><w:bidi/></w:pPr>" : "") + "</w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/></w:style>"
+            + "</w:styles>")));
+
+    private static string Paragraph(string text, string properties = "") =>
+        $"<w:p><w:pPr>{properties}</w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>";
+
+    /// <summary>Every pixel of a drawn page, as straight BGRA.</summary>
+    private static (uint[] Pixels, int Width, int Height) PixelsOf(ImageSource image)
+    {
+        var bitmap = new FormatConvertedBitmap((BitmapSource)image, PixelFormats.Bgra32, null, 0);
+        var pixels = new uint[bitmap.PixelWidth * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
+        return (pixels, bitmap.PixelWidth, bitmap.PixelHeight);
+    }
+
+    /// <summary>A bar's grey, light or dark, told from the white page and its pale edge.</summary>
+    private static bool IsInk(uint pixel) => ((pixel >> 16) & 0xFF) < 200;
+
+    /// <summary>The darkest grey: a heading's or a title's.</summary>
+    private static bool IsDark(uint pixel) => ((pixel >> 16) & 0xFF) < 130;
+
+    /// <summary>
+    /// A Word document saved without a preview is drawn as its first page: an A4 page, white
+    /// inside its edge, its heading in the dark grey at the top and its text below in bars.
+    /// </summary>
+    [Fact]
+    public void AWordDocument_WithNoPreview_IsDrawnAsItsFirstPage() => OnStaThread(() =>
+    {
+        var body = Paragraph("A title for the page", "<w:pStyle w:val=\"1\"/>")
+                   + Paragraph(new string('x', 300))
+                   + Paragraph("an item in a list", "<w:numPr><w:ilvl w:val=\"0\"/></w:numPr>")
+                   + "<w:tbl><w:tr><w:tc>" + Paragraph("cell") + "</w:tc><w:tc>" + Paragraph("another") + "</w:tc></w:tr></w:tbl>"
+                   + "<w:p><w:r><w:drawing><wp:inline><wp:extent cx=\"2743200\" cy=\"1371600\"/></wp:inline></w:drawing></w:r></w:p>";
+
+        var image = DrawnThumbnails.Draw(WordFile("letter.docx", body), 128);
+
+        Assert.NotNull(image);
+        var (pixels, width, height) = PixelsOf(image);
+        Assert.Equal((181, 256), (width, height));
+        Assert.Equal(0xFFFFFFFFu, pixels[(height / 2 * width) + 4]);
+
+        var firstDark = Array.FindIndex(pixels, IsDark) / width;
+        Assert.InRange(firstDark, 1, height / 4);
+        Assert.True(pixels.Count(IsInk) > 500, "hardly anything was drawn on the page");
+    });
+
+    /// <summary>
+    /// A Hebrew document runs right to left by its Normal style, not by each paragraph: its short
+    /// line is drawn against the right margin, as Word shows it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWordParagraph_StartsFromTheSideItsLanguageDoes(bool rightToLeft) => OnStaThread(() =>
+    {
+        var image = DrawnThumbnails.Draw(WordFile($"short-{rightToLeft}.docx", Paragraph("short"), rightToLeft), 128);
+
+        Assert.NotNull(image);
+        var (pixels, width, _) = PixelsOf(image);
+        var row = Array.FindIndex(pixels, IsInk) / width;
+        var inkAcross = Enumerable.Range(0, width).Where(x => IsInk(pixels[(row * width) + x])).ToList();
+
+        Assert.True(rightToLeft ? inkAcross.Min() > width / 2 : inkAcross.Max() < width / 2,
+            $"the line runs from {inkAcross.Min()} to {inkAcross.Max()} on a page {width} wide");
+    });
+
+    /// <summary>
+    /// An Excel workbook with no preview is drawn as its first sheet: a landscape grid with a bar
+    /// where each cell holds something, mirrored for a right-to-left sheet.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExcelWorkbook_WithNoPreview_IsDrawnAsItsFirstSheet(bool rightToLeft) => OnStaThread(() =>
+    {
+        const string main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const string relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        var path = Package(
+            $"sheet-{rightToLeft}.xlsx",
+            ("xl/workbook.xml", Xml($"<workbook xmlns=\"{main}\" xmlns:r=\"{relationships}\"><sheets><sheet name=\"One\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>")),
+            ("xl/_rels/workbook.xml.rels", Xml("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\" Type=\"x\"/></Relationships>")),
+            ("xl/sharedStrings.xml", Xml($"<sst xmlns=\"{main}\"><si><t>A heading</t></si></sst>")),
+            ("xl/worksheets/sheet1.xml", Xml(
+                $"<worksheet xmlns=\"{main}\"><sheetViews><sheetView rightToLeft=\"{(rightToLeft ? 1 : 0)}\"/></sheetViews>"
+                + "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row><row r=\"2\"><c r=\"B2\"><v>42</v></c></row></sheetData></worksheet>")));
+
+        var image = DrawnThumbnails.Draw(path, 128);
+
+        Assert.NotNull(image);
+        var (pixels, width, height) = PixelsOf(image);
+        Assert.True(width > height, $"a sheet came back {width}×{height}");
+
+        // A1's bar, in the first row, at the start of the sheet's first column.
+        var middleOfFirstRow = (int)(height * 0.052 / 2);
+        var inkInFirstRow = Enumerable.Range(0, width).Where(x => IsInk(pixels[(middleOfFirstRow * width) + x])).ToList();
+        Assert.NotEmpty(inkInFirstRow);
+        Assert.True(rightToLeft ? inkInFirstRow.Min() > width * 0.75 : inkInFirstRow.Max() < width * 0.25,
+            $"A1's bar runs from {inkInFirstRow.Min()} to {inkInFirstRow.Max()} on a sheet {width} wide");
+    });
+
+    /// <summary>A PowerPoint presentation with no preview is drawn as its first slide: its title as dark bars where its box sits.</summary>
+    [Fact]
+    public void APresentation_WithNoPreview_IsDrawnAsItsFirstSlide() => OnStaThread(() =>
+    {
+        const string presentation = "http://schemas.openxmlformats.org/presentationml/2006/main";
+        const string drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        const string relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        var path = Package(
+            "deck.pptx",
+            ("ppt/presentation.xml", Xml($"<p:presentation xmlns:p=\"{presentation}\" xmlns:r=\"{relationships}\"><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst><p:sldSz cx=\"12192000\" cy=\"6858000\"/></p:presentation>")),
+            ("ppt/_rels/presentation.xml.rels", Xml("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId2\" Target=\"slides/slide1.xml\" Type=\"x\"/></Relationships>")),
+            ("ppt/slides/slide1.xml", Xml(
+                $"<p:sld xmlns:p=\"{presentation}\" xmlns:a=\"{drawing}\"><p:cSld><p:spTree>"
+                + "<p:sp><p:nvSpPr><p:nvPr><p:ph type=\"title\"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"6096000\" y=\"3429000\"/><a:ext cx=\"6096000\" cy=\"3429000\"/></a:xfrm></p:spPr>"
+                + "<p:txBody><a:p><a:r><a:t>A title</a:t></a:r></a:p></p:txBody></p:sp>"
+                + "</p:spTree></p:cSld></p:sld>")));
+
+        var image = DrawnThumbnails.Draw(path, 128);
+
+        Assert.NotNull(image);
+        var (pixels, width, height) = PixelsOf(image);
+        Assert.Equal((256, 144), (width, height));
+
+        // Only in the box's quarter: the bottom right.
+        var dark = Enumerable.Range(0, pixels.Length).Where(i => IsDark(pixels[i])).ToList();
+        Assert.NotEmpty(dark);
+        Assert.All(dark, i => Assert.True(i % width >= width / 2 && i / width >= height / 2, $"a title bar at {i % width},{i / width}"));
+    });
+
+    /// <summary>A plain file shown by its icon is labelled with its type, in capitals, at most five letters.</summary>
+    [Theory]
+    [InlineData("notes.md", "MD")]
+    [InlineData("report.PDFX", "PDFX")]
+    [InlineData("drawing.procreatex", "PROCR")]
+    public void APlainFile_IsLabelledWithItsType(string name, string expected) => OnStaThread(() =>
+    {
+        var path = PathOf(name);
+        File.WriteAllText(path, "hello");
+        var pin = new DockItem { Id = name, Label = name, TargetPath = path };
+
+        PinnedAppsService.LoadIcon(pin);
+
+        Assert.Equal(expected, pin.TypeLabel);
+        Assert.Null(pin.TypeIcon);
+    });
+
+    /// <summary>
+    /// Only a plain file is: not a program, a shortcut, a folder, a file with no extension, an item
+    /// given an image of its own, or a Store app.
+    /// </summary>
+    [Fact]
+    public void WhatIsNotAPlainFile_IsNotLabelled()
+    {
+        var bare = PathOf("README");
+        File.WriteAllText(bare, "hello");
+        var chosen = PathOf("chosen.txt");
+        File.WriteAllText(chosen, "hello");
+
+        DockItem[] unlabelled =
+        [
+            new() { Id = "program", Label = "Notepad", TargetPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe") },
+            new() { Id = "shortcut", Label = "Shortcut", TargetPath = PathOf("Something.lnk") },
+            new() { Id = "address", Label = "Address", TargetPath = PathOf("Somewhere.url") },
+            new() { Id = "folder", Label = "Folder", TargetPath = _folder },
+            new() { Id = "bare", Label = "Bare", TargetPath = bare },
+            new() { Id = "chosen", Label = "Chosen", TargetPath = chosen, IconPath = PathOf("picture.png") },
+            new() { Id = "store", Label = "Store", Aumid = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" },
+            new() { Id = "web", Label = "Web", TargetPath = "https://example.com/page.html" },
+        ];
+
+        Assert.All(unlabelled, pin => Assert.Null(PinnedAppsService.TypeLabelOf(pin)));
+    }
+
+    /// <summary>
+    /// On the dock the label is a dark pill centred where the type's icon would hang, off the
+    /// item's bottom-right corner, and the icon elsewhere is drawn as it is without one.
+    /// </summary>
+    [Fact]
+    public void ALabelledItem_DrawsItsTypeWhereTheTypeIconWouldBe() => OnStaThread(() =>
+    {
+        const int size = 50, canvas = 60;
+        const uint blue = 0xFF0000FF;
+
+        uint[] Render(string? label)
+        {
+            var item = new DockItem { Id = "labelled", Label = "Labelled", Icon = Solid(blue, 64, 64), TypeLabel = label };
+            var visual = new DockItemVisual(item, size);
+            visual.Measure(new Size(size, size));
+            visual.Arrange(new Rect(0, 0, size, size));
+            var target = new RenderTargetBitmap(canvas, canvas, 96, 96, PixelFormats.Pbgra32);
+            target.Render(visual);
+            var pixels = new uint[canvas * canvas];
+            target.CopyPixels(pixels, canvas * 4, 0);
+            return pixels;
+        }
+
+        var labelled = Render("PDF");
+        var plain = Render(null);
+
+        var inset = size * DockItemVisual.IconInset;
+        var square = new Rect(inset, inset, size - (2 * inset), size - (2 * inset));
+        var spot = ThumbnailBadge.In(square, ThumbnailBadge.Place.Default);
+        var labelHeight = square.Height * DockItemVisual.TypeLabelHeight;
+        uint At(uint[] pixels, double x, double y) => pixels[((int)y * canvas) + (int)x];
+        bool IsDarkGrey(uint pixel) => ((pixel >> 16) & 0xFF) < 90 && (pixel & 0xFF) < 90 && pixel >> 24 > 200;
+
+        // The pill centred on the type icon's spot — above its letters, over the icon, and below
+        // them, past it — where the plain item is its icon's blue, and then nothing.
+        var middle = spot.X + (spot.Width / 2);
+        var above = spot.Y + (spot.Height / 2) - (labelHeight * 0.38);
+        var below = spot.Y + (spot.Height / 2) + (labelHeight * 0.38);
+        Assert.True(IsDarkGrey(At(labelled, middle, above)), "no label over the icon's corner");
+        Assert.Equal(blue, At(plain, middle, above));
+        Assert.True(IsDarkGrey(At(labelled, middle, below)), "the label does not hang off the icon");
+        Assert.Equal(0u, At(plain, middle, below) >> 24);
+
+        // The bottom of the icon away from the corner, where nothing is drawn over it, is its own.
+        Assert.Equal(blue, At(labelled, square.X + 6, square.Bottom - (labelHeight * 0.3)));
+
+        // Above it, the icon untouched.
+        Assert.Equal(At(plain, size / 2.0, size / 3.0), At(labelled, size / 2.0, size / 3.0));
+        Assert.Equal(blue, At(labelled, size / 2.0, size / 3.0));
+    });
+
+    /// <summary>
+    /// How a file shows its type follows its item's choice — hidden, the type's icon, or the
+    /// badge, on a thumbnail and on an icon alike — and, with none chosen, is its own: the type's
+    /// icon on a thumbnail, the badge on an icon. A pin from a settings file written before the
+    /// choice has none, and keeps none when copied.
+    /// </summary>
+    [Fact]
+    public void AFilesType_IsShownAsItsItemChooses() => OnStaThread(() =>
+    {
+        var text = PathOf("marked.md");
+        File.WriteAllText(text, "hello");
+        var thumbnailed = Package($"marked-{Guid.NewGuid():N}.xyz", ("Thumbnails/thumbnail.png", RedPicture(jpeg: false)));
+
+        DockItem Pin(string path, string? choice) =>
+            PinnedAppsService.ToDockItem(new PinnedAppSetting { Id = Guid.NewGuid().ToString("N"), Label = "x", TargetPath = path, FileType = choice });
+
+        // An icon: the badge unless chosen otherwise.
+        var own = Pin(text, null);
+        PinnedAppsService.LoadIcon(own);
+        Assert.Equal(("MD", false), (own.TypeLabel, own.TypeIcon is not null));
+
+        var iconOnIcon = Pin(text, "Icon");
+        Assert.NotNull(PinnedAppsService.LoadIcon(iconOnIcon));
+        Assert.Equal((null, true), (iconOnIcon.TypeLabel, iconOnIcon.TypeIcon is not null));
+
+        var hidden = Pin(text, "hidden");
+        PinnedAppsService.LoadIcon(hidden);
+        Assert.Equal((null, false), (hidden.TypeLabel, hidden.TypeIcon is not null));
+
+        // A thumbnail: the type's icon unless chosen otherwise.
+        var thumbnailOwn = Pin(thumbnailed, null);
+        AssertRedAndWide(ThumbnailWait.IconOnceMade(thumbnailOwn));
+        Assert.Equal((null, true), (thumbnailOwn.TypeLabel, thumbnailOwn.TypeIcon is not null));
+
+        var badgeOnThumbnail = Pin(thumbnailed, "Badge");
+        AssertRedAndWide(PinnedAppsService.LoadIcon(badgeOnThumbnail));
+        Assert.Equal(("XYZ", false), (badgeOnThumbnail.TypeLabel, badgeOnThumbnail.TypeIcon is not null));
+
+        var hiddenThumbnail = Pin(thumbnailed, "Hidden");
+        AssertRedAndWide(PinnedAppsService.LoadIcon(hiddenThumbnail));
+        Assert.Equal((null, false), (hiddenThumbnail.TypeLabel, hiddenThumbnail.TypeIcon is not null));
+
+        // A name not known is no choice; a choice survives a copy, as no choice does.
+        Assert.Null(Pin(text, "Sparkles").FileTypeMark);
+        var fromBefore = System.Text.Json.JsonSerializer.Deserialize<PinnedAppSetting>("{\"Id\":\"old\",\"Label\":\"Old\",\"TargetPath\":\"C:\\\\a.md\"}")!;
+        Assert.Null(fromBefore.FileType);
+        Assert.Null(fromBefore.Clone().FileType);
+        Assert.Equal("Badge", new PinnedAppSetting { Id = "x", Label = "x", FileType = "Badge" }.Clone().FileType);
+        Assert.DoesNotContain("FileType", System.Text.Json.JsonSerializer.Serialize(fromBefore));
+    });
+
+    /// <summary>
+    /// The item editor's boxes, clicked, change the item on the dock in place: its choices are
+    /// flipped and its picture read again — thumbnail or icon, with its type or without — and set
+    /// back, it is as it was.
+    /// </summary>
+    [Fact]
+    public void AnItemsLook_FollowsItsChoicesInPlace() => OnStaThread(() =>
+    {
+        var item = new DockItem
+        {
+            Id = "toggled",
+            Label = "Toggled",
+            TargetPath = Package($"toggled-{Guid.NewGuid():N}.xyz", ("Thumbnails/thumbnail.png", RedPicture(jpeg: false)))
+        };
+        var thumbnail = ThumbnailWait.IconOnceMade(item);
+        AssertRedAndWide(thumbnail);
+        Assert.NotNull(item.TypeIcon);
+
+        // By its icon: the type's label in place of the type's icon.
+        item.UseIconNotThumbnail = true;
+        var icon = PinnedAppsService.LoadIcon(item);
+        Assert.NotNull(icon);
+        Assert.NotSame(thumbnail, icon);
+        Assert.Null(item.TypeIcon);
+        Assert.Equal("XYZ", item.TypeLabel);
+
+        // And without its type.
+        item.FileTypeMark = FileTypeMark.Hidden;
+        PinnedAppsService.LoadIcon(item);
+        Assert.Null(item.TypeLabel);
+
+        // Back as it was: the thumbnail, kept, and its type's icon.
+        item.UseIconNotThumbnail = false;
+        item.FileTypeMark = null;
+        Assert.Same(thumbnail, PinnedAppsService.LoadIcon(item));
+        Assert.NotNull(item.TypeIcon);
+    });
+
+    [Theory]
+    [InlineData(new byte[] { 0x68, 0x65, 0x6C, 0x6C, 0x6F, 0x0D, 0x0A, 0x09, 0x78 }, true)]
+    [InlineData(new byte[] { 0xFF, 0xFE, 0x68, 0x00, 0x69, 0x00 }, true)]
+    [InlineData(new byte[] { 0xD7, 0xA9, 0xD7, 0x9C, 0xD7, 0x95, 0xD7, 0x9D }, true)]
+    [InlineData(new byte[] { 0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00 }, false)]
+    [InlineData(new byte[] { 0x01, 0x02, 0x03, 0x04, 0x41 }, false)]
+    [InlineData(new byte[0], false)]
+    public void TextIsToldByWhatAFileHolds(byte[] head, bool text) =>
+        Assert.Equal(text, DrawnThumbnails.IsText(head));
+
+    private string TextFile(string name, string text)
+    {
+        var path = PathOf(name);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    /// <summary>
+    /// A page's lines, top to bottom: the row each starts on, where its ink starts and ends across,
+    /// and whether any of it is the dark grey — a run of rows with ink in them being one line.
+    /// </summary>
+    private static List<(int Row, int From, int To, bool Dark)> Lines(ImageSource image)
+    {
+        var (pixels, width, height) = PixelsOf(image);
+        var lines = new List<(int Row, int From, int To, bool Dark)>();
+        var last = -2;
+        for (var y = 1; y < height - 1; y++)
+        {
+            var ink = Enumerable.Range(1, width - 2).Where(x => IsInk(pixels[(y * width) + x])).ToList();
+            if (ink.Count == 0)
+            {
+                continue;
+            }
+
+            var dark = ink.Any(x => IsDark(pixels[(y * width) + x]));
+            if (y == last + 1)
+            {
+                var line = lines[^1];
+                lines[^1] = (line.Row, Math.Min(line.From, ink.Min()), Math.Max(line.To, ink.Max()), line.Dark || dark);
+            }
+            else
+            {
+                lines.Add((y, ink.Min(), ink.Max(), dark));
+            }
+
+            last = y;
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// A text file is drawn as a page of its lines: each where it is indented, as long as it runs,
+    /// a blank line a gap — so a nested line starts further in than the one above it.
+    /// </summary>
+    [Fact]
+    public void ATextFile_IsDrawnAsAPageOfItsLines() => OnStaThread(() =>
+    {
+        var image = DrawnThumbnails.Draw(TextFile("code.cs", "class Example\n{\n        int value = 42;\n\nshort\n"), 128);
+
+        Assert.NotNull(image);
+        var lines = Lines(image);
+        Assert.Equal(4, lines.Count);
+        Assert.True(lines[2].From > lines[0].From + 5, $"the indented line starts at {lines[2].From}, the first at {lines[0].From}");
+        Assert.True(lines[3].Row - lines[2].Row > lines[1].Row - lines[0].Row, "the blank line left no gap");
+        Assert.True(lines[1].To - lines[1].From < lines[0].To - lines[0].From, "a one-letter line is as long as a long one");
+    });
+
+    [Fact]
+    public void AHebrewLine_StartsFromTheRight() => OnStaThread(() =>
+    {
+        var image = DrawnThumbnails.Draw(TextFile("hebrew.txt", "שלום\nhello\n"), 128);
+
+        Assert.NotNull(image);
+        var (_, width, _) = PixelsOf(image);
+        var lines = Lines(image);
+        Assert.True(lines[0].From > width / 2, $"the Hebrew line runs from {lines[0].From} to {lines[0].To}");
+        Assert.True(lines[1].To < width / 2, $"the English line runs from {lines[1].From} to {lines[1].To}");
+    });
+
+    [Fact]
+    public void AMarkdownHeading_IsDrawnDarker() => OnStaThread(() =>
+    {
+        var markdown = Lines(DrawnThumbnails.Draw(TextFile("notes.md", "# A heading\nsome text\n"), 128)!);
+        Assert.True(markdown[0].Dark && !markdown[1].Dark);
+
+        // Not in a file that is not Markdown, where # starts a comment as often as not.
+        var script = Lines(DrawnThumbnails.Draw(TextFile("script.py", "# a comment\nprint()\n"), 128)!);
+        Assert.False(script[0].Dark);
+    });
+
+    /// <summary>Markup that is no SVG — HTML, which is seldom good XML — is drawn as text rather than left out.</summary>
+    [Fact]
+    public void Html_IsDrawnAsText() => OnStaThread(() =>
+    {
+        var image = DrawnThumbnails.Draw(TextFile("page.html", "<!DOCTYPE html>\n<html>\n<body>\n<p>Unclosed\n<br>\n</body>\n"), 128);
+        Assert.NotNull(image);
+        Assert.Equal(6, Lines(image).Count);
+    });
+
+    /// <summary>A script Windows runs keeps its icon, as a program does; a file of no text keeps its own.</summary>
+    [Fact]
+    public void AScriptOrABinaryFile_HasNoTextPage() => OnStaThread(() =>
+    {
+        Assert.False(PinnedAppsService.HasThumbnail(TextFile("run.bat", "@echo off\necho hello\n")));
+
+        var binary = PathOf("data.bin");
+        File.WriteAllBytes(binary, [0x00, 0x01, 0x02, 0x03, 0x41, 0x42]);
+        Assert.Null(DrawnThumbnails.Draw(binary, 128));
+    });
+
     [Fact]
     public void AFileWithNothingToShow_HasNoThumbnail() => OnStaThread(() =>
     {
-        var text = PathOf("notes.txt");
-        File.WriteAllText(text, "hello");
-        Assert.Null(DrawnThumbnails.Draw(text, 128));
-
-        // Word, saved without a preview.
-        var plain = Package("plain.docx", ("word/document.xml", "<w:document/>"u8.ToArray()));
+        // A package that is no Office document, with no preview in it.
+        var plain = Package("plain.zipped", ("readme.txt", "hello"u8.ToArray()));
         Assert.Null(DrawnThumbnails.Draw(plain, 128));
 
         var broken = PathOf("broken.pdf");
@@ -515,7 +952,7 @@ public sealed class DrawnThumbnailTests : IDisposable
         File.WriteAllBytes(path, RedPdf());
         var pin = new DockItem { Id = "pdf", Label = "PDF", TargetPath = path };
 
-        using var drawn = new ManualResetEventSlim();
+        var drawn = new ManualResetEventSlim();
         void OnDrawn(string what)
         {
             if (what == path)
@@ -548,7 +985,7 @@ public sealed class DrawnThumbnailTests : IDisposable
         var pin = new DockItem { Id = "xyz", Label = "XYZ", TargetPath = path };
         Assert.False(PinnedAppsService.HasThumbnail(path));
 
-        using var drawn = new ManualResetEventSlim();
+        var drawn = new ManualResetEventSlim();
         void OnDrawn(string what)
         {
             if (what == path)

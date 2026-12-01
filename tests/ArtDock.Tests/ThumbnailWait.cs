@@ -13,7 +13,8 @@ internal static class ThumbnailWait
     /// <summary>The pin's icon once its thumbnail has been made, or as it is if none comes in time.</summary>
     public static ImageSource? IconOnceMade(DockItem pin)
     {
-        using var made = new ManualResetEventSlim();
+        // Not disposed: the thread that makes thumbnails may still be telling it as the wait ends.
+        var made = new ManualResetEventSlim();
         void OnMade(string path)
         {
             if (string.Equals(path, pin.TargetPath, StringComparison.OrdinalIgnoreCase))

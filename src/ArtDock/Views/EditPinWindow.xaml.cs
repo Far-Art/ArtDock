@@ -93,6 +93,18 @@ public sealed partial class EditPinWindow : Window
         NameBox.Text = item.Label;
         TargetBox.Text = item.TargetPath ?? item.Aumid ?? string.Empty;
         UseIconBox.IsChecked = item.UseIconNotThumbnail;
+        _fileTypeChosen = item.FileTypeMark;
+        foreach (var mark in Enum.GetValues<FileTypeMark>())
+        {
+            // Each key written out whole, so the strings' tests find it used.
+            var name = mark switch
+            {
+                FileTypeMark.Hidden => Localizer.Get("EditItem.FileType.Hidden"),
+                FileTypeMark.Icon => Localizer.Get("EditItem.FileType.Icon"),
+                _ => Localizer.Get("EditItem.FileType.Badge")
+            };
+            FileTypeBox.Items.Add(new ComboBoxItem { Content = name, Tag = mark });
+        }
         RunAsAdminBox.IsChecked = item.RunAsAdministrator;
 
         // A folder that was never drawn starts from the design's own colour, so customizing it
@@ -149,8 +161,21 @@ public sealed partial class EditPinWindow : Window
         ResetIconButton.Click += (_, _) => UseOwnIcon();
         CustomizeButton.Checked += (_, _) => Customize();
         CustomizeButton.Unchecked += (_, _) => CustomizePanel.Visibility = Visibility.Collapsed;
-        UseIconBox.Checked += (_, _) => RefreshIcon();
-        UseIconBox.Unchecked += (_, _) => RefreshIcon();
+        UseIconBox.Checked += (_, _) => { RefreshIcon(); RaisePreview(); };
+        UseIconBox.Unchecked += (_, _) => { RefreshIcon(); RaisePreview(); };
+
+        // Shown on the dock as it is chosen, as a name is as it is typed. Chosen only by a hand:
+        // the list showing the item's own as its thumbnail comes and goes is not a choice.
+        FileTypeBox.SelectionChanged += (_, _) =>
+        {
+            if (_showingFileType || FileTypeBox.SelectedItem is not ComboBoxItem { Tag: FileTypeMark mark })
+            {
+                return;
+            }
+
+            _fileTypeChosen = mark;
+            RaisePreview();
+        };
         SaveButton.Click += (_, _) => { DialogResult = true; };
 
         // A group of the dock's own opens what it holds, so there is no target to set and
@@ -188,7 +213,7 @@ public sealed partial class EditPinWindow : Window
     /// <summary>The item being edited.</summary>
     public DockItem Item { get; }
 
-    /// <summary>Raised as the name is typed, so the dock can show it live.</summary>
+    /// <summary>Raised as the name is typed, or a box about the item's look is clicked, so the dock can show it live.</summary>
     public event EventHandler? PreviewChanged;
 
     private void RaisePreview() => PreviewChanged?.Invoke(this, EventArgs.Empty);
@@ -211,6 +236,31 @@ public sealed partial class EditPinWindow : Window
     /// </remarks>
     public bool EditedUseIconNotThumbnail =>
         UseIconBox.IsChecked == true && !IsStoreTarget && PinnedAppsService.HasThumbnail(EditedTargetPath);
+
+    /// <summary>How the file's type is shown, as chosen in the list or as the item had it; null for the item's own.</summary>
+    private FileTypeMark? _fileTypeChosen;
+
+    /// <summary>Set while the list is made to show the item's own, which is no choice.</summary>
+    private bool _showingFileType;
+
+    /// <summary>
+    /// How the file shows its type, by name for the settings file, or null for its own: kept only
+    /// while the list is offered, so an item whose target is no longer a file holds no choice the
+    /// dialog does not show.
+    /// </summary>
+    public string? EditedFileType => FileTypeRow.Visibility == Visibility.Visible ? _fileTypeChosen?.ToString() : null;
+
+    /// <summary>
+    /// How the dock should show the file's type while the dialog is open: as chosen, or as the
+    /// item has it while the list is not offered; null for the item's own.
+    /// </summary>
+    public FileTypeMark? PreviewedFileTypeMark => FileTypeRow.Visibility == Visibility.Visible ? _fileTypeChosen : Item.FileTypeMark;
+
+    /// <summary>
+    /// Whether the dock should show the file by its icon rather than its thumbnail while the
+    /// dialog is open: as the box is, or null — as the item is saved — while it is not offered.
+    /// </summary>
+    public bool? PreviewedUseIcon => UseIconBox.Visibility == Visibility.Visible ? UseIconBox.IsChecked == true : null;
 
     /// <summary>Whether the item's program is started as administrator.</summary>
     /// <remarks>
@@ -674,6 +724,20 @@ public sealed partial class EditPinWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         UseIconBox.IsEnabled = _iconPath is not { Length: > 0 };
+
+        // Offered for a file the dock would show the type of — the preview, asked as the dock
+        // asks and with nothing chosen, has just said how: the type's icon on a thumbnail, the
+        // badge on an icon. Until a hand chooses, the list shows that, and follows it.
+        FileTypeMark? own = preview.TypeIcon is not null ? FileTypeMark.Icon
+            : preview.TypeLabel is not null ? FileTypeMark.Badge
+            : null;
+        FileTypeRow.Visibility = !drawsFolder && own is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (own is { } fallback)
+        {
+            _showingFileType = true;
+            FileTypeBox.SelectedIndex = (int)(_fileTypeChosen ?? fallback);
+            _showingFileType = false;
+        }
 
         // Offered for a program only. Here with the icon because it follows the target the same
         // way, and is asked as rarely: a shortcut is read to see what it points at.
