@@ -139,6 +139,15 @@ public partial class App : Application
             }
         });
 
+        // Nor on file associations: a default app changed shows in its list's icons too.
+        _dockWindow.AssociationsChanged += (_, _) =>
+        {
+            if (_settingsWindow is { IsLoaded: true })
+            {
+                _settingsWindow.RefreshRowsShowing(null);
+            }
+        };
+
         // The dialog has no watch on the bin of its own; the dock's tells its list as well.
         _dockWindow.RecycleBinIconChanged += (_, _) =>
         {

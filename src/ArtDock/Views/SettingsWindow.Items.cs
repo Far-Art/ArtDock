@@ -1165,11 +1165,12 @@ public sealed partial class SettingsWindow
 
     /// <summary>
     /// Reads the icon again of each row that shows a file, or holds it in a group, when the dock
-    /// has drawn the file's thumbnail (<see cref="PinnedAppsService.ThumbnailDrawn"/>).
+    /// has drawn the file's thumbnail (<see cref="PinnedAppsService.ThumbnailDrawn"/>) — or, for
+    /// null, of every row, when file associations have changed.
     /// </summary>
-    public void RefreshRowsShowing(string path)
+    public void RefreshRowsShowing(string? path)
     {
-        bool Shows(PinnedAppSetting pin) => string.Equals(pin.TargetPath, path, StringComparison.OrdinalIgnoreCase);
+        bool Shows(PinnedAppSetting pin) => path is null || string.Equals(pin.TargetPath, path, StringComparison.OrdinalIgnoreCase);
         RefreshRows(pin => Shows(pin) || pin.Items?.Any(Shows) == true);
     }
 

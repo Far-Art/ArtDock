@@ -66,6 +66,13 @@ public sealed partial class DockWindow : Window
     private AutoHideController? _autoHide;
     private BackdropWindow? _backdrop;
     private RecycleBinWatch? _binWatch;
+    private AssociationWatch? _associationWatch;
+
+    /// <summary>
+    /// Gathers a burst of association changes into one redraw: an app installed, or a default
+    /// chosen, can announce several in a row.
+    /// </summary>
+    private readonly DispatcherTimer _associationsSettle = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly MenuHost _menus;
     private readonly ForegroundApp _foreground = new();
 
@@ -121,6 +128,9 @@ public sealed partial class DockWindow : Window
     /// What the shell posts to this window when the Recycle Bin's icon may have changed.
     /// </summary>
     private const int WM_RECYCLEBINICON = NativeMethods.WM_APP + 1;
+
+    /// <summary>Posted by <see cref="AssociationWatch"/> when file associations change.</summary>
+    private const int WM_ASSOCIATIONSCHANGED = NativeMethods.WM_APP + 2;
 
     /// <summary>
     /// The settings currently in force, which is not the same as the settings on disk.
@@ -251,6 +261,8 @@ public sealed partial class DockWindow : Window
             _runningApps.Dispose();
             _backdrop?.Dispose();
             _binWatch?.Dispose();
+            _associationWatch?.Dispose();
+            _associationsSettle.Stop();
             _frontWatch.Stop();
             UnhookForeground();
         };
@@ -389,6 +401,10 @@ public sealed partial class DockWindow : Window
         // Before the first ApplySettings, which is where the bin's icon is first read: a
         // change landing between the two is then either in that read or announced after it.
         _binWatch = RecycleBinWatch.Start(source.Handle, WM_RECYCLEBINICON);
+
+        // A default app changed in Settings changes the icons of its files.
+        _associationWatch = AssociationWatch.Start(source.Handle, WM_ASSOCIATIONSCHANGED);
+        _associationsSettle.Tick += (_, _) => RedrawAfterAssociationsChanged();
 
         // Against this window, which is where WM_HOTKEY arrives; registered by ApplySettings.
         _hotkeys = new HotkeyRegistry(source.Handle);
@@ -1405,10 +1421,37 @@ public sealed partial class DockWindow : Window
 
                 handled = true;
                 break;
+
+            case WM_ASSOCIATIONSCHANGED:
+                AssociationWatch.Take(wParam, lParam);
+                _associationsSettle.Stop();
+                _associationsSettle.Start();
+                handled = true;
+                break;
         }
 
         return 0;
     }
+
+    /// <summary>
+    /// Draws every item again once file associations have changed — a default app chosen in
+    /// Settings gives its files that app's icon — forgetting what was read for the old ones.
+    /// </summary>
+    /// <remarks>
+    /// The items are rebuilt from the settings in force (<see cref="_applied"/>), never the stored
+    /// ones, so a settings dialog previewing something keeps its preview.
+    /// </remarks>
+    private void RedrawAfterAssociationsChanged()
+    {
+        _associationsSettle.Stop();
+        PinnedAppsService.ForgetAssociations();
+        _itemsSignature = null;
+        ApplySettings(_applied);
+        AssociationsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Raised once the dock has drawn its items again after file associations changed.</summary>
+    public event EventHandler? AssociationsChanged;
 
     /// <summary>
     /// Redraws the Recycle Bin with the icon the shell has for it now.

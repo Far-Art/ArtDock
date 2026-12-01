@@ -1128,6 +1128,22 @@ public sealed class PinnedAppsService
     }
 
     /// <summary>
+    /// Forgets what depends on which app opens which type of file — icons, the types' icons,
+    /// Windows' thumbnails, what each type has and opens with — once associations have changed,
+    /// so a default app chosen in Settings shows on the dock. Pages the dock drew from files
+    /// themselves are kept: nothing about them has changed.
+    /// </summary>
+    public static void ForgetAssociations()
+    {
+        IconCache.Clear();
+        BadgeCache.Clear();
+        ThumbnailCache.Clear();
+        ThumbnailTypes.Clear();
+        RunAsTypes.Clear();
+        HandlerCache.Clear();
+    }
+
+    /// <summary>
     /// Loads an icon from a file the user picked.
     /// </summary>
     /// <remarks>
