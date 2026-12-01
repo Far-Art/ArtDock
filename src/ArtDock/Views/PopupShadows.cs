@@ -19,9 +19,9 @@ namespace ArtDock.Views;
 /// is no part of. So the shadow is drawn and then clipped to the border: what shows of it is
 /// what lies in the corners outside the rounding, and behind the translucent rim, cut square.
 /// The same theme's submenus, with the same shadow, do not have the fault: they inset the
-/// border in its popup and pull the popup back by the inset. This does that for every combo
-/// box and every tooltip in the app, with the room read from the shadow itself, so a theme
-/// that changes its shadow is still fitted.
+/// border in its popup and pull the popup back by the inset. This gives the same room to every
+/// combo box and every tooltip in the app, read from the shadow itself, so a theme that changes
+/// its shadow is still fitted.
 /// </para>
 /// <para>
 /// The two are placed differently, so they are fitted differently. A list is placed against
@@ -104,16 +104,15 @@ public static class PopupShadows
     /// half.
     /// </para>
     /// <para>
-    /// The popup is placed by its <see cref="Popup.PlacementRectangle"/> rather than its
-    /// offsets, because the offsets are the same whichever way it opens. A list with too little
-    /// room below opens above the box instead, and with the shadow's room at the bottom of its
-    /// window, an offset that puts it under the box leaves a gap the depth of that room when it
-    /// opens above. The rectangle has two edges to give: its bottom is where the popup's top
-    /// goes when it opens below, and its top where the popup's bottom goes when it opens above
-    /// — which is lower than the box's top by the shadow's room. And it is wider than the box by
-    /// that room at each end, so that the list lines up with the box whichever end the popup is
-    /// aligned to, which is the right one when menus drop to the left, and the left one in a
-    /// right-to-left language.
+    /// The popup needs no moving for the room: WPF places a popup by its child's own bounds,
+    /// inside the child's margin, not by its window — measured, at either end and either way
+    /// up. What it does need is a <see cref="Popup.PlacementRectangle"/> for the theme's gap.
+    /// The theme gives it as a vertical offset, which moves the list down whichever way it
+    /// opens: under the box that is the gap, but over it, with too little room below, it puts
+    /// the list's foot a pixel into the box. The rectangle is the box with the gap's height
+    /// taken from its top and added to its height, so its top is where the list's foot goes
+    /// over the box, and its bottom where the list's top goes under it, each moved by the
+    /// offset to the gap's distance from the box.
     /// </para>
     /// </remarks>
     public static void FitDropDown(ComboBox box)
@@ -131,27 +130,20 @@ public static class PopupShadows
             return;
         }
 
-        // The same at both ends, so the rectangle is the same seen from either.
+        // The same at both ends, so a right-to-left list has the same room as any other.
         var reach = Reach(shadow);
         var side = Math.Max(reach.Left, reach.Right);
-        var below = reach.Bottom;
 
-        // The theme's gap between box and list, kept whichever way the list opens. The popup
-        // moves the rectangle down by it, which the rectangle's top allows for.
+        // The theme's gap between box and list, kept whichever way the list opens.
         var gap = popup.VerticalOffset;
         var width = target.ActualWidth;
         var height = target.ActualHeight;
 
-        // The rectangle cannot be turned inside out: on a box shorter than the room under
-        // the list, the room gives way, and the shadow is cut off at the bottom as before.
-        below = Math.Min(below, height + 2 * gap);
-
         // The popup was at least as wide as the box; the list now has to be, inside it.
-        list.Margin = new Thickness(side, 0, side, below);
+        list.Margin = new Thickness(side, 0, side, reach.Bottom);
         list.MinWidth = width;
 
-        popup.PlacementRectangle = new Rect(
-            -side, below - 2 * gap, width + 2 * side, height + 2 * gap - below);
+        popup.PlacementRectangle = new Rect(0, -2 * gap, width, height + 2 * gap);
     }
 
     // ---------------------------------------------------------------- tooltips

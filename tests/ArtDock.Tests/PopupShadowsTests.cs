@@ -16,10 +16,11 @@ namespace ArtDock.Tests;
 /// It works on the theme's own templates, so a test for each holds the template to what it
 /// relies on: a theme that stops matching is left alone rather than broken, which would bring
 /// the clipped shadow back without a sound. The rest hold a list to where the theme put it
-/// before — the room is all outside the list, and the popup moves to make up for it, whichever
-/// way it opens — and a tooltip to the place WPF gave it, with the room round it held to the
-/// display. A tooltip's window cannot be opened without putting it on a screen, so what is
-/// tested of it is the arithmetic done on the place WPF read back.
+/// before — the room is all outside the list, which WPF places by its own bounds inside that
+/// room, whichever way it opens — and a tooltip to the place WPF gave it, with the room round it
+/// held to the display. A popup's window cannot be opened without putting it on a screen, so
+/// what is tested of either is the arithmetic: for a list, the rectangle its own edges are put
+/// against, and for a tooltip, what is done on the place WPF read back.
 /// </remarks>
 public class PopupShadowsTests
 {
@@ -174,6 +175,10 @@ public class PopupShadowsTests
         Assert.Equal(0, list.Margin.Top);
     });
 
+    // WPF puts the popup's child, not its window, against the rectangle: the list's own edges,
+    // inside the room its margin makes. Measured on an open list, at either end and either way
+    // up; the room around the list is not counted again here.
+
     [Fact]
     public void OpeningBelow_TheListStillStartsUnderTheBox_AtTheThemesGap() => OnStaThread(() =>
     {
@@ -182,29 +187,24 @@ public class PopupShadowsTests
         PopupShadows.FitDropDown(box);
 
         var popup = PopupOf(box);
-        var list = ListOf(box);
 
-        // Below, the popup's top is put at the rectangle's bottom, moved by the offsets.
-        var popupTop = popup.PlacementRectangle.Bottom + popup.VerticalOffset;
-
-        Assert.Equal(BoxHeight + gap, popupTop + list.Margin.Top, 6);
+        // Below, the list's top is put at the rectangle's bottom, moved by the offsets.
+        Assert.Equal(BoxHeight + gap, popup.PlacementRectangle.Bottom + popup.VerticalOffset, 6);
+        Assert.Equal(0, ListOf(box).Margin.Top);
     });
 
     [Fact]
-    public void OpeningAbove_TheListEndsOverTheBox_AtTheSameGap_WithItsShadowOverTheBox() => OnStaThread(() =>
+    public void OpeningAbove_TheListEndsOverTheBox_AtTheSameGap() => OnStaThread(() =>
     {
         var box = Box();
         var gap = PopupOf(box).VerticalOffset;
         PopupShadows.FitDropDown(box);
 
         var popup = PopupOf(box);
-        var list = ListOf(box);
 
-        // Above, the popup's bottom is put at the rectangle's top, moved by the same offsets —
+        // Above, the list's foot is put at the rectangle's top, moved by the same offsets —
         // which is why they could not do this on their own.
-        var popupBottom = popup.PlacementRectangle.Top + popup.VerticalOffset;
-
-        Assert.Equal(-gap, popupBottom - list.Margin.Bottom, 6);
+        Assert.Equal(-gap, popup.PlacementRectangle.Top + popup.VerticalOffset, 6);
     });
 
     [Fact]
@@ -214,38 +214,32 @@ public class PopupShadowsTests
         PopupShadows.FitDropDown(box);
 
         var popup = PopupOf(box);
-        var list = ListOf(box);
         var rect = popup.PlacementRectangle;
 
         // Aligned at the start, as usual; at the end when menus drop to the left, or in a
-        // right-to-left language seen from the screen.
-        Assert.Equal(0, rect.Left + popup.HorizontalOffset + list.Margin.Left, 6);
-        Assert.Equal(BoxWidth, rect.Right + popup.HorizontalOffset - list.Margin.Right, 6);
+        // right-to-left language seen from the screen. Widening the rectangle by the room, as
+        // this once did, put the list that far to the side of its box.
+        Assert.Equal(0, rect.Left + popup.HorizontalOffset, 6);
+        Assert.Equal(BoxWidth, rect.Right + popup.HorizontalOffset, 6);
 
         // And at least as wide as the box, as the theme made the popup before the room was
         // inside it.
-        Assert.Equal(BoxWidth, list.MinWidth);
+        Assert.Equal(BoxWidth, ListOf(box).MinWidth);
     });
 
     [Fact]
-    public void AShadowDeeperThanTheBoxIsTall_StillOpensRight_ByGivingUpSomeOfTheRoom() => OnStaThread(() =>
+    public void AShadowDeeperThanTheBoxIsTall_GetsAllItsRoom_AndTheListStaysPut() => OnStaThread(() =>
     {
         var box = Box();
         var gap = PopupOf(box).VerticalOffset;
 
-        // Room for this one would turn the placement rectangle inside out.
         ListOf(box).Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 6, Direction = 270 };
         PopupShadows.FitDropDown(box);
 
         var popup = PopupOf(box);
-        var list = ListOf(box);
 
-        Assert.True(popup.PlacementRectangle.Height >= 0);
-        Assert.Equal(BoxHeight + (2 * gap), list.Margin.Bottom, 6);
-
-        // Still under the box when below, and over it when above.
-        Assert.Equal(BoxHeight + gap, popup.PlacementRectangle.Bottom + popup.VerticalOffset, 6);
-        Assert.Equal(-gap, popup.PlacementRectangle.Top + popup.VerticalOffset - list.Margin.Bottom, 6);
+        Assert.Equal(46, ListOf(box).Margin.Bottom, 6);
+        Assert.Equal(new Rect(0, -2 * gap, BoxWidth, BoxHeight + (2 * gap)), popup.PlacementRectangle);
     });
 
     [Fact]
