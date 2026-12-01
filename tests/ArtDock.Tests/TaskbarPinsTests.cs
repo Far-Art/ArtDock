@@ -111,6 +111,48 @@ public class TaskbarPinsTests
     }
 
     [Fact]
+    public void FindAll_OffersOpenApps_AfterThePins_Unpinned()
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        using var app = new TempProgram();
+
+        var found = TaskbarPins.FindAll(
+            [], [new ShellIdList.Item(windows, null)], [(app.Path, null)]);
+
+        Assert.Equal(2, found.Count);
+        Assert.True(found[0].Pinned);
+        Assert.Equal(app.Path, found[1].Pin.TargetPath, ignoreCase: true);
+        Assert.False(found[1].Pinned);
+        Assert.False(found[1].OnDock);
+    }
+
+    [Fact]
+    public void FindAll_ListsAnOpenApp_Once_AndSaysWhenTheDockHasIt()
+    {
+        using var app = new TempProgram();
+        var onDock = new PinnedAppSetting { Id = "a", TargetPath = app.Path };
+
+        // Two windows of one program, under two app IDs, and pinned to the taskbar too.
+        var found = TaskbarPins.FindAll(
+            [onDock], [new ShellIdList.Item(app.Path, null)], [(app.Path, null), (app.Path, "Tool.Window")]);
+
+        var only = Assert.Single(found);
+        Assert.True(only.Pinned);
+        Assert.True(only.OnDock);
+    }
+
+    [Fact]
+    public void FindAll_LeavesOut_TheDockItself_AndAStoreAppsHostWithoutItsApp()
+    {
+        var host = Path.Combine(Environment.SystemDirectory, "ApplicationFrameHost.exe");
+
+        var found = TaskbarPins.FindAll(
+            [], [], [(Environment.ProcessPath!, null), (host, null)]);
+
+        Assert.Empty(found);
+    }
+
+    [Fact]
     public void IntoNewDock_PutsTheAppsBeforeTheRecycleBin_BehindASeparatorOfTheirOwn()
     {
         var defaults = DockPresets.CreateDefaults();
@@ -140,6 +182,22 @@ public class TaskbarPinsTests
 
         Assert.Equal(["a", "b"], TaskbarPins.IntoNewDock(pins, found).Select(pin => pin.Id));
         Assert.Equal(["a"], TaskbarPins.IntoNewDock(pins, []).Select(pin => pin.Id));
+    }
+
+    /// <summary>A program of no one's, in a folder of its own: no Start menu shortcut opens it.</summary>
+    private sealed class TempProgram : IDisposable
+    {
+        private readonly string _folder = Directory.CreateTempSubdirectory("ArtDockTests").FullName;
+
+        public TempProgram()
+        {
+            Path = System.IO.Path.Combine(_folder, "Tool.exe");
+            File.WriteAllBytes(Path, []);
+        }
+
+        public string Path { get; }
+
+        public void Dispose() => Directory.Delete(_folder, recursive: true);
     }
 
     /// <summary>A <c>Favorites</c> value as the taskbar writes it, around these ID lists.</summary>

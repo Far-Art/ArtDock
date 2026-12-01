@@ -6,8 +6,8 @@
     FlowDirection="{DynamicResource Language.FlowDirection}"
     Language="{DynamicResource Language.Tag}"
     Icon="/Assets/ArtDock.ico"
-    Width="460"
-    Height="520"
+    Width="552"
+    Height="780"
     MinWidth="360"
     MinHeight="320"
     ResizeMode="CanResize"
@@ -26,10 +26,47 @@
         </Style>
 
         <Style TargetType="TextBlock" BasedOn="{StaticResource TextBase}" />
+
+        <!-- A section's heading: Pinned, or Open. -->
+        <Style x:Key="SectionHeading" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="Margin" Value="0,6,0,4" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+
+        <!-- One checkbox for each app. One the dock has already is greyed and unticked, and
+             says so. -->
+        <DataTemplate x:Key="AppRow">
+            <CheckBox
+                Margin="0,2"
+                MinWidth="0"
+                AutomationProperties.Name="{Binding Label}"
+                AutomationProperties.HelpText="{Binding Note}"
+                IsChecked="{Binding IsChecked}"
+                IsEnabled="{Binding IsAvailable}">
+                <StackPanel Orientation="Horizontal">
+                    <Image
+                        Width="20"
+                        Height="20"
+                        Margin="0,0,10,0"
+                        VerticalAlignment="Center"
+                        RenderOptions.BitmapScalingMode="HighQuality"
+                        Source="{Binding Icon}" />
+                    <TextBlock VerticalAlignment="Center" Text="{Binding Label}" />
+                    <TextBlock
+                        Margin="10,0,0,0"
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Text="{Binding Note}" />
+                </StackPanel>
+            </CheckBox>
+        </DataTemplate>
     </Window.Resources>
 
     <Grid Margin="24,20,24,20">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -49,67 +86,75 @@
             Text="{DynamicResource TaskbarPick.Detail}"
             TextWrapping="Wrap" />
 
-        <!-- One checkbox for each app on the taskbar, in its order, ticked. One the dock has
-             already is greyed and unticked, and says so. -->
-        <Border
+        <!-- Ticks every app that can be added, or none: part-ticked while some are. -->
+        <CheckBox
+            x:Name="AllBox"
             Grid.Row="2"
+            Margin="9,0,0,8"
+            MinWidth="0"
+            Content="{DynamicResource TaskbarPick.All}" />
+
+        <!-- The taskbar's pins in its order, then the apps open on it without a pin, each list
+             under its own heading. -->
+        <Border
+            Grid.Row="3"
             Padding="8,4"
             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="6">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <ItemsControl x:Name="PinList" AutomationProperties.Name="{DynamicResource TaskbarPick.Heading}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <CheckBox
-                                Margin="0,2"
-                                MinWidth="0"
-                                AutomationProperties.Name="{Binding Label}"
-                                AutomationProperties.HelpText="{Binding Note}"
-                                IsChecked="{Binding IsChecked}"
-                                IsEnabled="{Binding IsAvailable}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Image
-                                        Width="20"
-                                        Height="20"
-                                        Margin="0,0,10,0"
-                                        VerticalAlignment="Center"
-                                        RenderOptions.BitmapScalingMode="HighQuality"
-                                        Source="{Binding Icon}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{Binding Label}" />
-                                    <TextBlock
-                                        Margin="10,0,0,0"
-                                        VerticalAlignment="Center"
-                                        FontSize="12"
-                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                        Text="{Binding Note}" />
-                                </StackPanel>
-                            </CheckBox>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <StackPanel>
+                    <StackPanel x:Name="PinnedSection">
+                        <TextBlock Style="{StaticResource SectionHeading}" Text="{DynamicResource TaskbarPick.Pinned}" />
+                        <ItemsControl
+                            x:Name="PinnedList"
+                            AutomationProperties.Name="{DynamicResource TaskbarPick.Pinned}"
+                            ItemTemplate="{StaticResource AppRow}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="OpenSection" Margin="0,8,0,0">
+                        <TextBlock Style="{StaticResource SectionHeading}" Text="{DynamicResource TaskbarPick.Open}" />
+                        <ItemsControl
+                            x:Name="OpenList"
+                            AutomationProperties.Name="{DynamicResource TaskbarPick.Open}"
+                            ItemTemplate="{StaticResource AppRow}" />
+                    </StackPanel>
+                </StackPanel>
             </ScrollViewer>
         </Border>
 
-        <!-- Cancel first and the act on the right, as in the other dialogs. -->
-        <StackPanel
-            Grid.Row="3"
-            Margin="0,20,0,0"
-            HorizontalAlignment="Right"
-            Orientation="Horizontal">
-            <Button
-                x:Name="CancelButton"
-                Margin="0,0,8,0"
-                MinWidth="96"
-                Content="{DynamicResource Common.Cancel}"
-                IsCancel="True" />
-            <Button
-                x:Name="AddButton"
-                MinWidth="96"
-                Content="{DynamicResource TaskbarPick.Add}"
-                IsDefault="True"
-                Style="{DynamicResource AccentButtonStyle}" />
-        </StackPanel>
+        <Grid Grid.Row="4" Margin="0,20,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- How many apps Add will put on the dock, on the left of the buttons. -->
+            <TextBlock
+                x:Name="CountText"
+                Margin="0,0,12,0"
+                VerticalAlignment="Center"
+                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                TextTrimming="CharacterEllipsis" />
+
+            <!-- Cancel first and the act on the right, as in the other dialogs. -->
+            <StackPanel
+                Grid.Column="1"
+                Orientation="Horizontal">
+                <Button
+                    x:Name="CancelButton"
+                    Margin="0,0,8,0"
+                    MinWidth="96"
+                    Content="{DynamicResource Common.Cancel}"
+                    IsCancel="True" />
+                <Button
+                    x:Name="AddButton"
+                    MinWidth="96"
+                    Content="{DynamicResource TaskbarPick.Add}"
+                    IsDefault="True"
+                    Style="{DynamicResource AccentButtonStyle}" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

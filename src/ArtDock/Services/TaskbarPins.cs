@@ -11,12 +11,12 @@ namespace ArtDock.Services;
 /// <param name="OnTaskbar">How many pins the taskbar has that the dock could open.</param>
 public sealed record TaskbarImport(IReadOnlyList<PinnedAppSetting> Pins, int OnTaskbar);
 
-/// <summary>One of the taskbar's pins, and whether the dock has it already.</summary>
-public sealed record TaskbarPin(PinnedAppSetting Pin, bool OnDock);
+/// <summary>One of the taskbar's apps, whether the dock has it already, and whether the taskbar pins it or only shows it open.</summary>
+public sealed record TaskbarPin(PinnedAppSetting Pin, bool OnDock, bool Pinned = true);
 
 /// <summary>
-/// Pins for what is pinned to Windows' taskbar: the Items page's <em>Add from taskbar</em>, and
-/// the question a new dock asks at its first run.
+/// Pins for what is on Windows' taskbar: <em>Add from taskbar</em>, which offers its open apps
+/// as well, and the question a new dock asks at its first run.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -83,43 +83,108 @@ public static class TaskbarPins
     }
 
     /// <summary>
-    /// Every one of the taskbar's pins, in its order, each saying whether <paramref name="existing"/>
-    /// has it already — for the Items page's list to tick from. One the taskbar has twice is
-    /// listed once.
+    /// Every one of the taskbar's pins, in its order, then the apps it shows open without pinning
+    /// them, each saying whether <paramref name="existing"/> has it already — for the list of
+    /// <em>Add from taskbar</em> to tick from. An app the taskbar has twice is listed once.
     /// </summary>
     /// <remarks>On an STA thread, as <see cref="Find"/>.</remarks>
-    public static List<TaskbarPin> FindAll(IEnumerable<PinnedAppSetting> existing)
-    {
-        var items = TaskbarFavorites.Read();
-        if (items.Count == 0)
-        {
-            return [];
-        }
+    public static List<TaskbarPin> FindAll(IEnumerable<PinnedAppSetting> existing) =>
+        FindAll(existing, TaskbarFavorites.Read(), RunningAppsService.OpenApps());
 
+    /// <summary><see cref="FindAll(IEnumerable{PinnedAppSetting})"/>, with the taskbar's pins and open apps given.</summary>
+    public static List<TaskbarPin> FindAll(
+        IEnumerable<PinnedAppSetting> existing,
+        IEnumerable<ShellIdList.Item> pinned,
+        IEnumerable<(string Path, string? AppId)> open)
+    {
         var start = new Lazy<IReadOnlyList<StartShortcut>>(StartShortcuts);
         var have = new HashSet<string>(
             existing.Select(KeyOf).OfType<string>(), StringComparer.OrdinalIgnoreCase);
         var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var found = new List<TaskbarPin>();
-        foreach (var item in items)
+        void List(PinnedAppSetting? pin, bool pinned)
         {
-            if (Pin(item, start) is not { } pin)
+            if (pin is null)
             {
-                continue;
+                return;
             }
 
             var key = KeyOf(pin);
             if (key is not null && !listed.Add(key))
             {
-                continue;
+                return;
             }
 
-            found.Add(new TaskbarPin(pin, key is not null && have.Contains(key)));
+            found.Add(new TaskbarPin(pin, key is not null && have.Contains(key), pinned));
+        }
+
+        foreach (var item in pinned)
+        {
+            List(Pin(item, start), pinned: true);
+        }
+
+        // After the pins, as the taskbar puts them.
+        foreach (var (path, appId) in open)
+        {
+            List(OpenPin(path, appId, start), pinned: false);
         }
 
         return found;
     }
+
+    /// <summary>
+    /// A pin for an app with a window open: a Store app by its app ID, a program by the Start
+    /// menu's shortcut to it where there is one, as the taskbar's own pins are — or null for one
+    /// that is not an app to pin, the dock itself among them.
+    /// </summary>
+    private static PinnedAppSetting? OpenPin(string path, string? appId, Lazy<IReadOnlyList<StartShortcut>> start)
+    {
+        if (string.Equals(path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (IsFileExplorer(path, appId) && DockPresets.Create("explorer") is { } explorer)
+        {
+            explorer.Label = Localization.Localizer.Get("Preset.FileExplorer");
+            return explorer;
+        }
+
+        // A packaged app's ID is its package's family name, '!', and the app's own.
+        if (appId is { } aumid && aumid.Contains('!') && IsAppId(aumid))
+        {
+            var label = DockPresets.PresetLabel(null, aumid) ?? ShellNames.DisplayName($@"shell:AppsFolder\{aumid}");
+            return label is null ? null : new PinnedAppSetting
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Label = label,
+                Aumid = aumid
+            };
+        }
+
+        // The host a Store app's frame belongs to, for a frame that did not say whose it is.
+        if (IsAppHost(path))
+        {
+            return null;
+        }
+
+        if (Equivalent(path, appId, start.Value) is { } link)
+        {
+            return new PinnedAppSetting
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Label = Path.GetFileNameWithoutExtension(link),
+                TargetPath = link
+            };
+        }
+
+        return PinnedAppsService.CreatePin(path);
+    }
+
+    /// <summary>Whether a program is the host that Store apps' windows belong to.</summary>
+    private static bool IsAppHost(string path) =>
+        Path.GetFileName(path).Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// A new dock's pins with the taskbar's added: after the places, set off by a separator of

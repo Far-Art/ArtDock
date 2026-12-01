@@ -2038,6 +2038,14 @@ public sealed partial class DockWindow : Window
                 add.Items.Add(MenuHost.Item(
                     preset.Label, MenuIcons.For(preset), () => AddPreset(key, insertAt)));
             }
+
+            // With the other entries that ask what to add: Browse and the searches.
+            if (group.Any(preset => DockPresets.Asks(preset.Key)))
+            {
+                add.Items.Add(MenuHost.Item(
+                    Localizer.Get("Settings.Items.AddFromTaskbar"), MenuGlyph.Taskbar,
+                    () => AddFromTaskbar(insertAt)));
+            }
         }
 
         menu.Items.Add(add);
@@ -2127,6 +2135,47 @@ public sealed partial class DockWindow : Window
             _ => DockPresets.Create(key) is { } preset ? [preset] : []
         };
 
+        AddPins(pins, index);
+    }
+
+    /// <summary>
+    /// Offers what is pinned to Windows' taskbar, each ticked, and adds the ones left ticked —
+    /// or says there is nothing to offer. The taskbar keeps its pins: see <see cref="TaskbarPins"/>.
+    /// </summary>
+    /// <remarks>Centred on the screen, as <see cref="SearchForPins"/> is, and for the same reason.</remarks>
+    private void AddFromTaskbar(int index)
+    {
+        var found = TaskbarPins.FindAll(_applied.EveryPin());
+        if (found.Count == 0)
+        {
+            MessageBox.Show(
+                Localizer.Get("Settings.Items.AddFromTaskbar.None"),
+                "ArtDock", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var pick = new TaskbarPickWindow(found, _iconSet, tickPinned: false)
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen
+        };
+
+        HoldRevealed(true);
+        IReadOnlyList<PinnedAppSetting> chosen;
+        try
+        {
+            chosen = pick.ShowDialog() == true ? pick.Chosen : [];
+        }
+        finally
+        {
+            HoldRevealed(false);
+        }
+
+        AddPins(chosen, index);
+    }
+
+    /// <summary>Puts new pins on the dock at an index — all of them, or none if they do not fit.</summary>
+    private void AddPins(IReadOnlyList<PinnedAppSetting> pins, int index)
+    {
         if (pins.Count == 0)
         {
             return;

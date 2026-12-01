@@ -453,6 +453,18 @@ public sealed class RunningAppsService : IDisposable
     public static IReadOnlyList<string> WithWindows() =>
         [.. Census().Select(window => window.Path).Distinct(StringComparer.OrdinalIgnoreCase)];
 
+    /// <summary>
+    /// The apps that have a window open right now, front to back: each one's program, and its
+    /// app ID if it has one. An app with several windows is listed once.
+    /// </summary>
+    /// <remarks>Taken afresh, as <see cref="WithWindows"/> is: for the <em>Add from taskbar</em> list.</remarks>
+    public static IReadOnlyList<(string Path, string? AppId)> OpenApps() =>
+    [
+        .. Census()
+            .DistinctBy(window => window.AppId ?? window.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(window => (window.Path, window.AppId))
+    ];
+
     /// <summary>Every open window a user would call one, front to back.</summary>
     private static List<CensusWindow> Census()
     {
