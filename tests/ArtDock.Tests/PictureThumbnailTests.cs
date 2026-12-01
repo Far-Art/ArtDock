@@ -11,8 +11,9 @@ using ArtDock.Services;
 namespace ArtDock.Tests;
 
 /// <summary>
-/// Covers a pinned picture being drawn as itself: its thumbnail by default, its icon on
-/// request, and the dock fitting it rather than squashing it into a square.
+/// Covers a pinned file being drawn by its contents — a picture as itself, a video by a frame:
+/// its thumbnail by default, its icon on request, and the dock fitting it rather than squashing
+/// it into a square.
 /// </summary>
 /// <remarks>
 /// The thumbnails are real ones, from the shell, of pictures written for the test — a solid
@@ -153,25 +154,80 @@ public sealed class PictureThumbnailTests : IDisposable
         Assert.Equal(picture, ShellIcons.IsPictureType(extension));
 
     [Theory]
+    [InlineData(".mp4", true)]
+    [InlineData(".mkv", true)]
+    [InlineData(".png", true)]
+    [InlineData(".txt", false)]
+    [InlineData(".exe", false)]
+    [InlineData("", false)]
+    public void AThumbnailHandler_IsWhatWindowsHasRegistered(string extension, bool handled) =>
+        Assert.Equal(handled, ShellIcons.HasThumbnailHandler(extension));
+
+    [Theory]
     [InlineData(@"C:\Photos\beach.png", true)]
     [InlineData(@"\\server\share\beach.jpg", true)]
+    [InlineData(@"C:\Videos\holiday.mp4", true)]
     [InlineData("https://example.com/beach.png", false)]
     [InlineData("beach.png", false)]
     [InlineData(@"C:\Windows\notepad.exe", false)]
+    [InlineData(@"C:\Notes\list.txt", false)]
+    [InlineData(@"C:\Links\Photos.lnk", false)]
     [InlineData(null, false)]
-    public void OnlyAPictureOnDisk_HasAThumbnailToShow(string? target, bool picture)
+    public void OnlyAFileOnDiskWindowsCanShow_HasAThumbnailToShow(string? target, bool shown)
     {
         // A web address can end in .png as well, and asking the shell for its thumbnail
-        // would be a download on the thread that draws the dock.
-        Assert.Equal(picture, PinnedAppsService.OpensPicture(target));
+        // would be a download on the thread that draws the dock. A shortcut has a handler, but
+        // stands for what it starts.
+        Assert.Equal(shown, PinnedAppsService.HasThumbnail(target));
     }
+
+    /// <summary>
+    /// A video is drawn by one of its frames, in the video's shape, and never more than twice the
+    /// size the dock asks for — the shell hands back whole a video it has not seen before.
+    /// </summary>
+    /// <remarks>
+    /// The video is one Windows 11 ships, copied under a new name so it is not yet in the
+    /// thumbnail cache.
+    /// </remarks>
+    [Fact]
+    public void APinnedVideo_IsDrawnByItsContents() => OnStaThread(() =>
+    {
+        var shipped = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            @"SystemApps\Microsoft.Windows.CloudExperienceHost_cw5n1h2txyewy\media\oobe-intro.mp4");
+        Assert.True(File.Exists(shipped), $"the video this test reads is not on this machine: {shipped}");
+
+        var path = Path.Combine(_folder, $"clip-{Guid.NewGuid():N}.mp4");
+        File.Copy(shipped, path);
+
+        var icon = ThumbnailWait.IconOnceMade(Pin(path));
+
+        Assert.NotNull(icon);
+        var bitmap = (BitmapSource)icon;
+        Assert.True(bitmap.PixelWidth > bitmap.PixelHeight * 1.2, $"a 3:2 video came back {bitmap.PixelWidth}×{bitmap.PixelHeight}");
+        // The dock asks for 128.
+        Assert.True(bitmap.PixelWidth <= 256, $"the thumbnail came back {bitmap.PixelWidth} wide");
+    });
+
+    [Fact]
+    public void AFolderNamedLikeAPicture_KeepsTheFoldersIcon() => OnStaThread(() =>
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "album.png")).FullName;
+        Picture(Path.Combine("album.png", "inside.png"), Red);
+
+        Assert.Null(PinnedAppsService.ThumbnailFor(Pin(folder)));
+
+        var icon = PinnedAppsService.LoadIcon(Pin(folder));
+        Assert.NotNull(icon);
+        Assert.Equal(icon.Width, icon.Height, 3);
+    });
 
     [Theory]
     [InlineData("landscape.png")]
     [InlineData("landscape.jpg")]
     public void APinnedPicture_IsDrawnAsItself(string name) => OnStaThread(() =>
     {
-        var icon = PinnedAppsService.LoadIcon(Pin(Picture(name, Red)));
+        var icon = ThumbnailWait.IconOnceMade(Pin(Picture(name, Red)));
 
         Assert.NotNull(icon);
         Assert.True(IsRed(icon), $"the middle of the image is {PixelAt(icon)}, not the picture's red");
@@ -192,7 +248,7 @@ public sealed class PictureThumbnailTests : IDisposable
     [InlineData("upright.jpg")]
     public void APinnedPicture_IsTheRightWayUp(string name) => OnStaThread(() =>
     {
-        var icon = PinnedAppsService.LoadIcon(Pin(Picture(name, Red, bottom: Blue)));
+        var icon = ThumbnailWait.IconOnceMade(Pin(Picture(name, Red, bottom: Blue)));
 
         Assert.NotNull(icon);
         Assert.True(IsRed(icon, down: 0.25), $"the top of the image is {PixelAt(icon, down: 0.25)}, not red");
@@ -225,12 +281,12 @@ public sealed class PictureThumbnailTests : IDisposable
         // The thumbnail is of the file's contents, which change under a pin in a way an
         // application's icon does not.
         var path = Picture("edited.png", Red);
-        Assert.True(IsRed(PinnedAppsService.LoadIcon(Pin(path))!));
+        Assert.True(IsRed(ThumbnailWait.IconOnceMade(Pin(path))!));
 
         Picture("edited.png", Blue);
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
 
-        var again = PinnedAppsService.LoadIcon(Pin(path));
+        var again = ThumbnailWait.IconOnceMade(Pin(path));
         Assert.NotNull(again);
         Assert.True(IsBlue(again), $"the middle of the image is {PixelAt(again)}: the old thumbnail was kept");
     });

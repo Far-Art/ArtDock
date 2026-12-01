@@ -456,7 +456,7 @@
     "EditItem.UseOwnIcon": "Use the default icon",
     "EditItem.UsingOwnIcon": "Using the default icon",
     "EditItem.UsingSetIcon": "From the {0} icon set",
-    "EditItem.UsingThumbnail": "Showing the picture itself",
+    "EditItem.UsingThumbnail": "Showing a thumbnail of the file",
     "EditItem.UseIconNotThumbnail": "Use the file's icon instead of a thumbnail",
     "EditItem.Opens": "Opens",
     "EditItem.Opens.Hint": "A program, a shortcut, a folder or a web address — whatever Explorer would open.",

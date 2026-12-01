@@ -55,24 +55,68 @@ public sealed class PinnedAppsService
 
     /// <summary>
     /// The app and the program that open each type of file, keyed by its extension: see
-    /// <see cref="DocumentTarget"/>. A registry read, so asked once, as <see cref="PictureTypes"/> is.
+    /// <see cref="DocumentTarget"/>. A registry read, so asked once, as <see cref="ThumbnailTypes"/> is.
     /// </summary>
     private static readonly ConcurrentDictionary<string, (string? AppId, string? Program)> HandlerCache =
         new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Pictures' thumbnails, keyed by the file's path, with when the file was written.
+    /// Files' thumbnails, keyed by the file's path, with when the file was written.
     /// </summary>
     /// <remarks>
     /// Apart from <see cref="IconCache"/> because a thumbnail is of the file's contents, which
-    /// change under a pin in a way an application's icon does not: a picture being worked on
+    /// change under a pin in a way an application's icon does not: a file being worked on
     /// is re-read the next time the dock rebuilds its items, rather than never.
     /// </remarks>
     private static readonly Dictionary<string, (DateTime Written, ImageSource? Image)> ThumbnailCache =
         new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Whether Windows counts an extension as a picture — a registry read, so asked once.</summary>
-    private static readonly Dictionary<string, bool> PictureTypes = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Who can show a type of file by its contents, if anyone — a registry read, so asked once.</summary>
+    private static readonly Dictionary<string, ThumbnailSource> ThumbnailTypes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Who draws a type of file's thumbnail.</summary>
+    private enum ThumbnailSource
+    {
+        /// <summary>Nobody: it is shown by its icon.</summary>
+        None,
+
+        /// <summary>Windows, by a thumbnail handler or as a picture: asked as the dock draws.</summary>
+        Shell,
+
+        /// <summary>The dock (<see cref="DrawnThumbnails"/>), on a thread of its own.</summary>
+        Dock
+    }
+
+    /// <summary>
+    /// The thumbnails made off the dock's thread — by the dock, or by Windows where it had none
+    /// made — keyed by the file's path, with when the file was written; written by that thread.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, (DateTime Written, ImageSource? Image)> DrawnCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The icon of each type of file shown over its thumbnails, keyed by its extension.</summary>
+    private static readonly ConcurrentDictionary<string, ImageSource?> BadgeCache = new(StringComparer.OrdinalIgnoreCase);
+
+
+    /// <summary>Files waiting for the dock to draw their thumbnails, in the order asked; the lock for <see cref="Drawing"/> and <see cref="_drawer"/> too.</summary>
+    private static readonly Queue<(string Path, DateTime Written, ThumbnailSource Source, int Attempt)> DrawQueue = new();
+
+    /// <summary>How many more times Windows is asked for a thumbnail it did not give, and how long after.</summary>
+    private const int ShellRetries = 2;
+
+    private static readonly TimeSpan ShellRetryDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>The files queued or being drawn, so a file asked for twice is drawn once.</summary>
+    private static readonly HashSet<string> Drawing = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a thread is drawing what is queued.</summary>
+    private static bool _drawer;
+
+    /// <summary>
+    /// Raised, on the thread that drew it, when the dock has drawn a file's thumbnail, with the
+    /// file's path: whatever showed the file's icon meanwhile reads its icon again.
+    /// </summary>
+    public static event Action<string>? ThumbnailDrawn;
 
     /// <summary>Whether Windows can run an extension as administrator — a registry read, so asked once.</summary>
     private static readonly Dictionary<string, bool> RunAsTypes = new(StringComparer.OrdinalIgnoreCase);
@@ -532,7 +576,7 @@ public sealed class PinnedAppsService
 
     /// <summary>
     /// The icon for an item: the user's chosen image if there is one and it still exists;
-    /// otherwise, for a picture, its thumbnail; otherwise, for a folder given a colour, the
+    /// otherwise, for a file Windows can show by its contents, its thumbnail; otherwise, for a folder given a colour, the
     /// folder the dock draws; otherwise the icon set's, if a set is in use and has one for it;
     /// otherwise whatever the shell has for the target.
     /// </summary>
@@ -547,6 +591,9 @@ public sealed class PinnedAppsService
     /// </remarks>
     public static ImageSource? LoadIcon(DockItem item, IconSet? iconSet = null)
     {
+        // Only a thumbnail has one; whatever the item showed before, it shows what it is given now.
+        item.TypeIcon = null;
+
         if (item.IsGroup)
         {
             return GroupIcon(item, iconSet);
@@ -554,6 +601,7 @@ public sealed class PinnedAppsService
 
         if (item.IconPath is not { Length: > 0 } && ThumbnailFor(item) is { } thumbnail)
         {
+            item.TypeIcon = TypeIconOf(item.TargetPath!);
             return thumbnail;
         }
 
@@ -625,28 +673,58 @@ public sealed class PinnedAppsService
         ?? ShellIcons.Load(DockPresets.RecycleBinTarget, IconPixelSize);
 
     /// <summary>
-    /// Whether a pin's target is a picture, and so has a thumbnail it could be drawn with.
+    /// Whether a pin's target is a file that can be shown by its contents — a picture, a video, a
+    /// document whose type has a thumbnail handler, or one the dock draws itself
+    /// (<see cref="DrawnThumbnails"/>) — and so has a thumbnail it could be drawn with.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A path on this machine or a share, and nothing else: a web address can end in
     /// <c>.png</c> too, and asking the shell for its thumbnail would be a download on the
     /// thread that draws the dock.
+    /// </para>
+    /// <para>
+    /// Never a shortcut, whose handler hands on whatever its target has: a shortcut stands for
+    /// what it starts and keeps that's icon. A folder is ruled out where the thumbnail is read
+    /// (<see cref="ThumbnailFor"/>), as telling one needs the disk.
+    /// </para>
     /// </remarks>
-    public static bool OpensPicture(string? target)
+    /// <remarks>
+    /// A file the dock looks into is counted once it has been drawn, unless its type is one known
+    /// to carry a thumbnail (<see cref="DrawnThumbnails.Known"/>): a text file is looked into as
+    /// well, and should not be offered its icon instead of a thumbnail it does not have.
+    /// </remarks>
+    public static bool HasThumbnail(string? target) => SourceOf(target) switch
+    {
+        ThumbnailSource.Shell => true,
+        ThumbnailSource.Dock => DrawnThumbnails.Known(Path.GetExtension(target!))
+            || (DrawnCache.TryGetValue(target!, out var drawn) && drawn.Image is not null),
+        _ => false
+    };
+
+    /// <summary>
+    /// Who draws a target's thumbnail: Windows where it can, so a program that adds thumbnails
+    /// for a type — Acrobat's for PDFs, once turned on — is used as Explorer uses it, and the dock
+    /// for the rest, by looking inside the file.
+    /// </summary>
+    private static ThumbnailSource SourceOf(string? target)
     {
         if (target is not { Length: > 0 } path || !Path.IsPathFullyQualified(path))
         {
-            return false;
+            return ThumbnailSource.None;
         }
 
         var extension = Path.GetExtension(path);
-        if (!PictureTypes.TryGetValue(extension, out var picture))
+        if (!ThumbnailTypes.TryGetValue(extension, out var source))
         {
-            picture = ShellIcons.IsPictureType(extension);
-            PictureTypes[extension] = picture;
+            source = extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ? ThumbnailSource.None
+                : ShellIcons.IsPictureType(extension) || ShellIcons.HasThumbnailHandler(extension) ? ThumbnailSource.Shell
+                : DrawnThumbnails.LooksInside(extension) ? ThumbnailSource.Dock
+                : ThumbnailSource.None;
+            ThumbnailTypes[extension] = source;
         }
 
-        return picture;
+        return source;
     }
 
     /// <summary>
@@ -742,14 +820,20 @@ public sealed class PinnedAppsService
     }
 
     /// <summary>
-    /// A picture's thumbnail, or null for a pin that is not a picture, one whose user asked for
-    /// the icon instead, or a picture the shell has no thumbnail for.
+    /// A file's thumbnail, or null for a pin that has none to show (<see cref="HasThumbnail"/>),
+    /// one whose user asked for the icon instead, a folder, or a file the shell has no thumbnail for.
     /// </summary>
+    /// <remarks>
+    /// Only a thumbnail Windows has already made is had at once. Any other is null the first
+    /// time it is asked for: it is made on a thread of its own, and <see cref="ThumbnailDrawn"/>
+    /// says when it is there to be asked for again.
+    /// </remarks>
     public static ImageSource? ThumbnailFor(DockItem item)
     {
-        if (item.UseIconNotThumbnail
-            || item.Aumid is { Length: > 0 }
-            || !OpensPicture(item.TargetPath))
+        var source = item.UseIconNotThumbnail || item.Aumid is { Length: > 0 }
+            ? ThumbnailSource.None
+            : SourceOf(item.TargetPath);
+        if (source == ThumbnailSource.None)
         {
             return null;
         }
@@ -772,10 +856,132 @@ public sealed class PinnedAppsService
             return cached.Image;
         }
 
-        var image = ShellIcons.LoadThumbnail(path, IconPixelSize);
-        ThumbnailCache[path] = (written, image);
-        return image;
+        if (DrawnCache.TryGetValue(path, out var drawn) && drawn.Written == written)
+        {
+            ThumbnailCache[path] = drawn;
+            return drawn.Image;
+        }
+
+        if (source == ThumbnailSource.Shell)
+        {
+            // A folder has a thumbnail too, of what it holds, but a folder named like a file
+            // keeps the folder's icon. Asked only on a miss, so a pin already read costs nothing more.
+            if (Directory.Exists(path))
+            {
+                ThumbnailCache[path] = (written, null);
+                return null;
+            }
+
+            // What Windows has made already is taken at once, so a dock coming up shows its
+            // pictures from the start; what it would have to make is made off this thread.
+            if (ShellIcons.LoadCachedThumbnail(path, IconPixelSize) is { } image)
+            {
+                ThumbnailCache[path] = (written, image);
+                return image;
+            }
+        }
+
+        // Nothing is kept for it yet, so it is asked again once drawn. A folder the dock looks
+        // into is turned away by the drawing.
+        DrawLater(path, written, source);
+        return null;
     }
+
+    /// <summary>
+    /// Queues a file for its thumbnail to be made off the dock's thread — by Windows, or by the
+    /// dock — and starts a thread to make what is queued if none is: one at a time, so a dock
+    /// of PDFs does not open them all at once, and Windows is not asked for many videos at once,
+    /// which it makes one by one and gives up on some of.
+    /// </summary>
+    private static void DrawLater(string path, DateTime written, ThumbnailSource source, int attempt = 0)
+    {
+        lock (DrawQueue)
+        {
+            // A file asked for again while queued, or waiting to be tried again, is not queued twice.
+            if (attempt == 0 && !Drawing.Add(path))
+            {
+                return;
+            }
+
+            DrawQueue.Enqueue((path, written, source, attempt));
+            if (_drawer)
+            {
+                return;
+            }
+
+            _drawer = true;
+        }
+
+        var thread = new Thread(DrawQueued)
+        {
+            IsBackground = true,
+            Name = "Thumbnails the dock draws",
+            Priority = ThreadPriority.BelowNormal
+        };
+
+        // WPF's images are made on it, and WPF wants an STA thread for them.
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    /// <summary>Draws what is queued, and ends when nothing is.</summary>
+    private static void DrawQueued()
+    {
+        while (true)
+        {
+            (string Path, DateTime Written, ThumbnailSource Source, int Attempt) next;
+            lock (DrawQueue)
+            {
+                if (DrawQueue.Count == 0)
+                {
+                    _drawer = false;
+                    return;
+                }
+
+                next = DrawQueue.Dequeue();
+            }
+
+            // Where Windows has nothing, the dock looks for itself: a type Windows counts as a
+            // picture may have no thumbnail handler — Photoshop registers its files as pictures
+            // and, on a machine without its handler, Windows has no thumbnail for them.
+            var image = next.Source == ThumbnailSource.Shell
+                ? ShellIcons.LoadThumbnail(next.Path, IconPixelSize)
+                  ?? (DrawnThumbnails.LooksInside(Path.GetExtension(next.Path)) ? DrawnThumbnails.Draw(next.Path, IconPixelSize) : null)
+                : DrawnThumbnails.Draw(next.Path, IconPixelSize);
+
+            // Windows gives up on a thumbnail now and then while it is making others — measured
+            // with videos asked for together — and a miss kept would show the icon for the rest
+            // of the session. So it is asked again, a little later, before the icon is settled on.
+            // What the dock reads itself would read the same again, and is not.
+            if (image is null && next.Source == ThumbnailSource.Shell && next.Attempt < ShellRetries)
+            {
+                var again = next;
+                _ = Task.Delay(ShellRetryDelay).ContinueWith(
+                    _ => DrawLater(again.Path, again.Written, again.Source, again.Attempt + 1),
+                    TaskScheduler.Default);
+                continue;
+            }
+
+            DrawnCache[next.Path] = (next.Written, image);
+
+            lock (DrawQueue)
+            {
+                Drawing.Remove(next.Path);
+            }
+
+            if (image is not null)
+            {
+                ThumbnailDrawn?.Invoke(next.Path);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The icon of a file's type, for an item drawn by the file's thumbnail to put over it
+    /// (<see cref="DockItem.TypeIcon"/>): read once a type, the shell's for the first file of it met.
+    /// </summary>
+    private static ImageSource? TypeIconOf(string path) =>
+        BadgeCache.GetOrAdd(Path.GetExtension(path), _ => ShellIcons.Load(path, IconPixelSize));
 
     /// <summary>
     /// What an icon set is told about an item.
@@ -810,6 +1016,8 @@ public sealed class PinnedAppsService
     {
         IconCache.Clear();
         ThumbnailCache.Clear();
+        DrawnCache.Clear();
+        BadgeCache.Clear();
         LinkTargetCache.Clear();
         ExplorerFolderCache.Clear();
         ShortcutAppIdCache.Clear();

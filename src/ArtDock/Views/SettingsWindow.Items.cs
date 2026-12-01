@@ -1153,12 +1153,28 @@ public sealed partial class SettingsWindow
     /// </remarks>
     public void RefreshRecycleBinRows()
     {
-        // The Hotkeys page shows it too, when it is among the first nine.
+        RefreshRows(pin => DockPresets.IsRecycleBin(pin.TargetPath));
+    }
+
+    /// <summary>
+    /// Reads the icon again of each row that shows a file, or holds it in a group, when the dock
+    /// has drawn the file's thumbnail (<see cref="PinnedAppsService.ThumbnailDrawn"/>).
+    /// </summary>
+    public void RefreshRowsShowing(string path)
+    {
+        bool Shows(PinnedAppSetting pin) => string.Equals(pin.TargetPath, path, StringComparison.OrdinalIgnoreCase);
+        RefreshRows(pin => Shows(pin) || pin.Items?.Any(Shows) == true);
+    }
+
+    /// <summary>Runs again the icon binding of the rows whose pins match, and the Hotkeys page's icons.</summary>
+    private void RefreshRows(Func<PinnedAppSetting, bool> matches)
+    {
+        // The Hotkeys page shows them too, for the first nine.
         SchedulePlaceIcons();
 
         foreach (var row in _rows)
         {
-            if (DockPresets.IsRecycleBin(row.Pin.TargetPath)
+            if (matches(row.Pin)
                 && RowContainer(row) is { } container
                 && FindRowIcon(container) is { } icon)
             {

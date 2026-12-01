@@ -23,6 +23,7 @@ public static class ShellIcons
     private const uint SiigbfBiggerSizeOk = 0x0000_0001;
     private const uint SiigbfIconOnly = 0x0000_0004;
     private const uint SiigbfThumbnailOnly = 0x0000_0008;
+    private const uint SiigbfInCacheOnly = 0x0000_0010;
 
     /// <summary><c>PERCEIVED_TYPE_IMAGE</c>.</summary>
     private const int PerceivedTypeImage = 2;
@@ -43,7 +44,8 @@ public static class ShellIcons
         GetImage(target, pixelSize, SiigbfIconOnly);
 
     /// <summary>
-    /// Loads the thumbnail the shell has for a file — a picture drawn as itself.
+    /// Loads the thumbnail the shell has for a file — a picture drawn as itself, a video by
+    /// one of its frames.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -57,10 +59,34 @@ public static class ShellIcons
     /// Fitted rather than cropped, so it keeps the picture's shape: a landscape photo comes
     /// back wider than it is tall, and whatever draws it has to fit it rather than fill with it.
     /// </para>
+    /// <para>
+    /// Asked again, held to the size, when the first answer is more than twice it: a video not
+    /// yet in Windows' thumbnail cache comes back as a whole frame — measured 1280×853 asked for
+    /// 128 — where a picture comes back at the cache's 256, which is kept.
+    /// </para>
     /// </remarks>
     /// <returns>A frozen image, or <see langword="null"/> when the shell has no thumbnail.</returns>
-    public static ImageSource? LoadThumbnail(string path, int pixelSize = 256) =>
-        GetImage(path, pixelSize, SiigbfThumbnailOnly);
+    public static ImageSource? LoadThumbnail(string path, int pixelSize = 256)
+    {
+        var image = GetImage(path, pixelSize, SiigbfThumbnailOnly);
+        return image is BitmapSource { PixelWidth: var width, PixelHeight: var height }
+               && Math.Max(width, height) > pixelSize * 2
+            ? GetImage(path, pixelSize, SiigbfThumbnailOnly, biggerOk: false) ?? image
+            : image;
+    }
+
+    /// <summary>
+    /// The thumbnail Windows already has for a file in its thumbnail cache, or null for one it
+    /// would have to make — never made here.
+    /// </summary>
+    /// <remarks>
+    /// Quick either way — measured 9–18 ms for a thumbnail there and 15 ms for one not — where
+    /// making one can take half a second for a video, and seconds while Windows is making others:
+    /// it makes video thumbnails one at a time and gives up on some when asked for many at once.
+    /// So this is what the dock's own thread asks, and <see cref="LoadThumbnail"/> is asked off it.
+    /// </remarks>
+    public static ImageSource? LoadCachedThumbnail(string path, int pixelSize = 256) =>
+        GetImage(path, pixelSize, SiigbfThumbnailOnly | SiigbfInCacheOnly);
 
     /// <summary>
     /// Loads an icon named the way the registry names one: a file and an index, as
@@ -139,10 +165,55 @@ public static class ShellIcons
         && AssocGetPerceivedType(extension, out var type, out _, 0) == 0
         && type == PerceivedTypeImage;
 
+    /// <summary><c>ASSOCSTR_SHELLEXTENSION</c>: the handler a type registers for a shell interface.</summary>
+    private const int AssocStrShellExtension = 16;
+
+    /// <summary>The two ways a type can draw a thumbnail of its contents: <c>IThumbnailProvider</c> and the older <c>IExtractImage</c>.</summary>
+    private static readonly string[] ThumbnailHandlers =
+    [
+        "{E357FCCD-A995-4576-B01F-234630154E96}",
+        "{BB2E617C-0920-11d1-9A0B-00C04FC2D6C1}"
+    ];
+
+    /// <summary>
+    /// True when Windows has a thumbnail handler for a type of file, so Explorer would show a
+    /// file of it by its contents: a video's frame, a PDF's first page where a reader adds one.
+    /// </summary>
+    /// <remarks>
+    /// Asked of the registry rather than by asking the shell for a thumbnail: a type with no
+    /// handler can take the best part of a second to say it has none — measured at 783 ms for a
+    /// <c>.docx</c> — where this is a registry read. Covers what a type gets from its perceived
+    /// type too, as videos and music do.
+    /// </remarks>
+    /// <param name="extension">The extension, with its dot: <c>.mp4</c>.</param>
+    public static bool HasThumbnailHandler(string extension)
+    {
+        if (extension is not { Length: > 1 })
+        {
+            return false;
+        }
+
+        foreach (var handler in ThumbnailHandlers)
+        {
+            uint length = 64;
+            var found = new System.Text.StringBuilder((int)length);
+            if (AssocQueryString(0, AssocStrShellExtension, extension, handler, found, ref length) == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, EntryPoint = "AssocQueryStringW")]
+    private static extern int AssocQueryString(
+        uint flags, int str, string assoc, string extra, System.Text.StringBuilder? found, ref uint length);
+
     /// <summary><c>E_PENDING</c>: the shell has the image in hand on another thread.</summary>
     private const int EPending = unchecked((int)0x8000_000A);
 
-    private static ImageSource? GetImage(string target, int pixelSize, uint which)
+    private static ImageSource? GetImage(string target, int pixelSize, uint which, bool biggerOk = true)
     {
         if (string.IsNullOrWhiteSpace(target))
         {
@@ -158,11 +229,11 @@ public static class ShellIcons
 
                 factory.GetImage(
                     new NativeSize { Cx = pixelSize, Cy = pixelSize },
-                    SiigbfResizeToFit | SiigbfBiggerSizeOk | which,
+                    SiigbfResizeToFit | (biggerOk ? SiigbfBiggerSizeOk : 0) | which,
                     out hbitmap);
 
                 Marshal.ReleaseComObject(factory);
-                return hbitmap == 0 ? null : ToImageSource(hbitmap, topDown: which == SiigbfThumbnailOnly);
+                return hbitmap == 0 ? null : ToImageSource(hbitmap, topDown: (which & SiigbfThumbnailOnly) != 0);
             }
             catch (COMException e) when (e.HResult == EPending && attempt == 1)
             {

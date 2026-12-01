@@ -339,8 +339,14 @@ lands; bring it back into the
   if what it opens were pinned now: a file's or a folder's own name, a program's description, the
   Add menu's name for one of its entries, Explorer's for another place or a Store app, and a web
   address's site. Its tooltip says which, and it is greyed while that is the name already, or
-  where there is none to go back to — an `ms-settings:` address, say. **A pinned picture is drawn as itself**: its Windows thumbnail,
-  fitted to keep its shape, unless the editor's *Use the file's icon instead of a thumbnail* is
+  where there is none to go back to — an `ms-settings:` address, say. **A pinned file is drawn by its contents** — a picture as
+  itself, a video by a frame, a PDF or an Illustrator file by its first page, an SVG
+  drawn by Windows' own renderer (shapes, not text), an Office,
+  Photoshop, LibreOffice, Krita or Procreate file by the preview saved inside it: Windows'
+  thumbnail where it has one, otherwise one the dock finds in the file by what it starts with,
+  drawn off the dock's thread and swapped in after the icon (not for a file OneDrive keeps only
+  online). Fitted to keep its shape, with the file type's icon hanging off its bottom-right
+  corner on the dock, unless the editor's *Use the file's icon instead of a thumbnail* is
   ticked; an image chosen for the item wins over both. **A folder can be drawn by the dock
   instead of with Windows' folder icon**, in the manner of Windows 11's own folders:
   *Customize* draws it, and opens under it a colour of its own — from swatches, a colour wheel

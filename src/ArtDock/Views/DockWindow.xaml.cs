@@ -1432,6 +1432,57 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>
+    /// Swaps in a file's thumbnail, now the dock has drawn it, on the items that show the file,
+    /// the groups that hold one and the previews of a drag holding it — in place, as the Recycle
+    /// Bin is, so nothing is re-laid out.
+    /// </summary>
+    public void RefreshThumbnail(string path)
+    {
+        bool Shows(DockItem item) => string.Equals(item.TargetPath, path, StringComparison.OrdinalIgnoreCase);
+
+        var groupChanged = false;
+        foreach (var pin in _pins)
+        {
+            if (pin.IsGroup)
+            {
+                var held = pin.Children.Where(Shows).ToList();
+                if (held.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (var child in held)
+                {
+                    child.Icon = PinnedAppsService.LoadIcon(child, _iconSet);
+                }
+
+                // Its picture is drawn from what it holds.
+                pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
+                _dock.RefreshIcon(pin);
+                groupChanged = true;
+            }
+            else if (Shows(pin))
+            {
+                pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
+                _dock.RefreshIcon(pin);
+            }
+        }
+
+        if (groupChanged)
+        {
+            RefreshOpenGroup();
+        }
+
+        // And a file being dragged in: its faded preview shows the thumbnail before it lands,
+        // which a file the dock draws itself has only once drawn.
+        foreach (var ghost in _dropGhosts.Where(Shows))
+        {
+            ghost.Icon = PinnedAppsService.LoadIcon(ghost, _iconSet);
+            _dock.RefreshIcon(ghost);
+        }
+    }
+
+    /// <summary>
     /// Accepts files, places such as This PC, and apps out of the Start menu, dragged onto the
     /// dock, pinning them where they were dropped.
     /// </summary>

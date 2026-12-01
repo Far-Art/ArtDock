@@ -64,6 +64,13 @@ public sealed class DockItem
     public ImageSource? Icon { get; set; }
 
     /// <summary>
+    /// The file's type icon, drawn by the item over its thumbnail where
+    /// <see cref="Services.ThumbnailBadge"/> puts it; null unless <see cref="Icon"/> is
+    /// the file's thumbnail. Set with it, by <c>PinnedAppsService.LoadIcon</c>.
+    /// </summary>
+    public ImageSource? TypeIcon { get; set; }
+
+    /// <summary>
     /// Where a shortcut points, when <see cref="TargetPath"/> is one. Null for everything
     /// else, and for a shortcut the shell cannot resolve.
     /// </summary>

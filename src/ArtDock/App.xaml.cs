@@ -128,6 +128,17 @@ public partial class App : Application
             }
         };
 
+        // A thumbnail the dock draws arrives after the icon shown meanwhile, on the thread that
+        // drew it: the dock and the dialog's list both swap it in.
+        PinnedAppsService.ThumbnailDrawn += path => Dispatcher.BeginInvoke(() =>
+        {
+            _dockWindow?.RefreshThumbnail(path);
+            if (_settingsWindow is { IsLoaded: true })
+            {
+                _settingsWindow.RefreshRowsShowing(path);
+            }
+        });
+
         // The dialog has no watch on the bin of its own; the dock's tells its list as well.
         _dockWindow.RecycleBinIconChanged += (_, _) =>
         {

@@ -167,6 +167,11 @@ public sealed partial class EditPinWindow : Window
         RefreshIcon();
         ShowDefaultName();
 
+        // A thumbnail made off the dock's thread arrives after the icon shown meanwhile, and
+        // the line under it should then say it is a thumbnail.
+        PinnedAppsService.ThumbnailDrawn += OnThumbnailDrawn;
+        Closed += (_, _) => PinnedAppsService.ThumbnailDrawn -= OnThumbnailDrawn;
+
         Loaded += (_, _) =>
         {
             // The dock never takes the foreground, so its process has no foreground
@@ -197,15 +202,15 @@ public sealed partial class EditPinWindow : Window
     public string? EditedIconPath => _iconPath;
 
     /// <summary>
-    /// Whether a picture is drawn with its icon rather than its thumbnail.
+    /// Whether a file is drawn with its icon rather than its thumbnail.
     /// </summary>
     /// <remarks>
     /// Read against the target as it stands, not as it stood when the box was last shown: a
     /// target typed and saved with Enter never loses focus, so nothing has re-read it. Kept only
-    /// for a picture, so the file never holds a choice the dialog no longer offers for it.
+    /// for a file with a thumbnail, so the file never holds a choice the dialog no longer offers for it.
     /// </remarks>
     public bool EditedUseIconNotThumbnail =>
-        UseIconBox.IsChecked == true && !IsStoreTarget && PinnedAppsService.OpensPicture(EditedTargetPath);
+        UseIconBox.IsChecked == true && !IsStoreTarget && PinnedAppsService.HasThumbnail(EditedTargetPath);
 
     /// <summary>Whether the item's program is started as administrator.</summary>
     /// <remarks>
@@ -615,6 +620,15 @@ public sealed partial class EditPinWindow : Window
         }
     }
 
+    /// <summary>Shows a file's thumbnail once made, if the file is what the item opens now.</summary>
+    private void OnThumbnailDrawn(string path) => Dispatcher.BeginInvoke(() =>
+    {
+        if (IsLoaded && string.Equals(path, EditedTargetPath, StringComparison.OrdinalIgnoreCase))
+        {
+            RefreshIcon();
+        }
+    });
+
     private void RefreshIcon()
     {
         // Preview exactly what the dock will show, by asking for it the same way — and
@@ -654,9 +668,9 @@ public sealed partial class EditPinWindow : Window
             CustomizeButton.IsChecked = false;
         }
 
-        // Offered for a picture only, and greyed while a chosen image is shown, which wins
+        // Offered for a file with a thumbnail only, and greyed while a chosen image is shown, which wins
         // over the thumbnail and the icon alike.
-        UseIconBox.Visibility = !IsStoreTarget && PinnedAppsService.OpensPicture(EditedTargetPath)
+        UseIconBox.Visibility = !IsStoreTarget && PinnedAppsService.HasThumbnail(EditedTargetPath)
             ? Visibility.Visible
             : Visibility.Collapsed;
         UseIconBox.IsEnabled = _iconPath is not { Length: > 0 };

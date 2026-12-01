@@ -609,6 +609,11 @@ public sealed class DockItemVisual : FrameworkElement
             {
                 drawingContext.DrawImage(Shown(icon), drawn);
             }
+
+            if (Item.TypeIcon is { } mark && !Item.IsGroup)
+            {
+                DrawTypeIcon(drawingContext, mark);
+            }
         }
         else
         {
@@ -642,6 +647,36 @@ public sealed class DockItemVisual : FrameworkElement
     {
         var inset = RestingSize * (Item.IsGroup ? GroupArt.DockInset : IconInset);
         return Fit(icon, new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2)));
+    }
+
+    /// <summary>
+    /// Where this item puts its file's type icon, or null for where the dock puts them
+    /// (<see cref="ThumbnailBadge.Place.Default"/>): another only to try one out.
+    /// </summary>
+    public ThumbnailBadge.Place? TypeIconPlace { get; set; }
+
+    /// <summary>
+    /// Draws the file's type icon over its thumbnail (<see cref="DockItem.TypeIcon"/>), placed
+    /// against the item's square rather than the picture, so the thumbnail is drawn as it would be
+    /// without it, and it may hang off the item — see <see cref="ThumbnailBadge"/>.
+    /// </summary>
+    /// <remarks>
+    /// With the shadow the dock makes for icons, made once a picture and drawn under it
+    /// whatever the icons' own shadows are set to: it is what lifts the type icon off a
+    /// thumbnail of its own colours.
+    /// </remarks>
+    private void DrawTypeIcon(DrawingContext drawingContext, ImageSource mark)
+    {
+        var inset = RestingSize * IconInset;
+        var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
+        var placed = ThumbnailBadge.In(square, TypeIconPlace ?? ThumbnailBadge.Place.Default);
+
+        if (IconShadow.For(mark) is { } shadow)
+        {
+            drawingContext.DrawImage(shadow.Image, shadow.Around(placed));
+        }
+
+        drawingContext.DrawImage(Shown(mark), placed);
     }
 
     /// <summary>A group's picture part of the way to its open look, the one fading as the other comes.</summary>
