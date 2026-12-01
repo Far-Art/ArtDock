@@ -187,10 +187,11 @@ public static class DockPresets
     /// </para>
     /// <para>
     /// The Recycle Bin is set off by a separator at the far end, where a Mac keeps the Trash.
+    /// Task View follows Start, as on the taskbar.
     /// </para>
     /// </remarks>
     private static readonly string[] DefaultKeys =
-        ["start", "thispc", "userfolder", "downloads", "settings", SeparatorKey, "recyclebin"];
+        ["start", "taskview", "thispc", "userfolder", "downloads", "settings", SeparatorKey, "recyclebin"];
 
     /// <summary>Builds the pins a new dock starts with.</summary>
     public static List<PinnedAppSetting> CreateDefaults() =>
@@ -275,7 +276,8 @@ public static class DockPresets
     /// </remarks>
     private static (string Key, string Path, string Label)[] Commands =>
     [
-        ("start", DockCommands.StartTarget, Localization.Localizer.Get("Preset.Start"))
+        ("start", DockCommands.StartTarget, Localization.Localizer.Get("Preset.Start")),
+        ("taskview", DockCommands.TaskViewTarget, Localization.Localizer.Get("Preset.TaskView"))
     ];
 
     /// <summary>

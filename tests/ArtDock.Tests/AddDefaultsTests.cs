@@ -39,26 +39,26 @@ public class AddDefaultsTests
     {
         var defaults = DockPresets.CreateDefaults();
         var start = defaults[0];
-        var downloads = defaults[3];
+        var downloads = defaults[4];
         var bin = defaults[^1];
 
-        // The user's own apps, Downloads moved behind them, and Start, This PC, the user folder,
-        // Settings and the separator taken off.
+        // The user's own apps, Downloads moved behind them, and Start, Task View, This PC, the
+        // user folder, Settings and the separator taken off.
         List<PinnedAppSetting> list = [App("a"), App("b"), downloads, bin];
 
         var (pins, added) = DockPresets.WithDefaults(list);
 
-        Assert.Equal(4, added.Count);
+        Assert.Equal(5, added.Count);
         Assert.DoesNotContain(added, pin => Key(pin) == Key(downloads) || Key(pin) == Key(bin));
 
-        // Start, This PC and the user folder at the front, in order; Settings after Downloads;
-        // the Recycle Bin still last, with no separator forced in front of it.
+        // Start, Task View, This PC and the user folder at the front, in order; Settings after
+        // Downloads; the Recycle Bin still last, with no separator forced in front of it.
         Assert.Equal(
-            [Key(start), Key(defaults[1]), Key(defaults[2]), Key(list[0]), Key(list[1]), Key(downloads), Key(defaults[4]), Key(bin)],
+            [Key(start), Key(defaults[1]), Key(defaults[2]), Key(defaults[3]), Key(list[0]), Key(list[1]), Key(downloads), Key(defaults[5]), Key(bin)],
             pins.Select(Key));
 
-        Assert.Same(list[0], pins[3]);
-        Assert.Same(list[1], pins[4]);
+        Assert.Same(list[0], pins[4]);
+        Assert.Same(list[1], pins[5]);
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public class AddDefaultsTests
     [Fact]
     public void ARenamedDefault_IsStillThere()
     {
-        var downloads = DockPresets.CreateDefaults()[3];
+        var downloads = DockPresets.CreateDefaults()[4];
         downloads.Label = "Stuff";
 
         var (pins, added) = DockPresets.WithDefaults([downloads]);

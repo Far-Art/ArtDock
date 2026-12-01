@@ -211,7 +211,9 @@ public static class ExplorerWindows
             }
 
             var window = GetAncestor(tab, GaRoot);
-            if (window == 0 || WindowsApi.IsCloaked(window))
+            // A folder on another desktop counts while the taskbar shows every desktop's windows.
+            if (window == 0
+                || (WindowsApi.IsCloaked(window) && !VirtualDesktops.CountsElsewhere(window, VirtualDesktops.TaskbarShowsAllDesktops())))
             {
                 return null;
             }

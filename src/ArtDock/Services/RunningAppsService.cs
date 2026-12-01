@@ -131,6 +131,14 @@ public sealed class RunningAppsService : IDisposable
     private readonly WindowsApi.WinEventProc _hookCallback;
 
     private readonly List<nint> _hooks = [];
+
+    /// <summary>
+    /// Hears Explorer's settings change, for the one the census follows: whether the taskbar shows
+    /// every desktop's windows (<see cref="VirtualDesktops.TaskbarShowsAllDesktops"/>), as last read.
+    /// </summary>
+    private RegistryKeyWatch? _taskbarSetting;
+
+    private volatile bool _allDesktops;
     private readonly Dictionary<RunningTarget, int> _cycleIndex = [];
 
     /// <summary>When each open window was first seen, for <see cref="WindowsOf"/>.</summary>
@@ -203,6 +211,30 @@ public sealed class RunningAppsService : IDisposable
         Hook(WindowsApi.EVENT_SYSTEM_FOREGROUND, WindowsApi.EVENT_SYSTEM_FOREGROUND);
         Hook(WindowsApi.EVENT_OBJECT_CREATE, WindowsApi.EVENT_OBJECT_DESTROY);
         Hook(WindowsApi.EVENT_OBJECT_NAMECHANGE, WindowsApi.EVENT_OBJECT_NAMECHANGE);
+
+        // The key holds many of Explorer's settings: a census only when this one has changed.
+        _allDesktops = VirtualDesktops.TaskbarShowsAllDesktops();
+        _taskbarSetting = RegistryKeyWatch.Start(
+            Microsoft.Win32.Registry.CurrentUser,
+            @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            () =>
+            {
+                var all = VirtualDesktops.TaskbarShowsAllDesktops();
+                if (all == _allDesktops)
+                {
+                    return;
+                }
+
+                _allDesktops = all;
+                dock.BeginInvoke(() =>
+                {
+                    if (!_disposed)
+                    {
+                        _debounce.Stop();
+                        _debounce.Start();
+                    }
+                });
+            });
 
         var foreground = WindowsApi.GetForegroundWindow();
         if (foreground != 0
@@ -487,10 +519,13 @@ public sealed class RunningAppsService : IDisposable
     {
         var census = new List<OpenWindow>();
 
+        // Every desktop's windows when the taskbar shows them all, as it is set to in Windows.
+        var allDesktops = VirtualDesktops.TaskbarShowsAllDesktops();
+
         WindowsApi.EnumWindows(
             (hwnd, _) =>
             {
-                if (!WindowsApi.IsAltTabWindow(hwnd))
+                if (!WindowsApi.IsAltTabWindow(hwnd) && !VirtualDesktops.CountsElsewhere(hwnd, allDesktops))
                 {
                     return true;
                 }
@@ -803,6 +838,8 @@ public sealed class RunningAppsService : IDisposable
         }
 
         _disposed = true;
+        _taskbarSetting?.Dispose();
+        _taskbarSetting = null;
         _debounce.Stop();
         _titleWatch.Stop();
         _closingWatch.Stop();

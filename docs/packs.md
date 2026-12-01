@@ -136,7 +136,7 @@ Every field given in `match` must fit; a field left out matches anything.
 | `exe` | An executable's file name, wherever it is installed — and a shortcut that runs it. |
 | `path` | A full path, which may use environment variables. The pin's own target, or what a pinned shortcut points at. |
 | `aumid` | A Store app, by its Application User Model ID. The *Settings* preset is one: `windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel`. |
-| `target` | A target exactly as the pin stores it: the places and actions with no file behind them — `shell:RecycleBinFolder`, `shell:MyComputerFolder`, `artdock:start` — or a web address. This PC, the Recycle Bin and Control Panel are stored the same whether added from the menu or dropped from Explorer; any other place that was dropped is stored as `shell:::{CLSID}`, Network as `shell:::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}`. |
+| `target` | A target exactly as the pin stores it: the places and actions with no file behind them — `shell:RecycleBinFolder`, `shell:MyComputerFolder`, `artdock:start`, `artdock:taskview` — or a web address. This PC, the Recycle Bin and Control Panel are stored the same whether added from the menu or dropped from Explorer; any other place that was dropped is stored as `shell:::{CLSID}`, Network as `shell:::{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}`. |
 | `extension` | A document by its type, `.pdf` (the dot is optional). |
 | `folder` | `true` for any pinned folder. |
 | `state` | `empty` or `full`, for the Recycle Bin. Without a state the bin is drawn the same either way. |

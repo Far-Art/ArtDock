@@ -2,6 +2,7 @@ using System.Windows;
 using ArtDock.Controls;
 using ArtDock.Dock;
 using ArtDock.Interop;
+using ArtDock.Localization;
 using ArtDock.Services;
 
 namespace ArtDock.Views;
@@ -85,6 +86,13 @@ internal sealed class WindowPreviews(
     private bool _enabled = true;
     private bool _animate = true;
     private bool _holding;
+
+    /// <summary>The desktops' cards as last read, and when: see <see cref="DesktopEntries"/>.</summary>
+    private List<PreviewEntry>? _desktops;
+
+    private long _desktopsReadAt;
+
+    private const int DesktopsReadMs = 250;
 
     /// <summary>
     /// Takes the settings in force: whether previews are wanted at all, how long the pointer
@@ -273,8 +281,13 @@ internal sealed class WindowPreviews(
     /// <summary>Closes at once, without the sink: the dock is going.</summary>
     public void Dispose() => Close(lingers: true, animate: false);
 
+    /// <summary>The item under the pointer, if it has previews to show: a running app's, or Task View's desktops.</summary>
     private DockItem? RunningUnder() =>
-        dock.IsPointerOverDock() && dock.ItemUnderCursor() is { IsRunning: true, RunningTarget: not null } item ? item : null;
+        dock.IsPointerOverDock()
+        && dock.ItemUnderCursor() is { } item
+        && (item is { IsRunning: true, RunningTarget: not null } || DockCommands.IsTaskView(item.TargetPath))
+            ? item
+            : null;
 
     /// <summary>Whether a point is on the panel, or in the gap between it and the dock.</summary>
     private bool IsOnPanel(int x, int y)
@@ -311,7 +324,12 @@ internal sealed class WindowPreviews(
             return;
         }
 
-        var entries = EntriesFor(item);
+        if (!ReferenceEquals(item, _item))
+        {
+            _desktops = null;
+        }
+
+        var entries = EntriesFor(item, place);
         if (entries.Count == 0)
         {
             _dwell.Dismiss(id);
@@ -349,6 +367,8 @@ internal sealed class WindowPreviews(
 
             _window.Chosen += OnChosen;
             _window.CloseRequested += OnCloseRequested;
+            _window.DesktopChosen += OnDesktopChosen;
+            _window.DesktopCloseRequested += OnDesktopCloseRequested;
         }
 
         _sizes = _window.SourceSizes();
@@ -370,7 +390,7 @@ internal sealed class WindowPreviews(
             return;
         }
 
-        var entries = EntriesFor(item);
+        var entries = EntriesFor(item, place);
         if (entries.Count == 0)
         {
             Dismiss();
@@ -401,8 +421,13 @@ internal sealed class WindowPreviews(
         _sizes = window.SourceSizes();
     }
 
-    private List<PreviewEntry> EntriesFor(DockItem item)
+    private List<PreviewEntry> EntriesFor(DockItem item, PreviewPlace place)
     {
+        if (DockCommands.IsTaskView(item.TargetPath))
+        {
+            return DesktopEntries(place);
+        }
+
         var windows = running.WindowsOf(item.RunningTarget);
         var entries = new List<PreviewEntry>(windows.Count);
         foreach (var window in windows)
@@ -417,6 +442,184 @@ internal sealed class WindowPreviews(
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// A card for each desktop, left to right, and the tile that makes a new one — read again at
+    /// most every <see cref="DesktopsReadMs"/>, and the same list kept while nothing in it changed,
+    /// so the cards are not drawn again for nothing.
+    /// </summary>
+    /// <remarks>
+    /// The desktops are pictured on the dock's display: Task View's are of every display, and the
+    /// taskbar's flyout of the one it is on.
+    /// </remarks>
+    private List<PreviewEntry> DesktopEntries(PreviewPlace place)
+    {
+        var now = Environment.TickCount64;
+        if (_desktops is not null && now - _desktopsReadAt < DesktopsReadMs)
+        {
+            return _desktops;
+        }
+
+        _desktopsReadAt = now;
+        var screen = MonitorDpi.DisplayAt(place.AnchorX, place.WorkArea.Y + (place.WorkArea.Height / 2)) ?? place.WorkArea;
+        var desktops = VirtualDesktops.List();
+        var windows = VirtualDesktops.WindowsOn(desktops, screen);
+
+        var entries = new List<PreviewEntry>(desktops.Count + 1);
+        for (var i = 0; i < desktops.Count; i++)
+        {
+            var desktop = desktops[i];
+            // Closable, as in Task View, while it is not the only one.
+            entries.Add(new PreviewEntry(
+                0, desktop.Name, null, CanClose: desktops.Count > 1,
+                new PreviewDesktop(desktop.Id, i, desktop.IsCurrent, IsNew: false, desktop.Wallpaper, screen, windows[desktop.Id])));
+        }
+
+        entries.Add(new PreviewEntry(
+            0, Localizer.Get("Desktops.New"), null, CanClose: false,
+            new PreviewDesktop(Guid.Empty, desktops.Count, IsCurrent: false, IsNew: true, null, screen, [])));
+
+        if (_desktops is not null && _desktops.SequenceEqual(entries))
+        {
+            return _desktops;
+        }
+
+        _desktops = entries;
+        return entries;
+    }
+
+    /// <summary>
+    /// A desktop's card chosen: a new desktop made, or the one chosen gone to — through the shell,
+    /// as Task View does (<see cref="DesktopShell"/>), or where this Windows has not the interface
+    /// for it, by bringing its front window forward, which takes Windows there, or with Windows'
+    /// keys when it has none.
+    /// </summary>
+    private void OnDesktopChosen(object? sender, PreviewDesktop desktop)
+    {
+        // Read before closing, which forgets them.
+        var current = _desktops?.Select(entry => entry.Desktop).FirstOrDefault(shown => shown?.IsCurrent == true)?.Index ?? 0;
+        Dismiss();
+
+        if (desktop.IsNew)
+        {
+            if (!DesktopShell.CreateAndSwitch())
+            {
+                VirtualDesktops.CreateNew();
+            }
+        }
+        else if (!desktop.IsCurrent
+            && !DesktopShell.Switch(desktop.Id)
+            && (desktop.Windows.Count == 0 || !AppLauncher.Activate(desktop.Windows[0].Window)))
+        {
+            VirtualDesktops.Step(desktop.Index - current);
+        }
+    }
+
+    /// <summary>
+    /// A desktop's close button: the desktop closed through the shell, as Task View's own close
+    /// does, its windows going to the desktop before it — or the one after, for the first
+    /// (<see cref="DesktopShell.Remove"/>). Where this Windows has not the interface for that, with
+    /// Windows' Win+Ctrl+F4, which closes the one on the screen — so another is gone to first, and
+    /// the screen brought back to where it was after. The previews stay open, and show the
+    /// desktops as they are once it is done.
+    /// </summary>
+    /// <remarks>
+    /// Each step waits for Windows to have taken the last: the keys are pressed only with the
+    /// desktop to close on the screen, and none at all if it never gets there — a close pressed on
+    /// another desktop would close that one, windows and all moved.
+    /// </remarks>
+    private async void OnDesktopCloseRequested(object? sender, PreviewDesktop desktop)
+    {
+        if (_closingDesktop)
+        {
+            return;
+        }
+
+        _closingDesktop = true;
+        try
+        {
+            var desktops = VirtualDesktops.List();
+            var at = IndexOf(desktops, desktop.Id);
+            var start = desktops.FirstOrDefault(shown => shown.IsCurrent);
+            if (desktops.Count < 2 || at < 0 || start is null)
+            {
+                return;
+            }
+
+            if (DesktopShell.Remove(desktop.Id, desktops[at > 0 ? at - 1 : 1].Id))
+            {
+                return;
+            }
+
+            if (!desktops[at].IsCurrent)
+            {
+                VirtualDesktops.Step(at - IndexOf(desktops, start.Id));
+                if (!await Until(() => VirtualDesktops.List().FirstOrDefault(shown => shown.IsCurrent)?.Id == desktop.Id))
+                {
+                    return;
+                }
+            }
+
+            VirtualDesktops.CloseCurrent();
+            if (start.Id == desktop.Id
+                || !await Until(() => IndexOf(VirtualDesktops.List(), desktop.Id) < 0))
+            {
+                return;
+            }
+
+            // Back to the desktop the close was asked on, wherever closing one has left the screen.
+            var after = VirtualDesktops.List();
+            var back = IndexOf(after, start.Id);
+            var here = after.ToList().FindIndex(shown => shown.IsCurrent);
+            if (back >= 0 && here >= 0)
+            {
+                VirtualDesktops.Step(back - here);
+            }
+        }
+        finally
+        {
+            _closingDesktop = false;
+            _desktops = null;
+        }
+    }
+
+    /// <summary>Whether a close is under way, so a second click waits for it rather than racing it.</summary>
+    private bool _closingDesktop;
+
+    /// <summary>How long to wait for Windows to have gone to a desktop or closed one: its slide, and some.</summary>
+    private const int DesktopWaitMs = 1500;
+
+    /// <summary>Waits, a look every few frames, for something to be so; false when it is not by <see cref="DesktopWaitMs"/>.</summary>
+    private static async Task<bool> Until(Func<bool> done)
+    {
+        var until = Environment.TickCount64 + DesktopWaitMs;
+        while (!done())
+        {
+            if (Environment.TickCount64 >= until)
+            {
+                return false;
+            }
+
+            await Task.Delay(50);
+        }
+
+        // Windows has said so, and is still sliding: the next keys wait for the slide to end.
+        await Task.Delay(350);
+        return true;
+    }
+
+    private static int IndexOf(IReadOnlyList<VirtualDesktop> desktops, Guid id)
+    {
+        for (var i = 0; i < desktops.Count; i++)
+        {
+            if (desktops[i].Id == id)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>Lays out windows of these sizes at the place in force — what the panel asks once their pictures say how big they are.</summary>
@@ -454,6 +657,8 @@ internal sealed class WindowPreviews(
     {
         window.Chosen -= OnChosen;
         window.CloseRequested -= OnCloseRequested;
+        window.DesktopChosen -= OnDesktopChosen;
+        window.DesktopCloseRequested -= OnDesktopCloseRequested;
         if (animate)
         {
             window.Close();
@@ -479,6 +684,7 @@ internal sealed class WindowPreviews(
         _item = null;
         _sizes = [];
         _canClose.Clear();
+        _desktops = null;
         dock.HoldForPreviews(null);
 
         if (_holding)

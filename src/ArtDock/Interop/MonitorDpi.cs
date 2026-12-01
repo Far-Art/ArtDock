@@ -116,6 +116,23 @@ internal static class MonitorDpi
         };
     }
 
+    /// <summary>
+    /// The whole of the display a point is on, or nearest to, in physical pixels — or null when
+    /// Windows will not say.
+    /// </summary>
+    public static System.Windows.Int32Rect? DisplayAt(int x, int y)
+    {
+        var monitor = MonitorFromPoint(new Point { X = x, Y = y }, MonitorDefaultToNearest);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == 0 || !GetMonitorInfo(monitor, ref info))
+        {
+            return null;
+        }
+
+        return new System.Windows.Int32Rect(
+            info.MonitorLeft, info.MonitorTop, info.MonitorRight - info.MonitorLeft, info.MonitorBottom - info.MonitorTop);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MonitorInfo
     {

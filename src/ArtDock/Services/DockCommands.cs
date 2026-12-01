@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -43,6 +45,15 @@ public static class DockCommands
     /// <summary>Target for the entry that opens the Start menu.</summary>
     public const string StartTarget = Scheme + "start";
 
+    /// <summary>Target for the entry that opens Task View, where the desktops are switched.</summary>
+    public const string TaskViewTarget = Scheme + "taskview";
+
+    /// <summary>
+    /// The shell's name for Task View — the <em>Switch between windows</em> item, which opens it as
+    /// the taskbar's button does, with no keys sent.
+    /// </summary>
+    private const string TaskViewShellName = "shell:::{3080F90E-D7AD-11D9-BD98-0000947B0257}";
+
     /// <summary>
     /// Target for a group of the dock's own: an item holding items, which a click opens above
     /// itself (<see cref="PinnedAppSetting.Items"/>). Never run — the dock opens it.
@@ -52,6 +63,10 @@ public static class DockCommands
     /// <summary>Whether a target is a group of the dock's own — see <see cref="GroupTarget"/>.</summary>
     public static bool IsGroup(string? target) =>
         string.Equals(target?.Trim(), GroupTarget, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a target is Task View's — see <see cref="TaskViewTarget"/>.</summary>
+    public static bool IsTaskView(string? target) =>
+        string.Equals(target?.Trim(), TaskViewTarget, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a target is one of these rather than something to open.</summary>
     public static bool IsCommand(string? target) =>
@@ -68,6 +83,11 @@ public static class DockCommands
     /// </returns>
     public static bool Run(string? target)
     {
+        if (string.Equals(target, TaskViewTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            return OpenTaskView();
+        }
+
         if (!string.Equals(target, StartTarget, StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -77,6 +97,19 @@ public static class DockCommands
         return taskbar != 0
             && NativeMethods.PostMessage(
                 taskbar, NativeMethods.WM_SYSCOMMAND, NativeMethods.SC_TASKLIST, 0);
+    }
+
+    private static bool OpenTaskView()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = TaskViewShellName, UseShellExecute = true });
+            return true;
+        }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -93,11 +126,15 @@ public static class DockCommands
     public static ImageSource? IconFor(string? target) =>
         string.Equals(target, StartTarget, StringComparison.OrdinalIgnoreCase)
             ? StartMark.Value
-            : IsGroup(target)
-                ? GroupArt.Empty
-                : null;
+            : string.Equals(target, TaskViewTarget, StringComparison.OrdinalIgnoreCase)
+                ? TaskViewMark.Value
+                : IsGroup(target)
+                    ? GroupArt.Empty
+                    : null;
 
     private static readonly Lazy<ImageSource?> StartMark = new(() => Load("start.png"));
+
+    private static readonly Lazy<ImageSource?> TaskViewMark = new(() => Load("taskview.png"));
 
     private static ImageSource? Load(string file)
     {

@@ -25,7 +25,31 @@ namespace ArtDock.Views;
 /// <param name="Title">Its title as it was last read.</param>
 /// <param name="Icon">The icon drawn before the title: the item's own.</param>
 /// <param name="CanClose">Whether the dock can close it, and so whether it gets a close button.</param>
-internal sealed record PreviewEntry(nint Window, string Title, ImageSource? Icon, bool CanClose);
+/// <param name="Desktop">For the Task View item's cards: the desktop this card pictures, instead of a window.</param>
+internal sealed record PreviewEntry(nint Window, string Title, ImageSource? Icon, bool CanClose, PreviewDesktop? Desktop = null);
+
+/// <summary>
+/// A virtual desktop as a card pictures it: its wallpaper, with its windows in their places — or,
+/// for the last card, the tile that makes a new one.
+/// </summary>
+/// <param name="Id">Windows' ID for it; empty for the new desktop's tile.</param>
+/// <param name="Index">Its place among the desktops, from 0; the count of them for the new desktop's tile.</param>
+/// <param name="IsCurrent">Whether it is on the screen now: marked under its picture.</param>
+/// <param name="IsNew">Whether this is the tile that makes a new desktop.</param>
+/// <param name="Wallpaper">The picture behind it, if one is known.</param>
+/// <param name="Screen">The display pictured, in physical pixels: the card's shape.</param>
+/// <param name="Windows">Its windows on that display, front to back.</param>
+public sealed record PreviewDesktop(
+    Guid Id, int Index, bool IsCurrent, bool IsNew, string? Wallpaper, Int32Rect Screen, IReadOnlyList<DesktopWindow> Windows)
+{
+    /// <summary>The same desktop, pictured the same: the windows compared one by one, not as lists.</summary>
+    public bool Equals(PreviewDesktop? other) =>
+        other is not null
+        && Id == other.Id && Index == other.Index && IsCurrent == other.IsCurrent && IsNew == other.IsNew
+        && Wallpaper == other.Wallpaper && Screen == other.Screen && Windows.SequenceEqual(other.Windows);
+
+    public override int GetHashCode() => HashCode.Combine(Id, Index, IsCurrent, IsNew, Wallpaper, Screen, Windows.Count);
+}
 
 /// <summary>
 /// The panel the previews of an app's windows are shown in, above the dock: a card for each
@@ -343,6 +367,12 @@ internal sealed class PreviewWindow : IDisposable
 
     /// <summary>A card's close button, or a middle click on it: close its window.</summary>
     public event EventHandler<nint>? CloseRequested;
+
+    /// <summary>A desktop's card was clicked: go to it, or make a new one.</summary>
+    public event EventHandler<PreviewDesktop>? DesktopChosen;
+
+    /// <summary>A desktop's close button, or a middle click on its card: close it.</summary>
+    public event EventHandler<PreviewDesktop>? DesktopCloseRequested;
 
     public nint Hwnd => _hwnd;
 
@@ -855,6 +885,23 @@ internal sealed class PreviewWindow : IDisposable
                     return true;
                 }
 
+                if (_cards.Entries[pressed].Desktop is { } desktop)
+                {
+                    // Its close button, or a middle click, closes it, where it can be; a click
+                    // anywhere else on it goes to it.
+                    var canClose = _cards.Entries[pressed].CanClose;
+                    if ((close || middle) && canClose)
+                    {
+                        DesktopCloseRequested?.Invoke(this, desktop);
+                    }
+                    else if (!middle && (!canClose || !Contains(_cards.Arrangement.Cards[pressed].Close, x, y)))
+                    {
+                        DesktopChosen?.Invoke(this, desktop);
+                    }
+
+                    return true;
+                }
+
                 var target = _cards.Entries[pressed].Window;
                 if (middle || close)
                 {
@@ -926,6 +973,17 @@ internal sealed class PreviewWindow : IDisposable
 
         public Brush CloseText { get; } = Brushes.White;
 
+        /// <summary>The new desktop's tile, and a desktop's picture when it has no wallpaper to show.</summary>
+        public Color Tile { get; } = dark ? Color.FromRgb(0x3A, 0x3A, 0x3A) : Colors.White;
+
+        /// <summary>
+        /// The mark under the desktop on the screen: the accent, in the shade Windows draws it in on
+        /// the theme. Read when the panel is made, so a changed accent shows on the next one.
+        /// </summary>
+        public CompositionColor Marker { get; } = Composition(dark ? SystemColors.AccentColorLight2 : SystemColors.AccentColorDark1);
+
+        private static CompositionColor Composition(Color color) => CompositionColor.FromArgb(0xFF, color.R, color.G, color.B);
+
         private static SolidColorBrush Frozen(Color color)
         {
             var brush = new SolidColorBrush(color);
@@ -947,8 +1005,8 @@ internal sealed class PreviewWindow : IDisposable
         private static readonly Typeface SymbolFace = new(
             new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
-        /// <summary>ChromeClose, in both symbol fonts.</summary>
-        private const string CloseGlyph = "";
+        /// <summary>ChromeClose, in both symbol fonts. It was once lost from here, leaving the close button blank.</summary>
+        private const string CloseGlyph = "";
 
         private const double TitleSize = 12;
         private const double IconSize = 16;
@@ -956,10 +1014,30 @@ internal sealed class PreviewWindow : IDisposable
         private const double CloseRadius = 4;
         private const double CloseGlyphSize = 10;
 
+        /// <summary>Add, in both symbol fonts: the plus on the new desktop's tile.</summary>
+        private const string AddGlyph = "";
+
+        private const double AddGlyphSize = 16;
+
+        /// <summary>A desktop's picture's corner radius, in DIPs.</summary>
+        private const double PictureRadius = 4;
+
+        /// <summary>The mark under the desktop on the screen, in DIPs: its size, and how far up from the card's bottom it sits.</summary>
+        private const double MarkerWidth = 16;
+
+        private const double MarkerHeight = 3;
+        private const double MarkerInset = 2;
+
+        /// <summary>The wallpapers read for the desktops' cards, by path and width; see <see cref="CardVisual"/>.</summary>
+        private static readonly Dictionary<(string Path, int Width), BitmapSource?> Wallpapers = [];
+
         private readonly PreviewWindow _owner;
         private readonly Compositor _compositor;
         private readonly List<DwmThumbnail?> _thumbnails = [];
         private readonly List<CardVisual> _visuals = [];
+
+        /// <summary>For a desktop's card, a picture of each of its windows, back to front; empty for any other card.</summary>
+        private readonly List<List<(nint Window, DwmThumbnail? Thumbnail)>> _shots = [];
 
         private int _hovered = -1;
         private bool _hoveredClose;
@@ -990,8 +1068,21 @@ internal sealed class PreviewWindow : IDisposable
             return set;
         }
 
-        public IReadOnlyList<Size> SourceSizes() =>
-            [.. _thumbnails.Select(thumbnail => thumbnail?.SourceSize() ?? Size.Empty)];
+        public IReadOnlyList<Size> SourceSizes() => SizesOf(Entries);
+
+        /// <summary>Each card's picture's size: its window's as DWM pictures it, or a desktop's display's.</summary>
+        private List<Size> SizesOf(IReadOnlyList<PreviewEntry> entries)
+        {
+            var sizes = new List<Size>(entries.Count);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                sizes.Add(entries[i].Desktop is { } desktop
+                    ? new Size(desktop.Screen.Width, desktop.Screen.Height)
+                    : i < _thumbnails.Count && _thumbnails[i] is { } thumbnail ? thumbnail.SourceSize() : Size.Empty);
+            }
+
+            return sizes;
+        }
 
         /// <summary>
         /// Takes these windows: pictures registered for the windows new to a card, the cards laid
@@ -1001,13 +1092,11 @@ internal sealed class PreviewWindow : IDisposable
         {
             // Registered first, hidden, for their sizes: the layout needs them.
             Register(entries, list: false);
-            var arrangement = arrange(SourceSizes());
+            var arrangement = arrange(SizesOf(entries));
 
             // Laid out as a list after all: no pictures.
-            if (arrangement.IsList)
-            {
-                Register(entries, list: true);
-            }
+            Register(entries, list: arrangement.IsList);
+            RegisterDesktops(entries, list: arrangement.IsList);
 
             var redraw = !ReferenceEquals(Entries, entries) || arrangement != Arrangement;
             Entries = entries;
@@ -1089,6 +1178,90 @@ internal sealed class PreviewWindow : IDisposable
                     thumbnail.Show(Int32Rect.Empty);
                 }
             }
+
+            PlaceDesktops(clip, alpha);
+        }
+
+        /// <summary>
+        /// Each desktop's windows, in its picture as they are on the screen, cut to the picture and
+        /// to what of the card shows.
+        /// </summary>
+        private void PlaceDesktops(Int32Rect clip, byte alpha)
+        {
+            for (var i = 0; i < _shots.Count; i++)
+            {
+                if (_shots[i].Count == 0)
+                {
+                    continue;
+                }
+
+                var desktop = i < Entries.Count ? Entries[i].Desktop : null;
+                var picture = desktop is not null && i < Arrangement.Cards.Count ? Arrangement.Cards[i].Picture : Int32Rect.Empty;
+                var where = new Int32Rect(_origin.X + picture.X, _origin.Y + picture.Y, picture.Width, picture.Height);
+                var inside = Intersect(clip, where);
+                foreach (var (window, thumbnail) in _shots[i])
+                {
+                    if (thumbnail is null)
+                    {
+                        continue;
+                    }
+
+                    var bounds = desktop?.Windows.FirstOrDefault(entry => entry.Window == window).Bounds ?? Int32Rect.Empty;
+                    var placed = desktop is null ? Int32Rect.Empty : DesktopPicture.Place(where, desktop.Screen, bounds);
+                    if (PreviewMotion.Cut(placed, inside, thumbnail.SourceSize()) is { } cut)
+                    {
+                        thumbnail.Show(cut.Destination, cut.Destination == placed ? null : cut.Source, alpha);
+                    }
+                    else
+                    {
+                        thumbnail.Show(Int32Rect.Empty);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A picture of each window on each desktop's card, made back to front so the front one is
+        /// drawn over the rest — and made again, all of a card's, when its windows or their order change.
+        /// </summary>
+        private void RegisterDesktops(IReadOnlyList<PreviewEntry> entries, bool list)
+        {
+            for (var i = 0; i < Math.Max(entries.Count, _shots.Count); i++)
+            {
+                List<nint> wanted = i < entries.Count && !list && entries[i].Desktop is { IsNew: false } desktop
+                    ? [.. desktop.Windows.Select(window => window.Window).Reverse()]
+                    : [];
+
+                if (i < _shots.Count && _shots[i].Select(shot => shot.Window).SequenceEqual(wanted))
+                {
+                    continue;
+                }
+
+                var made = wanted.Select(window => (window, DwmThumbnail.Register(_owner._hwnd, window))).ToList();
+                if (i < _shots.Count)
+                {
+                    DisposeShots(_shots[i]);
+                    _shots[i] = made;
+                }
+                else
+                {
+                    _shots.Add(made);
+                }
+            }
+
+            while (_shots.Count > entries.Count)
+            {
+                DisposeShots(_shots[^1]);
+                _shots.RemoveAt(_shots.Count - 1);
+            }
+        }
+
+        private static void DisposeShots(List<(nint Window, DwmThumbnail? Thumbnail)> shots)
+        {
+            foreach (var (_, thumbnail) in shots)
+            {
+                thumbnail?.Dispose();
+            }
         }
 
         public void Dispose()
@@ -1099,6 +1272,12 @@ internal sealed class PreviewWindow : IDisposable
             }
 
             _thumbnails.Clear();
+            foreach (var shots in _shots)
+            {
+                DisposeShots(shots);
+            }
+
+            _shots.Clear();
             foreach (var visual in _visuals)
             {
                 visual.Dispose();
@@ -1190,6 +1369,27 @@ internal sealed class PreviewWindow : IDisposable
                 _hover = Rounded(compositor, card.Card, HoverRadius * scale, palette.Hover);
                 _hover.IsVisible = false;
                 Root.Children.InsertAtTop(_hover);
+
+                if (entry.Desktop is { } desktop && card.Picture.Width > 0 && card.Picture.Height > 0)
+                {
+                    // The desktop's windows are DWM's pictures, drawn over this.
+                    var picture = desktop.IsNew
+                        ? NewTile(card.Picture, scale, palette)
+                        : Backdrop(desktop.Wallpaper, card.Picture.Width, card.Picture.Height, PictureRadius * scale, palette.Tile);
+                    Image(compositor, images, picture, card.Picture.X, card.Picture.Y);
+
+                    if (desktop.IsCurrent)
+                    {
+                        var width = (int)Math.Round(MarkerWidth * scale);
+                        var height = Math.Max(1, (int)Math.Round(MarkerHeight * scale));
+                        var marker = new Int32Rect(
+                            card.Card.X + ((card.Card.Width - width) / 2),
+                            card.Card.Y + card.Card.Height - (int)Math.Round(MarkerInset * scale) - height,
+                            width,
+                            height);
+                        Root.Children.InsertAtTop(Rounded(compositor, marker, height / 2.0, palette.Marker));
+                    }
+                }
 
                 var titleRight = card.Card.X + card.Card.Width - (card.Title.X - card.Card.X);
                 var fullWidth = Math.Max(1, titleRight - card.Title.X);
@@ -1341,6 +1541,100 @@ internal sealed class PreviewWindow : IDisposable
                 }
 
                 return Render(drawing, close.Width, close.Height, scale);
+            }
+
+            /// <summary>
+            /// A desktop's picture behind its windows: its wallpaper filling it as the screen is filled,
+            /// rounded at the corners — or the tile's colour, when it has none that can be read.
+            /// </summary>
+            private static BitmapSource Backdrop(string? wallpaper, int width, int height, double radius, Color fill)
+            {
+                var drawing = new DrawingVisual();
+                using (var context = drawing.RenderOpen())
+                {
+                    var whole = new Rect(0, 0, width, height);
+                    context.PushClip(new RectangleGeometry(whole, radius, radius));
+                    context.DrawRectangle(new SolidColorBrush(fill), null, whole);
+                    if (WallpaperImage(wallpaper, width) is { PixelWidth: > 0, PixelHeight: > 0 } image)
+                    {
+                        var factor = Math.Max(width / (double)image.PixelWidth, height / (double)image.PixelHeight);
+                        var drawn = new Size(image.PixelWidth * factor, image.PixelHeight * factor);
+                        context.DrawImage(image, new Rect((width - drawn.Width) / 2, (height - drawn.Height) / 2, drawn.Width, drawn.Height));
+                    }
+
+                    context.Pop();
+                }
+
+                // In pixels, as the picture's rectangle is.
+                return Render(drawing, width, height, 1);
+            }
+
+            /// <summary>The new desktop's tile: rounded, the plus in the middle.</summary>
+            private static BitmapSource NewTile(Int32Rect picture, double scale, Palette palette)
+            {
+                var dips = new Size(picture.Width / scale, picture.Height / scale);
+                var drawing = new DrawingVisual();
+                using (var context = drawing.RenderOpen())
+                {
+                    var brush = new SolidColorBrush(palette.Tile);
+                    context.DrawRoundedRectangle(brush, null, new Rect(dips), PictureRadius, PictureRadius);
+                    var glyph = new FormattedText(
+                        AddGlyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, SymbolFace, AddGlyphSize, palette.Text, scale);
+                    context.DrawText(glyph, new Point((dips.Width - glyph.Width) / 2, (dips.Height - glyph.Height) / 2));
+                }
+
+                return Render(drawing, picture.Width, picture.Height, scale);
+            }
+
+            /// <summary>
+            /// A wallpaper, read once at a width enough for a card and kept: the same few pictures
+            /// are asked for each time the desktops' cards are drawn. Null for one that cannot be read.
+            /// </summary>
+            private static BitmapSource? WallpaperImage(string? path, int width)
+            {
+                if (string.IsNullOrWhiteSpace(path))
+                {
+                    return null;
+                }
+
+                var key = (path, width);
+                if (Wallpapers.TryGetValue(key, out var cached))
+                {
+                    return cached;
+                }
+
+                BitmapSource? image = null;
+                try
+                {
+                    if (System.IO.File.Exists(path))
+                    {
+                        var bitmap = new BitmapImage();
+                        bitmap.BeginInit();
+                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                        bitmap.UriSource = new Uri(path);
+
+                        // Twice the card's width, so a wallpaper taller in shape than the screen,
+                        // filled by its width, is not drawn from too few pixels.
+                        bitmap.DecodePixelWidth = Math.Max(1, width * 2);
+                        bitmap.EndInit();
+                        bitmap.Freeze();
+                        image = bitmap;
+                    }
+                }
+                catch (Exception e) when (e is NotSupportedException or System.IO.IOException or UriFormatException
+                    or ArgumentException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    image = null;
+                }
+
+                if (Wallpapers.Count > 16)
+                {
+                    Wallpapers.Clear();
+                }
+
+                Wallpapers[key] = image;
+                return image;
             }
 
             private static RenderTargetBitmap Render(DrawingVisual drawing, int width, int height, double scale)

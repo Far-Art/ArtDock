@@ -101,6 +101,7 @@ public class PinCreationTests : IDisposable
 
     [Theory]
     [InlineData("start")]
+    [InlineData("taskview")]
     [InlineData("thispc")]
     [InlineData("userfolder")]
     [InlineData("settings")]
@@ -315,6 +316,7 @@ public class PinCreationTests : IDisposable
         Assert.Contains("downloads", offered);
         Assert.Contains("recyclebin", offered);
         Assert.Contains("start", offered);
+        Assert.Contains("taskview", offered);
     }
 
     [Fact]
@@ -346,7 +348,7 @@ public class PinCreationTests : IDisposable
     }
 
     [Fact]
-    public void ANewDock_StartsWithStartThisPcTheUserFolderDownloadsSettingsAndTheRecycleBinApart()
+    public void ANewDock_StartsWithStartTaskViewThisPcTheUserFolderDownloadsSettingsAndTheRecycleBinApart()
     {
         var settings = new DockSettings();
 
@@ -360,14 +362,14 @@ public class PinCreationTests : IDisposable
         Assert.Equal(
             new string?[]
             {
-                DockCommands.StartTarget, "shell:MyComputerFolder", "shell:Profile", "shell:Downloads",
-                null, null, "shell:RecycleBinFolder"
+                DockCommands.StartTarget, DockCommands.TaskViewTarget, "shell:MyComputerFolder", "shell:Profile",
+                "shell:Downloads", null, null, "shell:RecycleBinFolder"
             },
             pins.Select(pin => pin.TargetPath));
-        Assert.Equal(DockPresets.SettingsAumid, pins[4].Aumid);
-        Assert.Equal(new[] { false, false, false, false, false, true, false }, pins.Select(pin => pin.IsSeparator));
+        Assert.Equal(DockPresets.SettingsAumid, pins[5].Aumid);
+        Assert.Equal(new[] { false, false, false, false, false, false, true, false }, pins.Select(pin => pin.IsSeparator));
         Assert.All(pins, pin => Assert.NotEmpty(pin.Label));
-        Assert.Equal(7, pins.Select(pin => pin.Id).Distinct().Count());
+        Assert.Equal(8, pins.Select(pin => pin.Id).Distinct().Count());
     }
 
     [Fact]
@@ -430,6 +432,24 @@ public class PinCreationTests : IDisposable
         Assert.NotNull(pin);
         Assert.Equal(DockCommands.StartTarget, pin.TargetPath);
         Assert.True(DockCommands.IsCommand(pin.TargetPath));
+    }
+
+    [Fact]
+    public void TaskView_IsPinnedAsACommand()
+    {
+        var pin = DockPresets.Create("taskview");
+
+        Assert.NotNull(pin);
+        Assert.Equal(DockCommands.TaskViewTarget, pin.TargetPath);
+        Assert.True(DockCommands.IsCommand(pin.TargetPath));
+        Assert.Null(PinnedAppsService.ToDockItem(pin).RunningTarget);
+    }
+
+    [Fact]
+    public void TaskViewsShellName_IsOneTheShellResolves()
+    {
+        // What a click opens: a name the shell did not know would be a button that does nothing.
+        Assert.NotNull(ShellNames.DisplayName("shell:::{3080F90E-D7AD-11D9-BD98-0000947B0257}"));
     }
 
     [Theory]

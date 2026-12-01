@@ -3875,7 +3875,8 @@ public sealed partial class DockWindow : Window
             return;
         }
 
-        var down = HeldKeys.WinAndCtrl();
+        // Not the keys the dock itself has just sent to go to another desktop.
+        var down = HeldKeys.WinAndCtrl() && !VirtualDesktops.SendingKeys;
         _winCtrl.Look(down, down && HeldKeys.AnythingElse());
 
         var held = _winCtrl.IsHeld && _hotkeys is { IsLettingGo: false };
