@@ -93,6 +93,26 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   environment you signed in with, as from the taskbar, however the dock itself was started:
   a dock run from a terminal or an IDE does not hand that shell's variables to everything it
   opens.
+- **Shows the apps that are open and not pinned**, as a Mac does: after the pinned items, behind
+  a divider of the dock's own, each for as long as it has a window. Each is shown by
+  its window, live — the one in front, or else its front-most not minimized — with the app's icon
+  on its corner, as a file's type is. Windows draws the window in the dock, magnified with the
+  wave, a minimized one as it was last seen, at no cost to the dock as the window changes; it is
+  kept clear of the corner's icon, which it would otherwise cover. No dot goes under it, as none
+  goes under a Mac's window tiles: the window says it is open. One shown by its icon, if Windows
+  will not picture its window, has its dot as a pin does. A click brings
+  it forward as it does a pinned app, and its right-click menu's *Keep in dock* pins it at the end
+  of the pins. A pinned app is never shown twice, and File Explorer is shown for its windows on
+  folders no pin shows. They can be dragged into another order among themselves, which the dock
+  keeps while it runs, and one dragged in among the pins, before the divider, is pinned where it is
+  let go, as on a Mac — unless the items are locked. While it is over the pins it says so: it
+  fades from its window into its icon, which is what it will be, as a pin fades in on its corner —
+  the menu's *Keep in dock* pin, on the accent colour, as the hotkeys' numbers are drawn — and is
+  labelled *Keep in dock*; taken back, it fades back. Let go there, it arrives as its pin with the
+  pin on its corner, and the pin fades off it. They are not dragged off the dock, nor is
+  anything dropped among them, and nothing of them is saved. *Show running apps* on
+  the Behaviour page turns them off, and *Running apps from* shows only the ones with a window on
+  the dock's display.
 - **Shows an app's windows, live, above its icon**: rest the pointer on a running app for the
   *Preview delay* (150 ms unless changed), and a panel of cards comes up over it, a picture of each window
   under its title — Windows' own thumbnails, which cost the dock nothing however fast the
@@ -1420,10 +1440,11 @@ and the window previews from the keyboard, opened by pressing Up, as the taskbar
 not yet tried on screen.
 
 Version 2 is planned: more than one dock, so a machine with
-several displays can have one on each; colours for the item labels; running apps shown on the
-dock as a Mac shows them, pinned or not; widgets, starting with a live clock and date;
-subdocks, groups of items that open as a second dock above the one they are on (groups
-that open as a grid instead are built); and built-in translations beyond English. The blur keeping up with the bar was on this list, and is done.
+several displays can have one on each; colours for the item labels; widgets, starting with a
+live clock and date; subdocks, groups of items that open as a second dock above the one they are
+on (groups that open as a grid instead are built); and built-in translations beyond English. The
+blur keeping up with the bar was on this list, and is done, and so are running apps shown on the
+dock as a Mac shows them, pinned or not.
 
 ## Known gaps
 
@@ -1434,6 +1455,9 @@ that open as a grid instead are built); and built-in translations beyond English
   lists desktop programs only, and there is no browser for `shell:AppsFolder`.
 - **A folder can only be pinned by dropping it.** The Add menu's *Browse…* opens a file
   dialog, which cannot pick one.
+- **No progress or badges on running apps.** Windows gives its taskbar the progress an app sets
+  on its button and the badge it lays over its icon, and a dock of another program cannot read
+  either.
 - **Running-app matching falls back to file name.** Several Windows 11 apps are launcher
   stubs — pinned `notepad.exe` starts a process under `WindowsApps`. Matching on file name
   covers that, at the cost of a possible false positive between two different apps that share
@@ -1521,7 +1545,7 @@ that open as a grid instead are built); and built-in translations beyond English
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand six hundred and sixty-two tests cover the cosine falloff (peak, range boundary,
+One thousand five hundred and six tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -1934,6 +1958,15 @@ open, the last of them where its guide stops, the search, and each item keeping 
 that a row coming into the list unfolds while the rows below slide (`AnimatedRowPanelTests`),
 and three the shortcuts it exports (`ShortcutExportTests`): the dock's order, a folder for a
 group, and a real shortcut written.
+
+Eleven cover the running apps shown after the pins (`RunningSectionTests`): the windows no pin
+claims, one app to an app ID or else to a program, each where its first window is; two Store
+apps in the frame host every such app shares kept apart; a window not on the dock's display left
+out when only those count; the order they came onto the dock kept as others are brought
+forward, the new ones at the end; and the settings, on and from every display unless changed.
+Nine more cover where their live windows go (`LiveWindowBoxTests`): inside the item's square and
+never down to the app's icon on its corner, whatever the window's shape; their shape kept, across
+the middle; and a wide window as wide as the square, raised rather than shrunk.
 
 Thirty-five cover fitting the display (`DockFitTests`): what fits stays at the dock's size; what
 does not is made the largest whole size that fits, never below the floor, which is never above

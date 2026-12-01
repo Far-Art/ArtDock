@@ -329,7 +329,14 @@ public sealed class PinnedAppsService
     }
 
     /// <summary>Projects a stored pin onto the model the dock draws from.</summary>
-    public static DockItem ToDockItem(PinnedAppSetting app)
+    public static DockItem ToDockItem(PinnedAppSetting app) => ToDockItem(app, app.Id, unpinned: null);
+
+    /// <summary>
+    /// Projects a pin onto the model the dock draws from, under <paramref name="id"/> — for a
+    /// running app no pin stands for, which is shown as the pin it would be, with
+    /// <paramref name="unpinned"/> saying which windows are its.
+    /// </summary>
+    public static DockItem ToDockItem(PinnedAppSetting app, string id, RunningTarget? unpinned)
     {
         // A group opens nothing the shell knows, so nothing is asked of it; what it holds is
         // read as the dock's own pins are, less anything a group cannot hold.
@@ -350,10 +357,12 @@ public sealed class PinnedAppsService
         var explorerFolder = ExplorerFolder(app.TargetPath, linkTarget);
         return new DockItem
         {
-            Id = app.Id,
+            Id = id,
             Label = app.Label,
             TargetPath = app.TargetPath,
             Aumid = app.Aumid,
+            IsUnpinned = unpinned is not null,
+            RunningTarget = unpinned,
             IconPath = app.IconPath,
             UseIconNotThumbnail = app.UseIconNotThumbnail,
             FileTypeMark = FileTypeMarks.Parse(app.FileType),

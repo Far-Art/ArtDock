@@ -57,6 +57,46 @@ public sealed partial class DockWindow : Window
     private IReadOnlyList<DockItem> _pins = [];
 
     /// <summary>
+    /// The pins, and after them the running apps no pin stands for behind a divider of the
+    /// dock's own (<see cref="RefreshRunningApps"/>) — what is fitted to the display, and what
+    /// the overflow item holds the end of.
+    /// </summary>
+    private IReadOnlyList<DockItem> _shelf = [];
+
+    /// <summary>The running apps no pin stands for, as the dock shows them, in their order.</summary>
+    private IReadOnlyList<DockItem> _unpinned = [];
+
+    /// <summary>The running apps' items, by their key, kept while they run so each is made once.</summary>
+    private readonly Dictionary<string, (DockItem Item, PinnedAppSetting Pin)> _unpinnedItems = new(StringComparer.Ordinal);
+
+    /// <summary>The running apps' keys in the order they are shown, those new since at the end.</summary>
+    private List<string> _unpinnedOrder = [];
+
+    /// <summary>Works out what each running app is shown as, off the dock's thread; made with the window.</summary>
+    private RunningAppPins? _runningPins;
+
+    /// <summary>
+    /// Looks again every two seconds at which window each running app shows and at its shape —
+    /// a window resized changes neither the census nor the foreground. A handful of calls.
+    /// </summary>
+    private readonly DispatcherTimer _liveWatch = new() { Interval = TimeSpan.FromSeconds(2) };
+
+    /// <summary>
+    /// The running apps' windows shown live on the dock, by the app's key: each drawn by Windows in
+    /// the dock's window, in its item's place — see <see cref="SyncLiveWindows"/>.
+    /// </summary>
+    private readonly Dictionary<string, DwmThumbnail> _liveWindows = new(StringComparer.Ordinal);
+
+    /// <summary>The divider between the pins and the running apps.</summary>
+    private readonly DockItem _unpinnedDivider = new()
+    {
+        Id = "\u001frunning-divider",
+        Label = string.Empty,
+        IsSeparator = true,
+        IsUnpinned = true
+    };
+
+    /// <summary>
     /// The icon set the items are drawn from, or null for their own icons. Looked up when the
     /// items are rebuilt, which a change of set is — see <see cref="SignatureOf"/>.
     /// </summary>
@@ -224,6 +264,12 @@ public sealed partial class DockWindow : Window
         {
             KeepOnDisplay();
             CheckFront();
+
+            // A window moved to another display is not heard by the census.
+            if (_displayCount > 1 && _applied is { ShowRunningApps: true, RunningAppsScope: RunningAppsScope.DockDisplay })
+            {
+                RefreshRunningState();
+            }
         };
         _onForeground = (_, _, _, _, _, _, _) =>
         {
@@ -272,6 +318,9 @@ public sealed partial class DockWindow : Window
             _flying?.Dispose();
             _flying = null;
             _runningApps.Dispose();
+            _runningPins?.Dispose();
+            _liveWatch.Stop();
+            DropLiveWindows();
             _backdrop?.Dispose();
             _binWatch?.Dispose();
             _associationWatch?.Dispose();
@@ -457,6 +506,11 @@ public sealed partial class DockWindow : Window
 
         // Started after the window exists so the WinEvent hooks land on a thread with a
         // running message loop.
+        _runningPins = new RunningAppPins(Dispatcher);
+        _runningPins.Found += (_, _) => RefreshRunningState();
+        _liveWatch.Tick += (_, _) => SyncLiveWindows();
+        _dock.LiveBoxesChanged += (_, _) => PlaceLiveWindows();
+        _liveWatch.Start();
         _runningApps.Start();
         RefreshRunningState();
     }
@@ -481,6 +535,13 @@ public sealed partial class DockWindow : Window
             // Before the items are read: a group's picture is drawn as they are.
             GroupArt.Configure(settings.GroupFitsContents);
             _pins = ResolveItems(settings);
+
+            // Made again with the pins, in the icon set and the language they are made in now, and
+            // counted again against them — in place, so the running apps keep their icons on the
+            // dock (their ids are the same) rather than going and coming back.
+            _unpinnedItems.Clear();
+            RefreshRunningApps();
+            ComposeShelf();
             _fileWatch?.Watch(_pins.SelectMany(EveryItem)
                 .Select(pin => pin.TargetPath)
                 .Where(PinnedAppsService.CouldHaveThumbnail)
@@ -492,12 +553,18 @@ public sealed partial class DockWindow : Window
             RefreshOpenGroup();
             NameArrivedGroup();
         }
+        else if (settings.ShowRunningApps != _runningShown || settings.RunningAppsScope != _runningScope)
+        {
+            RefreshRunningState();
+        }
 
         // Not in ApplyAppearance: that path is what a slider drag takes, and this is about
         // what the dock will let you do rather than about how it looks.
         _dock.ReorderEnabled = !settings.LockItemOrder;
         _dock.GroupDropEnabled = !settings.LockItemContents;
         _dock.RemoveEnabled = !settings.LockItemContents;
+        _dock.KeepEnabled = !settings.LockItemContents;
+        _dock.KeepLabel = Localizer.Get("Menu.KeepInDock");
 
         // The hotkeys in force, which the settings dialog previews like everything else — so a
         // new one can be tried before Save, and Cancel puts the old one back. Nothing is asked
@@ -631,7 +698,7 @@ public sealed partial class DockWindow : Window
     /// <summary>Raised when <see cref="Fit"/> has changed: the icons shrunk or grown, or items gone behind the overflow item or come out.</summary>
     public event EventHandler? FitChanged;
 
-    /// <summary>The pins <see cref="_items"/> was last made from, so a fit that changes nothing leaves the row alone.</summary>
+    /// <summary>The shelf <see cref="_items"/> was last made from, so a fit that changes nothing leaves the row alone.</summary>
     private IReadOnlyList<DockItem>? _fittedPins;
 
     /// <summary>The overflow item on the dock now, or null while everything fits.</summary>
@@ -665,7 +732,7 @@ public sealed partial class DockWindow : Window
     private void FitToDisplay(DockSettings settings)
     {
         var fit = DockFit.Compute(
-            _pins.Count, settings.IconSize, settings.IconFloor, settings.GapFraction,
+            _shelf.Count, settings.IconSize, settings.IconFloor, settings.GapFraction,
             settings.Metrics.PaddingX, RowRoomOn(settings), WaveFractionOf(settings));
 
         _dock.UpdateMetrics(settings.MetricsAt(fit.IconSize));
@@ -674,24 +741,32 @@ public sealed partial class DockWindow : Window
         Fit = fit;
 
         // Its name says how many it holds, in the language in force, which can change alone.
-        var visible = Math.Min(fit.Visible, _pins.Count);
-        var label = visible < _pins.Count ? Localizer.Format("Overflow.Items", _pins.Count - visible) : null;
+        var visible = Math.Min(fit.Visible, _shelf.Count);
+        var hidden = _shelf.Skip(visible).Count(item => !ReferenceEquals(item, _unpinnedDivider));
+        var label = hidden > 0 ? Localizer.Format("Overflow.Items", hidden) : null;
 
-        if (!changed && ReferenceEquals(_fittedPins, _pins) && _overflow?.Label == label)
+        if (!changed && ReferenceEquals(_fittedPins, _shelf) && _overflow?.Label == label)
         {
             return;
         }
 
-        _fittedPins = _pins;
+        _fittedPins = _shelf;
         var shown = new List<DockItem>(visible + 1);
         for (var i = 0; i < visible; i++)
         {
-            shown.Add(_pins[i]);
+            shown.Add(_shelf[i]);
+        }
+
+        // Never a divider with nothing after it.
+        if (shown.Count > 0 && ReferenceEquals(shown[^1], _unpinnedDivider))
+        {
+            shown.RemoveAt(shown.Count - 1);
         }
 
         _overflow = null;
         if (label is not null)
         {
+            _overflowFrom = shown.Count;
             _overflow = new DockItem
             {
                 Id = OverflowId,
@@ -773,10 +848,13 @@ public sealed partial class DockWindow : Window
         return DockFit.WaveRoom(new DockLayout(settings.MetricsAt(size)), settings.BottomMargin) / size;
     }
 
+    /// <summary>Where in <see cref="_shelf"/> the items behind the overflow item start.</summary>
+    private int _overflowFrom;
+
     /// <summary>Whether an item is behind the overflow item rather than on the dock.</summary>
     private bool IsHidden(string? id) =>
         id is not null && _overflow is not null && !_items.Any(item => item.Id == id)
-        && _pins.Any(pin => pin.Id == id);
+        && _shelf.Any(pin => pin.Id == id);
 
     /// <summary>The id the dock shows an item under: its own, or the overflow item's while it is behind it.</summary>
     private string? ShownId(string? id) => IsHidden(id) ? OverflowId : id;
@@ -784,9 +862,9 @@ public sealed partial class DockWindow : Window
     /// <summary>The item the dock shows for an item: itself, or the overflow item while it is behind it.</summary>
     private DockItem Shown(DockItem item) => IsHidden(item.Id) && _overflow is { } overflow ? overflow : item;
 
-    /// <summary>The pins behind the overflow item, in their order.</summary>
+    /// <summary>The items behind the overflow item, in their order: pins, and the running apps after them.</summary>
     private IEnumerable<DockItem> HiddenPins() =>
-        _overflow is null ? [] : _pins.Skip(_items.Count - 1);
+        _overflow is null ? [] : _shelf.Skip(_overflowFrom);
 
     /// <summary>
     /// The overflow item's dot: lit while anything behind it runs, hollow while anything is
@@ -1949,7 +2027,7 @@ public sealed partial class DockWindow : Window
     {
         // The overflow item is no item to edit or take off: right-clicked, it is the dock's own
         // menu, as the bar between icons is.
-        if (item is { IsOverflow: true })
+        if (item is { IsOverflow: true } or { IsUnpinned: true, IsSeparator: true })
         {
             item = null;
         }
@@ -2052,6 +2130,14 @@ public sealed partial class DockWindow : Window
         {
             menu.Items.Add(MenuHost.Note(LockedMenuNote, MenuGlyph.Locked));
             menu.Items.Add(new Separator());
+        }
+        else if (item is { IsUnpinned: true })
+        {
+            // A running app that is not pinned has nothing to edit or take off: it goes when it
+            // quits. What it can be is kept.
+            menu.Items.Add(RoomFor(_pins.Count) > 0
+                ? MenuHost.Item(Localizer.Get("Menu.KeepInDock"), MenuGlyph.Taskbar, () => KeepInDock(item))
+                : MenuHost.Note(Localizer.Get("Menu.Full"), MenuGlyph.Taskbar));
         }
         else if (item is not null)
         {
@@ -5570,6 +5656,24 @@ public sealed partial class DockWindow : Window
     /// <summary>Persists a drag that moved an icon to a new position.</summary>
     private void OnItemReordered(object? sender, (int From, int To) move)
     {
+        // A running app that is not pinned: let go among the pins, before the divider, it is pinned
+        // there, as on a Mac; among the other running apps, it is moved among them — their order
+        // is the dock's own, kept while the dock runs, and nothing is saved.
+        if (move.From >= 0 && move.From < _items.Count && _items[move.From] is { IsUnpinned: true } dragged)
+        {
+            var firstUnpinned = _items.ToList().FindIndex(item => item is { IsUnpinned: true, IsSeparator: false });
+            if (move.To < firstUnpinned)
+            {
+                KeepInDock(dragged, move.To);
+            }
+            else
+            {
+                ReorderUnpinned(dragged, move.To);
+            }
+
+            return;
+        }
+
         var settings = ContentsToSave();
         if (move.From < 0 || move.From >= settings.PinnedApps.Count)
         {
@@ -5684,8 +5788,11 @@ public sealed partial class DockWindow : Window
 
     private void RefreshRunningState()
     {
+        // First, so the running apps' own dots below are of the windows counted for them now.
+        RefreshRunningApps();
+
         var changed = false;
-        foreach (var item in _pins.SelectMany(pin => pin.IsGroup ? pin.Children : [pin]))
+        foreach (var item in _pins.SelectMany(pin => pin.IsGroup ? pin.Children : [pin]).Concat(_unpinned))
         {
             var running = _runningApps.IsRunning(item.RunningTarget);
             var elevated = running && _runningApps.IsElevated(item.RunningTarget);
@@ -5731,6 +5838,338 @@ public sealed partial class DockWindow : Window
         {
             _dock.RefreshRunningState();
         }
+
+        // The window in front may now be another of an app's, and an app may have come or gone.
+        SyncLiveWindows();
+    }
+
+    /// <summary>Whether running apps were shown, and which, as of the last <see cref="RefreshRunningApps"/>.</summary>
+    private bool _runningShown;
+
+    private RunningAppsScope _runningScope;
+
+    /// <summary>The prefix of a running app's item's id, which no pin's can begin with.</summary>
+    private const string UnpinnedIdPrefix = "\u001frunning:";
+
+    /// <summary>
+    /// Puts the running apps no pin stands for on the dock after the pins, or takes them off:
+    /// those with a window open that no pin claims, on any display or only on the dock's
+    /// (<see cref="DockSettings.ShowRunningApps"/>, <see cref="DockSettings.RunningAppsScope"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A pin claims the windows that light its dot, so an app pinned is never shown twice, and
+    /// File Explorer is shown for its windows on folders no pin shows. What an app is shown as
+    /// is worked out off the dock's thread (<see cref="RunningAppPins"/>): it comes onto the dock
+    /// once that is known, a moment after its first window.
+    /// </para>
+    /// <para>
+    /// Asked whenever the census changes, and while only the dock's display counts, at every look
+    /// at what is in front as well — a window dragged to another display makes or destroys no
+    /// window, and the census does not hear it. The row is rebuilt only when what is shown changes.
+    /// </para>
+    /// </remarks>
+    private void RefreshRunningApps()
+    {
+        if (_runningPins is null)
+        {
+            return;
+        }
+
+        _runningShown = _applied.ShowRunningApps;
+        _runningScope = _applied.RunningAppsScope;
+
+        List<RunningApp> apps = [];
+        if (_runningShown)
+        {
+            var claimed = new HashSet<nint>();
+            foreach (var pin in _pins.SelectMany(EveryItem))
+            {
+                claimed.UnionWith(_runningApps.WindowsOf(pin.RunningTarget));
+            }
+
+            var display = _runningScope == RunningAppsScope.DockDisplay ? DockMonitor() : 0;
+            apps = RunningSection.Unclaimed(
+                _runningApps.Census,
+                claimed,
+                window => display == 0
+                    || NativeMethods.MonitorFromWindow(window.Window, NativeMethods.MONITOR_DEFAULTTONEAREST) == display);
+        }
+
+        var byKey = apps.ToDictionary(app => app.Key, StringComparer.Ordinal);
+        _runningApps.SetUnpinned(apps.ToDictionary(app => app.Key, app => app.Windows, StringComparer.Ordinal));
+        _runningPins.Forget(byKey.Keys.ToHashSet(StringComparer.Ordinal));
+        _unpinnedOrder = RunningSection.Order(_unpinnedOrder, byKey.Keys);
+
+        var shown = new List<DockItem>();
+        foreach (var key in _unpinnedOrder)
+        {
+            var app = byKey[key];
+            if (_unpinnedItems.TryGetValue(key, out var made))
+            {
+                shown.Add(made.Item);
+                continue;
+            }
+
+            if (!_runningPins.TryGet(key, app.Path, app.AppId, out var pin) || pin is null)
+            {
+                continue;
+            }
+
+            var item = PinnedAppsService.ToDockItem(
+                pin, UnpinnedIdPrefix + key, new RunningTarget { Unpinned = key });
+            _pinnedApps.ResolveIcons([item], _iconSet);
+            item.IsRunning = true;
+            _unpinnedItems[key] = (item, pin);
+            shown.Add(item);
+        }
+
+        foreach (var gone in _unpinnedItems.Keys.Where(key => !byKey.ContainsKey(key)).ToList())
+        {
+            _unpinnedItems.Remove(gone);
+        }
+
+        if (shown.SequenceEqual(_unpinned))
+        {
+            return;
+        }
+
+        _unpinned = shown;
+        ComposeShelf();
+        FitToDisplay(_applied);
+    }
+
+    /// <summary>
+    /// Shows each running app's window live on its item: registers with Windows a live picture of
+    /// the window (<see cref="DwmThumbnail"/>) in the dock's own window, and puts it where the item
+    /// has it. An app whose window Windows will not picture shows its icon.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Windows draws it from the window's own surface, so it moves as the window does and costs the
+    /// dock nothing per frame — the same with the blur, without it and under No GPU. It draws it over
+    /// everything in its rectangle, so the item keeps the window clear of what it draws itself: the
+    /// app's icon on the corner and the dot (<c>DockItemVisual.LiveBoxLocal</c>).
+    /// </para>
+    /// <para>
+    /// The window is the one in front if it is the app's, or else its front-most not minimized, or
+    /// failing that its front-most: a minimized window gives the picture it had. Asked whenever what
+    /// is running changes and every two seconds; where the pictures go is
+    /// <see cref="PlaceLiveWindows"/>'s, every frame the icons move.
+    /// </para>
+    /// </remarks>
+    private void SyncLiveWindows()
+    {
+        var host = _chrome?.Hwnd ?? 0;
+
+        foreach (var (key, made) in _unpinnedItems)
+        {
+            var item = made.Item;
+            var window = host == 0 ? 0 : LiveWindowFor(item);
+            if (_liveWindows.TryGetValue(key, out var live) && live.Source != window)
+            {
+                live.Dispose();
+                _liveWindows.Remove(key);
+                live = null;
+            }
+
+            if (live is null && window != 0 && DwmThumbnail.Register(host, window) is { } registered)
+            {
+                live = registered;
+                _liveWindows[key] = live;
+            }
+
+            Size? size = live?.SourceSize() is { IsEmpty: false } source ? source : null;
+            if (live is not null && size is null)
+            {
+                live.Dispose();
+                _liveWindows.Remove(key);
+                live = null;
+            }
+
+            if (item.LiveWindowSize != size)
+            {
+                item.LiveWindowSize = size;
+                _dock.RefreshIcon(item);
+
+                // Its dot goes, or comes back: none under a window shown live.
+                _dock.RefreshRunningState();
+            }
+        }
+
+        foreach (var gone in _liveWindows.Keys.Where(key => !_unpinnedItems.ContainsKey(key)).ToList())
+        {
+            _liveWindows[gone].Dispose();
+            _liveWindows.Remove(gone);
+        }
+
+        PlaceLiveWindows();
+    }
+
+    /// <summary>
+    /// Puts each live window where its item has it, as the dock last drew the icons
+    /// (<see cref="DockBar.RenderedLiveBoxes"/>), in the dock window's pixels, or hides it while its
+    /// item is not on the dock.
+    /// </summary>
+    private void PlaceLiveWindows()
+    {
+        if (_liveWindows.Count == 0)
+        {
+            return;
+        }
+
+        var target = PresentationSource.FromVisual(_dock) is { CompositionTarget: { } composition, RootVisual: { } root }
+            ? (composition.TransformToDevice, _dock.TransformToAncestor(root))
+            : ((Matrix, GeneralTransform)?)null;
+
+        foreach (var (key, live) in _liveWindows)
+        {
+            var where = Int32Rect.Empty;
+            byte opacity = 255;
+            if (target is var (toDevice, toWindow)
+                && _unpinnedItems.TryGetValue(key, out var made)
+                && _dock.RenderedLiveBoxes.TryGetValue(made.Item.Id, out var placed))
+            {
+                var near = toDevice.Transform(toWindow.Transform(placed.Box.TopLeft));
+                var far = toDevice.Transform(toWindow.Transform(placed.Box.BottomRight));
+                var left = (int)Math.Round(near.X);
+                var top = (int)Math.Round(near.Y);
+                where = new Int32Rect(left, top, (int)Math.Round(far.X) - left, (int)Math.Round(far.Y) - top);
+
+                // Faded as the item crosses to its icon, dragged in among the pins.
+                opacity = (byte)Math.Round(Math.Clamp(placed.Opacity, 0, 1) * 255);
+            }
+
+            live.Show(where, opacity: opacity);
+        }
+    }
+
+    /// <summary>Takes every live window down, and puts their items back to their icons.</summary>
+    private void DropLiveWindows()
+    {
+        foreach (var live in _liveWindows.Values)
+        {
+            live.Dispose();
+        }
+
+        _liveWindows.Clear();
+        foreach (var (_, made) in _unpinnedItems)
+        {
+            if (made.Item.LiveWindowSize is not null)
+            {
+                made.Item.LiveWindowSize = null;
+                _dock.RefreshIcon(made.Item);
+                _dock.RefreshRunningState();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The window of a running app to show live: the one in front if it is the app's, or else its
+    /// front-most not minimized, or its front-most — 0 for none.
+    /// </summary>
+    private nint LiveWindowFor(DockItem item)
+    {
+        var windows = _runningApps.WindowsOf(item.RunningTarget);
+        if (windows.Count == 0)
+        {
+            return 0;
+        }
+
+        var foreground = WindowsApi.GetForegroundWindow();
+        if (windows.Contains(foreground))
+        {
+            return foreground;
+        }
+
+        var inOrder = _runningApps.Census.Select(open => open.Window).Where(windows.Contains).ToList();
+        return inOrder.FirstOrDefault(open => !WindowsApi.IsIconic(open)) is var shown and not 0
+            ? shown
+            : inOrder.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Moves a running app that is not pinned to <paramref name="to"/>, a place in the row as the
+    /// dock shows it, among the running apps — those behind the overflow item staying after them.
+    /// </summary>
+    private void ReorderUnpinned(DockItem dragged, int to)
+    {
+        var row = _items.Where(item => item is { IsUnpinned: true, IsSeparator: false }).ToList();
+        if (row.Count == 0 || !row.Remove(dragged))
+        {
+            return;
+        }
+
+        var first = _items.ToList().FindIndex(item => item is { IsUnpinned: true, IsSeparator: false });
+        row.Insert(Math.Clamp(to - first, 0, row.Count), dragged);
+
+        var keys = row.Select(item => item.Id[UnpinnedIdPrefix.Length..]).ToList();
+        _unpinnedOrder = [.. keys, .. _unpinnedOrder.Where(key => !keys.Contains(key))];
+        RefreshRunningState();
+    }
+
+    /// <summary>Puts the pins and the running apps after them together (<see cref="_shelf"/>).</summary>
+    private void ComposeShelf()
+    {
+        if (_unpinned.Count == 0)
+        {
+            _shelf = _pins;
+            return;
+        }
+
+        var shelf = new List<DockItem>(_pins.Count + _unpinned.Count + 1);
+        shelf.AddRange(_pins);
+
+        // Not after a separator of the user's, which already sets the end off.
+        if (_pins.Count > 0 && !_pins[^1].IsSeparator)
+        {
+            shelf.Add(_unpinnedDivider);
+        }
+
+        shelf.AddRange(_unpinned);
+        _shelf = shelf;
+    }
+
+    /// <summary>The display the dock is on, as Windows' handle for it; 0 with a single display, where every window counts.</summary>
+    private nint DockMonitor()
+    {
+        if (_display.IsEmpty || Screens.Count < 2)
+        {
+            return 0;
+        }
+
+        var bounds = new NativeMethods.NativeRect
+        {
+            Left = (int)_display.Left,
+            Top = (int)_display.Top,
+            Right = (int)_display.Right,
+            Bottom = (int)_display.Bottom
+        };
+        return NativeMethods.MonitorFromRect(ref bounds, NativeMethods.MONITOR_DEFAULTTONEAREST);
+    }
+
+    /// <summary>
+    /// Pins a running app: at the end of the pins, for <em>Keep in dock</em>, or at
+    /// <paramref name="at"/>, a place among the pins, for one dragged there. It is then the pin that
+    /// claims its windows, and it leaves the running apps.
+    /// </summary>
+    private void KeepInDock(DockItem item, int? at = null)
+    {
+        if (_applied.LockItemContents || RoomFor(_pins.Count) <= 0
+            || _unpinnedItems.Values.FirstOrDefault(made => ReferenceEquals(made.Item, item)).Pin is not { } kept)
+        {
+            return;
+        }
+
+        var pin = kept.Clone();
+        pin.Id = Guid.NewGuid().ToString("N");
+        var settings = ContentsToSave();
+        settings.PinnedApps.Insert(Math.Clamp(at ?? settings.PinnedApps.Count, 0, settings.PinnedApps.Count), pin);
+
+        // Let go among the pins with a pin on its corner: the new pin arrives with it, and it fades.
+        _dock.FadePinOn(at is null ? null : pin.Id);
+        _settings.Save(settings);
+        _dock.FadePinOn(null);
     }
 
     /// <summary>

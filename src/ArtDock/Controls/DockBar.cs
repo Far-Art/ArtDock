@@ -1400,6 +1400,14 @@ public sealed class DockBar : Canvas
                 visual = new DockItemVisual(item, Metrics.BaseSize, isGhost) { CastsShadow = IconShadows, Overlay = IconOverlay };
                 visual.SnapToSlot(slot);
 
+                // A running app let go among the pins arrives as its pin with the pin it was let go
+                // with on its corner, and the pin fades off it.
+                if (!isGhost && item.Id == _pinFadeId)
+                {
+                    visual.StartKeepFade();
+                    _pinFadeId = null;
+                }
+
                 // A drop preview grows into the slot the row is opening for it, rather than
                 // being placed in it whole. Reduce-motion covers this the way it covers the
                 // launch pulse: it is motion, and nothing depends on seeing it.
@@ -1506,7 +1514,7 @@ public sealed class DockBar : Canvas
         var place = 0;
         foreach (var visual in _items)
         {
-            var counted = !visual.IsGhost && !visual.Item.IsOverflow && DockKeys.CanHold(visual.Item);
+            var counted = !visual.IsGhost && !visual.Item.IsOverflow && !visual.Item.IsUnpinned && DockKeys.CanHold(visual.Item);
             if (counted)
             {
                 place++;
@@ -1554,7 +1562,7 @@ public sealed class DockBar : Canvas
     private void BeginSlotAnimation()
     {
         _slotsMoving = _items.Exists(visual => visual.IsSlotMoving);
-        _iconsGrowing = _items.Exists(visual => visual.IsEntering);
+        _iconsGrowing = _items.Exists(visual => visual.IsEntering || visual.IsKeepFading);
 
         // The first row is placed rather than grown into.
         if (_barSlots < 0)
@@ -1590,6 +1598,7 @@ public sealed class DockBar : Canvas
             moving |= visual.AdvanceSlot(deltaMs);
             growing |= visual.AdvanceEntry(deltaMs);
             growing |= visual.AdvanceDrop(deltaMs, instant: !MagnificationEnabled);
+            growing |= visual.AdvanceKeep(deltaMs, instant: !MagnificationEnabled);
         }
 
         _slotsMoving = moving;
@@ -1810,6 +1819,9 @@ public sealed class DockBar : Canvas
                 visual.InvalidateVisual();
             }
         }
+
+        // Its window may have come to be shown live, or gone from it, or changed shape.
+        NoteLiveBoxes();
     }
 
     /// <summary>
@@ -2620,10 +2632,22 @@ public sealed class DockBar : Canvas
 
     /// <summary>
     /// How many slots, from the start of the row, things can be moved into and dropped among —
-    /// all of them, but for an overflow item at the end, which stays the last.
+    /// all of them, but for the running apps that are not pinned and an overflow item, which
+    /// stay at the end, after the pins.
     /// </summary>
-    private int MovableCount =>
-        _items.Count > 0 && _items[^1].Item.IsOverflow ? _items.Count - 1 : _items.Count;
+    private int MovableCount
+    {
+        get
+        {
+            var count = 0;
+            while (count < _items.Count && !_items[count].Item.IsOverflow && !_items[count].Item.IsUnpinned)
+            {
+                count++;
+            }
+
+            return count;
+        }
+    }
 
     /// <summary>
     /// Shows what a drop would add, at the slot it would land in.
@@ -2831,6 +2855,7 @@ public sealed class DockBar : Canvas
         // the geometry changes underneath a wave that never drops.
         RecomputeGeometry();
         ApplyWaveTransforms();
+        NoteLiveBoxes();
     }
 
     /// <summary>Pushes this frame's geometry onto the icons' transforms.</summary>
@@ -2914,6 +2939,7 @@ public sealed class DockBar : Canvas
     /// </remarks>
     public void BeginPress()
     {
+        ShowKeepCue(false);
         Land();
         SetIntoGroup(-1);
         EndDragOff();
@@ -2954,7 +2980,11 @@ public sealed class DockBar : Canvas
 
         if (_dragging)
         {
-            return EndDrag();
+            // Taken off once the drop has been acted on: one pinned is gone from the row by then,
+            // so its icon is never seen to turn back into its window on the way.
+            var ended = EndDrag();
+            ShowKeepCue(false);
+            return ended;
         }
 
         return Activate(pressed, click);
@@ -3001,6 +3031,7 @@ public sealed class DockBar : Canvas
     public void CancelPress()
     {
         _middlePressedIndex = -1;
+        ShowKeepCue(false);
         if (_pressedIndex < 0 && !_dragging)
         {
             return;
@@ -3024,7 +3055,8 @@ public sealed class DockBar : Canvas
     private void UpdateDrag(Point local)
     {
         if (_pressedIndex < 0 || !ReorderEnabled
-            || (_pressedIndex < _items.Count && _items[_pressedIndex].Item.IsOverflow))
+            || (_pressedIndex < _items.Count
+                && _items[_pressedIndex].Item is { IsOverflow: true } or { IsUnpinned: true, IsSeparator: true }))
         {
             return;
         }
@@ -3051,7 +3083,10 @@ public sealed class DockBar : Canvas
         _dragOff.LiftDistance = Metrics.BaseSize / 2;
         _dragOff.RemoveDistance = Metrics.BaseSize * 5;
         _dragOff.Slack = Metrics.BaseSize / 4;
-        var state = _dragOff.Look(HoverTop - local.Y);
+
+        // A running app that is not pinned only moves among the others: it is not taken off the
+        // dock, which it goes from when it quits.
+        var state = IsDraggingUnpinned ? DragOffState.OnBar : _dragOff.Look(HoverTop - local.Y);
 
         // Off the dock, the gap stays where the icon came from, which is where letting go
         // short of Remove's distance drops it back. Over a group the row holds still, so the
@@ -3073,6 +3108,8 @@ public sealed class DockBar : Canvas
             _dragTarget = state == DragOffState.OnBar ? SlotAt(local.X) : _dragIndex;
         }
 
+        ShowKeepCue(IsDraggingUnpinned && _dragTarget >= 0 && _dragTarget < FirstUnpinnedIndex());
+
         if (state != _dragOffShown)
         {
             AnnounceDragOff(state);
@@ -3093,7 +3130,7 @@ public sealed class DockBar : Canvas
         }
 
         var dragged = _items[_dragIndex].Item;
-        if (dragged.IsGroup || dragged.IsSeparator || dragged.IsOverflow)
+        if (dragged.IsGroup || dragged.IsSeparator || dragged.IsOverflow || dragged.IsUnpinned)
         {
             return null;
         }
@@ -3308,11 +3345,12 @@ public sealed class DockBar : Canvas
     /// </remarks>
     private int SlotAt(double localX)
     {
-        // Never the overflow item's: it stays at the end, and nothing is moved past it.
-        var count = MovableCount;
-        if (count == 0)
+        // Within the dragged item's own part of the row: a pin among the pins, a running app among
+        // the running apps — and never the overflow item's slot, nor the divider's.
+        var (first, last) = DragRange();
+        if (last < first)
         {
-            return 0;
+            return Math.Max(0, first);
         }
 
         if (_slotOffsets.Length != _items.Count)
@@ -3320,10 +3358,10 @@ public sealed class DockBar : Canvas
             var resting = (int)Math.Floor(
                 (localX - RestingBarLeft() - Metrics.PaddingX) / Metrics.Pitch);
 
-            return Math.Clamp(resting, 0, count - 1);
+            return Math.Clamp(resting, first, last);
         }
 
-        for (var slot = count - 1; slot > 0; slot--)
+        for (var slot = last; slot > first; slot--)
         {
             if (localX >= _iconsLeft + _slotOffsets[slot])
             {
@@ -3331,7 +3369,96 @@ public sealed class DockBar : Canvas
             }
         }
 
-        return 0;
+        return first;
+    }
+
+    /// <summary>What the label says over a running app dragged in among the pins, to be pinned there; set by the dock's window, in its language.</summary>
+    public string? KeepLabel { get; set; }
+
+    /// <summary>The dragged running app's visual while it shows it is to be pinned, or null.</summary>
+    private DockItemVisual? _keepCue;
+
+    /// <summary>
+    /// Shows, or stops showing, that letting go will pin the running app being dragged: while its
+    /// slot is among the pins, it is drawn as its icon — what it will be on the dock — rather than
+    /// its window, and labelled <see cref="KeepLabel"/>. Asked for on 2026-12-01.
+    /// </summary>
+    private void ShowKeepCue(bool show)
+    {
+        var visual = show && _dragIndex >= 0 && _dragIndex < _items.Count ? _items[_dragIndex] : null;
+        if (ReferenceEquals(visual, _keepCue))
+        {
+            return;
+        }
+
+        _keepCue?.SetKeep(false);
+        _keepCue = visual;
+        visual?.SetKeep(true);
+
+        // Faded by the frame loop, the live window under it with it; the label changes at once.
+        _iconsGrowing = true;
+        EnsureRendering();
+        NoteLiveBoxes();
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// The id of a pin about to arrive from a running app let go among the pins, whose item comes
+    /// with the pin it was let go with and fades it off; null for none.
+    /// </summary>
+    private string? _pinFadeId;
+
+    /// <summary>Says that the pin <paramref name="id"/>, about to arrive, was a running app let go among the pins.</summary>
+    public void FadePinOn(string? id) => _pinFadeId = id;
+
+    /// <summary>Where the running apps that are not pinned start in the row; the row's length when there are none.</summary>
+    private int FirstUnpinnedIndex()
+    {
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (_items[i].Item is { IsUnpinned: true, IsSeparator: false } && !_items[i].IsGhost)
+            {
+                return i;
+            }
+        }
+
+        return _items.Count;
+    }
+
+    /// <summary>Whether the item being dragged is a running app that is not pinned.</summary>
+    private bool IsDraggingUnpinned =>
+        _dragIndex >= 0 && _dragIndex < _items.Count && _items[_dragIndex].Item is { IsUnpinned: true };
+
+    /// <summary>
+    /// Whether a running app that is not pinned may be dragged in among the pins, to be pinned
+    /// where it is let go — not while the dock's contents are locked.
+    /// </summary>
+    public bool KeepEnabled { get; set; } = true;
+
+    /// <summary>
+    /// The first and last slots the dragged item may be let go in: the pins' for a pin; for a
+    /// running app that is not pinned, the running apps' — after the divider, before any overflow
+    /// item — and the pins' as well while it may be pinned that way (<see cref="KeepEnabled"/>).
+    /// </summary>
+    private (int First, int Last) DragRange()
+    {
+        if (!IsDraggingUnpinned)
+        {
+            return (0, MovableCount - 1);
+        }
+
+        var first = -1;
+        var last = -1;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (_items[i].Item is { IsUnpinned: true, IsSeparator: false } && !_items[i].IsGhost)
+            {
+                first = first < 0 ? i : first;
+                last = i;
+            }
+        }
+
+        return (KeepEnabled && first >= 0 ? 0 : first, last);
     }
 
     /// <summary>
@@ -3606,6 +3733,7 @@ public sealed class DockBar : Canvas
             AdvancePills(deltaMs);
             AdvanceIcons(deltaMs);
             ApplyWave();
+            NoteLiveBoxes();
         }
         finally
         {
@@ -4459,6 +4587,13 @@ public sealed class DockBar : Canvas
 
         _announceAt = null;
 
+        // The running apps' live windows, drawn as the icons were, on the same schedule as the bar.
+        if (!SameBoxes(_notedLive, RenderedLiveBoxes))
+        {
+            RenderedLiveBoxes = _notedLive;
+            LiveBoxesChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         var handedOver = RenderedDrawsBar != DrawsBar;
         RenderedDrawsBar = DrawsBar;
 
@@ -4472,6 +4607,78 @@ public sealed class DockBar : Canvas
 
         (RenderedBarRect, RenderedBarRadius, RenderedBarCorners) = (rect, radius, corners);
         BarRectChanged?.Invoke(this, rect);
+    }
+
+    /// <summary>
+    /// Raised, as <see cref="BarRectChanged"/> is, once the frames that drew them are on the screen,
+    /// when the boxes the running apps' live windows go in have changed (<see cref="RenderedLiveBoxes"/>).
+    /// </summary>
+    public event EventHandler? LiveBoxesChanged;
+
+    /// <summary>
+    /// Where each item showing its window live (<see cref="DockItem.LiveWindowSize"/>) has it, by the
+    /// item's id, in this element's units, as drawn — announced as <see cref="RenderedBarRect"/> is,
+    /// so the windows Windows draws on the sheet keep to the icons the dock draws over them.
+    /// </summary>
+    public IReadOnlyDictionary<string, (Rect Box, double Opacity)> RenderedLiveBoxes { get; private set; } = NoBoxes;
+
+    private static readonly Dictionary<string, (Rect Box, double Opacity)> NoBoxes = new(StringComparer.Ordinal);
+
+    /// <summary>The live boxes last noted, waiting to be announced once drawn.</summary>
+    private IReadOnlyDictionary<string, (Rect Box, double Opacity)> _notedLive = NoBoxes;
+
+    /// <summary>
+    /// Notes where the live windows go as the icons stand now, to be announced once drawn — see
+    /// <see cref="NoteBarShape"/>, which this keeps step with.
+    /// </summary>
+    private void NoteLiveBoxes()
+    {
+        Dictionary<string, (Rect Box, double Opacity)>? boxes = null;
+        foreach (var visual in _items)
+        {
+            if (visual.LiveBox() is { } box)
+            {
+                (boxes ??= new Dictionary<string, (Rect Box, double Opacity)>(StringComparer.Ordinal))[visual.Item.Id] = box;
+            }
+        }
+
+        var noted = (IReadOnlyDictionary<string, (Rect Box, double Opacity)>?)boxes ?? NoBoxes;
+        if (SameBoxes(noted, _notedLive))
+        {
+            return;
+        }
+
+        _notedLive = noted;
+        if (LiveBoxesChanged is null)
+        {
+            RenderedLiveBoxes = noted;
+            return;
+        }
+
+        var drawnIn = _inFrame ? _frame : _frame + 1;
+        _announceAt = Math.Max(_announceAt ?? 0, drawnIn + 1);
+        EnsureRendering();
+    }
+
+    /// <summary>The same boxes for the same items, to a hundredth of a DIP, at the same opacity to a step of 255.</summary>
+    private static bool SameBoxes(
+        IReadOnlyDictionary<string, (Rect Box, double Opacity)> a, IReadOnlyDictionary<string, (Rect Box, double Opacity)> b)
+    {
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        foreach (var (id, box) in a)
+        {
+            if (!b.TryGetValue(id, out var other) || !SameShape(box.Box, 0, other.Box, 0)
+                || Math.Abs(box.Opacity - other.Opacity) * 255 >= 0.5)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The same shape, to a hundredth of a DIP — which is to say, drawn the same.</summary>
@@ -4766,8 +4973,11 @@ public sealed class DockBar : Canvas
         for (var i = 0; i < _items.Count; i++)
         {
             var item = _items[i].Item;
-            // Not under an icon pulled off the dock: the dot is the icon's, and goes with it.
-            if ((!item.IsRunning && !item.IsClosing) || (_dragging && _dragOff.IsLifted && i == _dragIndex))
+            // Not under an icon pulled off the dock: the dot is the icon's, and goes with it. Nor
+            // under a running app shown by its window live, which says it is open as a Mac's
+            // window tiles do, with no dot (asked for on 2026-12-01).
+            if ((!item.IsRunning && !item.IsClosing) || item.LiveWindowSize is not null
+                || (_dragging && _dragOff.IsLifted && i == _dragIndex))
             {
                 continue;
             }
@@ -4936,6 +5146,12 @@ public sealed class DockBar : Canvas
     /// </summary>
     private (int Index, string? Text) WantedLabel()
     {
+        // A running app dragged in among the pins says what letting go will do.
+        if (_keepCue is { } keeping && _items.IndexOf(keeping) is var kept and >= 0 && KeepLabel is { Length: > 0 } keep)
+        {
+            return (kept, keep);
+        }
+
         // A held item outranks the pointer: its label stays up whether or not anything is
         // hovered, so it can be judged while a menu or dialog has focus. The settings
         // preview holds none: it lets a hovered label through like any other, and labels its

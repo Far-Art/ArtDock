@@ -45,11 +45,14 @@ public sealed class RunningAppsService : IDisposable
     /// <summary>The program every File Explorer window belongs to, by file name.</summary>
     private const string ExplorerFileName = "explorer.exe";
 
-    /// <summary>A window in the census: its handle, its program's full path, and its app's name if it has one.</summary>
-    private readonly record struct CensusWindow(nint Window, string Path, string? AppId);
-
     /// <summary>Every window in the census, in its order: front to back.</summary>
-    private List<CensusWindow> _census = [];
+    private List<OpenWindow> _census = [];
+
+    /// <summary>
+    /// The windows of each running app no pin stands for, by its key, as the dock last counted
+    /// them (<see cref="SetUnpinned"/>) — what such an app's <see cref="RunningTarget.Unpinned"/> finds.
+    /// </summary>
+    private IReadOnlyDictionary<string, IReadOnlyList<nint>> _unpinned = new Dictionary<string, IReadOnlyList<nint>>();
 
     /// <summary>The census's windows' titles, as last read: what a document is found by.</summary>
     private Dictionary<nint, string> _titles = [];
@@ -300,6 +303,11 @@ public sealed class RunningAppsService : IDisposable
             return [];
         }
 
+        if (target.Unpinned is { } key)
+        {
+            return _unpinned.TryGetValue(key, out var counted) ? counted : [];
+        }
+
         if (target.Folder is { } folder)
         {
             return _windowsByFolder.TryGetValue(folder, out var showing) ? showing : [];
@@ -332,12 +340,12 @@ public sealed class RunningAppsService : IDisposable
     }
 
     /// <summary>Whether a window in the census shows a document, by the titles given.</summary>
-    private static bool Shows(CensusWindow window, RunningTarget document, Dictionary<nint, string> titles) =>
+    private static bool Shows(OpenWindow window, RunningTarget document, Dictionary<nint, string> titles) =>
         titles.TryGetValue(window.Window, out var title)
         && DocumentWindows.Shows(title, document.Document, byItsApp: IsItsApp(window, document));
 
     /// <summary>Whether a window belongs to the app that opens a document, by the app's name or by its program.</summary>
-    private static bool IsItsApp(CensusWindow window, RunningTarget document) =>
+    private static bool IsItsApp(OpenWindow window, RunningTarget document) =>
         (document.AppId is { Length: > 0 } appId && string.Equals(window.AppId, appId, StringComparison.OrdinalIgnoreCase))
         || (document.Program is { Length: > 0 } program && string.Equals(window.Path, program, StringComparison.OrdinalIgnoreCase));
 
@@ -443,6 +451,15 @@ public sealed class RunningAppsService : IDisposable
         _debounce.Start();
     }
 
+    /// <summary>Every open window a user would call one, front to back, as of the last census.</summary>
+    public IReadOnlyList<OpenWindow> Census => _census;
+
+    /// <summary>
+    /// Says which windows each running app no pin stands for has, by its key — the windows a
+    /// target with that <see cref="RunningTarget.Unpinned"/> key finds.
+    /// </summary>
+    public void SetUnpinned(IReadOnlyDictionary<string, IReadOnlyList<nint>> windows) => _unpinned = windows;
+
     /// <summary>
     /// The programs that have a window open right now, by their full path.
     /// </summary>
@@ -451,7 +468,7 @@ public sealed class RunningAppsService : IDisposable
     /// offers the programs that are open, and it has no dock of its own to ask.
     /// </remarks>
     public static IReadOnlyList<string> WithWindows() =>
-        [.. Census().Select(window => window.Path).Distinct(StringComparer.OrdinalIgnoreCase)];
+        [.. TakeCensus().Select(window => window.Path).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>
     /// The apps that have a window open right now, front to back: each one's program, and its
@@ -460,15 +477,15 @@ public sealed class RunningAppsService : IDisposable
     /// <remarks>Taken afresh, as <see cref="WithWindows"/> is: for the <em>Add from taskbar</em> list.</remarks>
     public static IReadOnlyList<(string Path, string? AppId)> OpenApps() =>
     [
-        .. Census()
+        .. TakeCensus()
             .DistinctBy(window => window.AppId ?? window.Path, StringComparer.OrdinalIgnoreCase)
             .Select(window => (window.Path, window.AppId))
     ];
 
     /// <summary>Every open window a user would call one, front to back.</summary>
-    private static List<CensusWindow> Census()
+    private static List<OpenWindow> TakeCensus()
     {
-        var census = new List<CensusWindow>();
+        var census = new List<OpenWindow>();
 
         WindowsApi.EnumWindows(
             (hwnd, _) =>
@@ -484,7 +501,7 @@ public sealed class RunningAppsService : IDisposable
                     return true;
                 }
 
-                census.Add(new CensusWindow(hwnd, path, AppIds.OfWindow(hwnd, processId)));
+                census.Add(new OpenWindow(hwnd, path, AppIds.OfWindow(hwnd, processId)));
                 return true;
             },
             0);
@@ -495,7 +512,7 @@ public sealed class RunningAppsService : IDisposable
     /// <summary>Rebuilds the window census from scratch.</summary>
     private void Rescan()
     {
-        var census = Census();
+        var census = TakeCensus();
         _nextSeen = WindowOrder.Note(_firstSeen, [.. census.Select(window => window.Window)], _nextSeen);
 
         var fresh = new Dictionary<string, List<nint>>(StringComparer.OrdinalIgnoreCase);
@@ -575,7 +592,7 @@ public sealed class RunningAppsService : IDisposable
     }
 
     /// <summary>Whether every window of a census has the app it had in the one before.</summary>
-    private static bool SameApps(List<CensusWindow> fresh, List<CensusWindow> old)
+    private static bool SameApps(List<OpenWindow> fresh, List<OpenWindow> old)
     {
         var apps = new Dictionary<nint, string?>(old.Count);
         foreach (var window in old)

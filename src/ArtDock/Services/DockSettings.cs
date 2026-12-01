@@ -1037,6 +1037,28 @@ public sealed class DockSettings
     public int PreviewDelayMs { get; set; } = 150;
 
     /// <summary>
+    /// Whether apps with a window open that no pin stands for are shown on the dock, after the
+    /// pins and a divider of the dock's own, for as long as they run — as macOS does. Never pins:
+    /// nothing of them is saved. See <c>DockWindow.RefreshRunningApps</c>.
+    /// </summary>
+    /// <remarks>Asked for on 2026-12-01, on by default with a setting to turn it off.</remarks>
+    public bool ShowRunningApps { get; set; } = true;
+
+    /// <summary>
+    /// Which running apps <see cref="ShowRunningApps"/> shows, by
+    /// <see cref="Dock.RunningAppsScope"/>'s name: those with a window on any display, or only
+    /// those with one on the dock's. Read through <see cref="RunningAppsScope"/>.
+    /// </summary>
+    public string RunningAppsShown { get; set; } = nameof(Dock.RunningAppsScope.AllDisplays);
+
+    /// <summary>The running apps' scope, read from <see cref="RunningAppsShown"/>; all displays for anything unknown.</summary>
+    [JsonIgnore]
+    public RunningAppsScope RunningAppsScope =>
+        Enum.TryParse<RunningAppsScope>(RunningAppsShown, ignoreCase: true, out var scope) && Enum.IsDefined(scope)
+            ? scope
+            : RunningAppsScope.AllDisplays;
+
+    /// <summary>
     /// The programs the dock stays down for: while one of them is in front and fills the
     /// dock's display, the dock is under it, holding the pointer against the edge neither
     /// brings a hidden dock back nor lifts a covered one. While
@@ -1681,6 +1703,8 @@ public sealed class DockSettings
         SlideSpeed = SlideSpeed,
         WindowPreviews = WindowPreviews,
         PreviewDelayMs = PreviewDelayMs,
+        ShowRunningApps = ShowRunningApps,
+        RunningAppsShown = RunningAppsShown,
         NoRevealApps = [.. NoRevealApps],
         BottomMargin = BottomMargin,
         Hotkeys = new Dictionary<string, string>(Hotkeys, StringComparer.Ordinal),

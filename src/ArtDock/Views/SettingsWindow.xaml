@@ -1398,6 +1398,50 @@
                             </Grid>
                         </Border>
 
+                        <Border Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Settings.Behaviour.ShowRunningApps}" />
+                                    <TextBlock
+                                        Style="{StaticResource CardHint}"
+                                        Text="{DynamicResource Settings.Behaviour.ShowRunningApps.Hint}" />
+                                </StackPanel>
+                                <CheckBox
+                                    x:Name="ShowRunningAppsCheck"
+                                    AutomationProperties.Name="{DynamicResource Settings.Behaviour.ShowRunningApps}"
+                                    AutomationProperties.HelpText="{DynamicResource Settings.Behaviour.ShowRunningApps.Hint}"
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Greyed while running apps are not shown. -->
+                        <Border x:Name="RunningAppsShownCard" Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Settings.Behaviour.RunningAppsShown}" />
+                                    <TextBlock
+                                        Style="{StaticResource CardHint}"
+                                        Text="{DynamicResource Settings.Behaviour.RunningAppsShown.Hint}" />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="RunningAppsShownBox"
+                                    AutomationProperties.Name="{DynamicResource Settings.Behaviour.RunningAppsShown}"
+                                    AutomationProperties.HelpText="{DynamicResource Settings.Behaviour.RunningAppsShown.Hint}"
+                                    Grid.Column="1"
+                                    MinWidth="180"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
                         <Button
                             x:Name="ResetBehaviourButton"
                             Style="{StaticResource PageReset}"

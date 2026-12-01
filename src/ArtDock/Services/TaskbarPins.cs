@@ -136,9 +136,11 @@ public static class TaskbarPins
     /// <summary>
     /// A pin for an app with a window open: a Store app by its app ID, a program by the Start
     /// menu's shortcut to it where there is one, as the taskbar's own pins are — or null for one
-    /// that is not an app to pin, the dock itself among them.
+    /// that is not an app to pin, the dock itself among them. Also what the dock shows for a
+    /// running app no pin stands for (<see cref="RunningAppPins"/>).
     /// </summary>
-    private static PinnedAppSetting? OpenPin(string path, string? appId, Lazy<IReadOnlyList<StartShortcut>> start)
+    /// <remarks>On an STA thread, as <see cref="Find"/>.</remarks>
+    public static PinnedAppSetting? OpenPin(string path, string? appId, Lazy<IReadOnlyList<StartShortcut>> start)
     {
         if (string.Equals(path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -376,7 +378,8 @@ public static class TaskbarPins
         return link;
     }
 
-    private static IReadOnlyList<StartShortcut> StartShortcuts() =>
+    /// <summary>Every shortcut in the Start menu and on the desktop, and what each opens.</summary>
+    public static IReadOnlyList<StartShortcut> StartShortcuts() =>
     [
         .. InstalledApps.ShortcutFiles().Select(link => new StartShortcut(link, ShellLink.ResolveTarget(link), ShellLink.AppId(link)))
     ];

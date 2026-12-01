@@ -36,4 +36,10 @@ public sealed record RunningTarget
     /// pin's (<see cref="Services.DocumentWindows"/>).
     /// </summary>
     public string? Document { get; init; }
+
+    /// <summary>
+    /// For a running app shown because no pin stands for it, its key (<see cref="RunningApp.Key"/>):
+    /// its windows are the ones the dock last counted for it, and no others.
+    /// </summary>
+    public string? Unpinned { get; init; }
 }

@@ -288,6 +288,7 @@ public sealed partial class SettingsWindow : Window
         GradientChannels.ColorPicked += (_, color) => GradientColorBox.Text = BarPalette.ToHex(color);
         IconOverlayChannels.ColorPicked += (_, color) => IconOverlayColorBox.Text = BarPalette.ToHex(color);
         FillGradientShapeBox();
+        FillRunningAppsShownBox();
 
         // Keep the chosen page's name in view when the list scrolls: Ctrl+Tab, or opening on
         // a page further down than a short window shows. Changes inside a page bubble up here
@@ -419,6 +420,9 @@ public sealed partial class SettingsWindow : Window
         WindowPreviewsCheck.IsChecked = settings.WindowPreviews;
         PreviewDelaySlider.Value = settings.PreviewDelayMs;
         UpdatePreviewControls();
+        ShowRunningAppsCheck.IsChecked = settings.ShowRunningApps;
+        RunningAppsShownBox.SelectedIndex = RunningAppsScopes.IndexOf(settings.RunningAppsScope);
+        UpdateRunningAppsControls();
         FillNoRevealList(settings.NoRevealApps);
 
         SweepCheck.IsChecked = settings.PreviewSweep;
@@ -482,6 +486,17 @@ public sealed partial class SettingsWindow : Window
             UpdatePreviewControls();
             Preview();
         };
+        ShowRunningAppsCheck.Checked += (_, _) =>
+        {
+            UpdateRunningAppsControls();
+            Preview();
+        };
+        ShowRunningAppsCheck.Unchecked += (_, _) =>
+        {
+            UpdateRunningAppsControls();
+            Preview();
+        };
+        RunningAppsShownBox.SelectionChanged += (_, _) => Preview();
         BlurCheck.Checked += (_, _) => Preview();
         BlurCheck.Unchecked += (_, _) => Preview();
         IconShadowsCheck.Checked += (_, _) => Preview();
@@ -871,6 +886,8 @@ public sealed partial class SettingsWindow : Window
             SlideSpeed = (int)Math.Round(RevealSpeedSlider.Value),
             WindowPreviews = WindowPreviewsCheck.IsChecked == true,
             PreviewDelayMs = (int)PreviewDelaySlider.Value,
+            ShowRunningApps = ShowRunningAppsCheck.IsChecked == true,
+            RunningAppsShown = SelectedRunningAppsScope.ToString(),
             NoRevealApps = [.. NoRevealPaths],
             BottomMargin = _bottomMargin,
             Hotkeys = HotkeyActions.Store(HotkeyChoices(), _otherHotkeys),
@@ -1789,6 +1806,35 @@ public sealed partial class SettingsWindow : Window
     private void UpdatePreviewControls() =>
         PreviewDelayCard.IsEnabled = WindowPreviewsCheck.IsChecked == true;
 
+    /// <summary>Greys which running apps are shown while none are.</summary>
+    private void UpdateRunningAppsControls() =>
+        RunningAppsShownCard.IsEnabled = ShowRunningAppsCheck.IsChecked == true;
+
+    /// <summary>The running apps' scopes the list offers, in the order it shows them.</summary>
+    private static readonly List<RunningAppsScope> RunningAppsScopes =
+        [RunningAppsScope.AllDisplays, RunningAppsScope.DockDisplay];
+
+    private RunningAppsScope SelectedRunningAppsScope =>
+        RunningAppsScopes[Math.Clamp(RunningAppsShownBox.SelectedIndex, 0, RunningAppsScopes.Count - 1)];
+
+    /// <summary>Fills the running apps' list in the language in force, keeping its choice.</summary>
+    private void FillRunningAppsShownBox()
+    {
+        var selected = Math.Max(0, RunningAppsShownBox.SelectedIndex);
+
+        RunningAppsShownBox.Items.Clear();
+        foreach (var scope in RunningAppsScopes)
+        {
+            RunningAppsShownBox.Items.Add(Localizer.Get(scope switch
+            {
+                RunningAppsScope.DockDisplay => "Settings.Behaviour.RunningAppsShown.DockDisplay",
+                _ => "Settings.Behaviour.RunningAppsShown.AllDisplays"
+            }));
+        }
+
+        RunningAppsShownBox.SelectedIndex = selected;
+    }
+
     private void ResetBehaviourPage()
     {
         var defaults = new DockSettings();
@@ -1802,6 +1848,9 @@ public sealed partial class SettingsWindow : Window
         WindowPreviewsCheck.IsChecked = defaults.WindowPreviews;
         PreviewDelaySlider.Value = defaults.PreviewDelayMs;
         UpdatePreviewControls();
+        ShowRunningAppsCheck.IsChecked = defaults.ShowRunningApps;
+        RunningAppsShownBox.SelectedIndex = RunningAppsScopes.IndexOf(defaults.RunningAppsScope);
+        UpdateRunningAppsControls();
         _loading = false;
 
         Preview();
@@ -3149,6 +3198,7 @@ public sealed partial class SettingsWindow : Window
             FillThemeBox();
             FillCornersBox();
             FillGradientShapeBox();
+            FillRunningAppsShownBox();
             BuildSwatches();
             FillScreenBox();
             BuildLanguageList(SelectedLanguage);

@@ -72,6 +72,15 @@ public sealed class DockItem
     public ImageSource? Icon { get; set; }
 
     /// <summary>
+    /// For a running app that is not pinned, while its window is shown on the dock live — drawn
+    /// by Windows in the dock's window, where the item's icon would be — the size of that window as
+    /// Windows pictures it; null otherwise. The item then draws a clear stand-in the pointer can
+    /// find under the window, and its icon on the corner, clear of it. Only the dock's row shows
+    /// the window; menus and previews go on showing the icon.
+    /// </summary>
+    public System.Windows.Size? LiveWindowSize { get; set; }
+
+    /// <summary>
     /// The file's type icon, drawn by the item over its thumbnail where
     /// <see cref="Services.ThumbnailBadge"/> puts it; null unless <see cref="Icon"/> is
     /// the file's thumbnail. Set with it, by <c>PinnedAppsService.LoadIcon</c>.
@@ -149,6 +158,13 @@ public sealed class DockItem
     /// <summary>What a group holds, in its order; empty for everything else.</summary>
     public IReadOnlyList<DockItem> Children { get; init; } = [];
 
+    /// <summary>
+    /// Not a pin: a running app no pin stands for, shown after the pins for as long as it runs,
+    /// or the divider before them (<c>DockSettings.ShowRunningApps</c>). Never saved, never
+    /// moved, and nothing is dragged in among them.
+    /// </summary>
+    public bool IsUnpinned { get; init; }
+
     /// <summary>Dimmed and non-activating; kept so a pin can outlive an uninstall.</summary>
     public bool IsDisabled { get; set; }
 
@@ -217,8 +233,16 @@ public sealed class DockItem
     /// A launcher named after the program it starts is matched to that program
     /// (<see cref="LaunchedProgram"/>): it has no window of its own to be matched by.
     /// </para>
+    /// <para>
+    /// A running app that is not pinned is given its own (<see cref="Dock.RunningTarget.Unpinned"/>):
+    /// the windows the dock counted for it, which no pin claims.
+    /// </para>
     /// </remarks>
-    public RunningTarget? RunningTarget => field ??= FindRunningTarget();
+    public RunningTarget? RunningTarget
+    {
+        get => field ??= FindRunningTarget();
+        init;
+    }
 
     private RunningTarget? FindRunningTarget()
     {

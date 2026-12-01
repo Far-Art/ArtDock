@@ -578,8 +578,37 @@ public sealed class DockItemVisual : FrameworkElement
             drawingContext.PushOpacity(opacity);
         }
 
-        if (Item.Icon is { } icon)
+        // A running app shown live: the window is Windows' to draw, in this window, in LiveBox, over
+        // whatever is drawn there. So all that is drawn there is a stand-in a pixel short of clear,
+        // which the pointer finds as it does an icon (a see-through window is hit-tested by its
+        // pixels); the app's icon goes on the corner, clear of the window. Dragged in among the
+        // pins, the window fades into the app's icon (KeepShown), and back.
+        var keep = KeepShown;
+        var live = LiveSize;
+        if (live is { } shownLive)
         {
+            var box = LiveBoxLocal(shownLive);
+            drawingContext.DrawRoundedRectangle(LiveStandIn, pen: null, box, box.Height * 0.06, box.Height * 0.06);
+            if (keep < 1 && Item.Icon is { } appIcon)
+            {
+                drawingContext.PushOpacity(1 - keep);
+                DrawTypeIcon(drawingContext, appIcon);
+                drawingContext.Pop();
+            }
+        }
+
+        if (live is not null && keep <= 0)
+        {
+            // The window alone.
+        }
+        else if (Item.Icon is { } icon)
+        {
+            var crossing = live is not null;
+            if (crossing)
+            {
+                drawingContext.PushOpacity(keep);
+            }
+
             var drawn = DrawnBox(icon);
 
             // Under the icon, and inside the same opacity, so it fades with it. The icon goes
@@ -610,19 +639,33 @@ public sealed class DockItemVisual : FrameworkElement
                 drawingContext.DrawImage(Shown(icon), drawn);
             }
 
-            if (Item.TypeIcon is { } mark && !Item.IsGroup)
+            if (Item.TypeIcon is { } mark && !Item.IsGroup && keep <= 0)
             {
                 DrawTypeIcon(drawingContext, mark);
             }
-            else if (Item.TypeLabel is { Length: > 0 } label && !Item.IsGroup)
+            else if (Item.TypeLabel is { Length: > 0 } label && !Item.IsGroup && keep <= 0)
             {
                 DrawTypeLabel(drawingContext, label);
             }
+
+            if (crossing)
+            {
+                drawingContext.Pop();
+            }
         }
-        else
+        else if (live is null)
         {
             // No icon resolved (uninstalled target, or the shell had nothing to give).
             drawingContext.DrawRoundedRectangle(FallbackBrush, pen: null, bounds, radius, radius);
+        }
+
+        // The pin that says letting go will pin it, fading in and out — and off an item just
+        // pinned that way (StartKeepFade).
+        if (keep > 0)
+        {
+            drawingContext.PushOpacity(keep);
+            DrawPinBadge(drawingContext);
+            drawingContext.Pop();
         }
 
         if (faded)
@@ -638,6 +681,126 @@ public sealed class DockItemVisual : FrameworkElement
 
     /// <summary>The share of the item's box left clear round an icon, at each side.</summary>
     public const double IconInset = 0.08;
+
+    /// <summary>What lies over a live window: clear to the eye, but not to Windows' hit test.</summary>
+    private static readonly Brush LiveStandIn = Frozen(Color.FromArgb(1, 0x80, 0x80, 0x80));
+
+    /// <summary>The live window's size, while this item shows one (<see cref="DockItem.LiveWindowSize"/>); null otherwise.</summary>
+    private Size? LiveSize =>
+        Item.LiveWindowSize is { Width: > 0, Height: > 0 } size && !Item.IsSeparator && !IsGhost ? size : null;
+
+    /// <summary>How long the pin takes to fade in, in milliseconds — as the label does.</summary>
+    private const double KeepFadeInMs = 120;
+
+    /// <summary>How long the pin takes to fade out, in milliseconds — as the label does.</summary>
+    private const double KeepFadeOutMs = 160;
+
+    /// <summary>How far the item shows it is to be pinned, 0 to 1, as it stands.</summary>
+    private double _keep;
+
+    /// <summary>Where <see cref="_keep"/> is heading.</summary>
+    private double _keepTarget;
+
+    /// <summary>
+    /// Whether the item shows that letting go will pin it — a running app shown by its window,
+    /// dragged in among the pins: its window fades into its icon, which is what it will be, and a
+    /// pin fades in on its corner (<see cref="SetKeep"/>).
+    /// </summary>
+    public bool ShowsAsPin => _keepTarget > 0;
+
+    /// <summary>True while the pin, and the window's change to the icon, are still fading.</summary>
+    public bool IsKeepFading => _keep != _keepTarget;
+
+    /// <summary>Has the item show that letting go will pin it, or stop showing it — faded, by <see cref="AdvanceKeep"/>.</summary>
+    public void SetKeep(bool keep) => _keepTarget = keep ? 1 : 0;
+
+    /// <summary>
+    /// Starts an item just pinned by being let go among the pins with the pin it was let go with,
+    /// fading off it — the icon it now is was already showing.
+    /// </summary>
+    public void StartKeepFade()
+    {
+        _keep = 1;
+        _keepTarget = 0;
+    }
+
+    /// <summary>One frame of the pin's fade.</summary>
+    /// <param name="instant">With motion reduced: there at once.</param>
+    /// <returns>Whether it is still fading.</returns>
+    public bool AdvanceKeep(double deltaMs, bool instant)
+    {
+        if (_keep == _keepTarget)
+        {
+            return false;
+        }
+
+        _keep = instant ? _keepTarget
+            : _keepTarget > _keep ? Math.Min(_keepTarget, _keep + (deltaMs / KeepFadeInMs))
+            : Math.Max(_keepTarget, _keep - (deltaMs / KeepFadeOutMs));
+        InvalidateVisual();
+        return _keep != _keepTarget;
+    }
+
+    /// <summary><see cref="_keep"/> eased in and out, as the label's fade is.</summary>
+    private double KeepShown => _keep * _keep * (3 - (2 * _keep));
+
+    /// <summary>
+    /// Where the live window goes in the item's own box, at rest: fitted to its shape, as a picture
+    /// is, and kept above the app's icon on the corner — Windows draws the window over anything in
+    /// its rectangle, the icon included (<see cref="LiveWindowBox"/>).
+    /// </summary>
+    private Rect LiveBoxLocal(Size live)
+    {
+        var inset = RestingSize * IconInset;
+        var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
+        return LiveWindowBox(square, ThumbnailBadge.In(square, TypeIconPlace ?? ThumbnailBadge.Place.Default), live);
+    }
+
+    /// <summary>
+    /// A window of <paramref name="live"/>'s shape fitted into <paramref name="square"/>, as large as
+    /// it fits, across the middle — and as high as it takes for its bottom to stay a gap above
+    /// <paramref name="badge"/>: a wide window rises a little, a tall one is made smaller.
+    /// </summary>
+    public static Rect LiveWindowBox(Rect square, Rect badge, Size live)
+    {
+        var gap = badge.Height * ThumbnailBadge.Margin;
+        var room = Math.Max(1, Math.Min(square.Height, badge.Top - gap - square.Y));
+        var scale = Math.Min(square.Width / live.Width, room / live.Height);
+        var width = live.Width * scale;
+        var height = live.Height * scale;
+        var top = Math.Min(square.Y + ((square.Height - height) / 2), square.Y + room - height);
+        return new Rect(square.X + ((square.Width - width) / 2), top, width, height);
+    }
+
+    /// <summary>
+    /// Where the live window goes in the parent's coordinates as this item is drawn now — placed,
+    /// magnified about its bottom centre and slid as the wave has it — or null for an item showing none.
+    /// </summary>
+    /// <remarks>Worked out from the item's own place and transforms, which are set before a layout has run.</remarks>
+    public (Rect Box, double Opacity)? LiveBox()
+    {
+        var opacity = 1 - KeepShown;
+        if (LiveSize is not { } live || IsLifted || opacity <= 0)
+        {
+            return null;
+        }
+
+        var box = LiveBoxLocal(live);
+        var left = System.Windows.Controls.Canvas.GetLeft(this);
+        var top = System.Windows.Controls.Canvas.GetTop(this);
+        if (!double.IsFinite(left) || !double.IsFinite(top))
+        {
+            return null;
+        }
+
+        var originX = RestingSize / 2;
+        var originY = RestingSize;
+        Point Place(Point point) => new(
+            left + originX + ((point.X - originX) * _scale.ScaleX) + _translate.X,
+            top + originY + ((point.Y - originY) * _scale.ScaleY) + _translate.Y);
+
+        return (new Rect(Place(box.TopLeft), Place(box.BottomRight)), opacity);
+    }
 
     /// <summary>
     /// Where the icon is drawn in the item's box: with a little breathing room, so neighbouring
@@ -798,6 +961,53 @@ public sealed class DockItemVisual : FrameworkElement
             text,
             new Point(centre.X - bounds.X - (bounds.Width / 2), centre.Y - bounds.Y - (bounds.Height / 2)));
     }
+
+    /// <summary>
+    /// Draws a pin on the item's corner, where an icon's badge goes, while a running app is dragged
+    /// in among the pins (<see cref="ShowsAsPin"/>): the pin the menu's <em>Keep in dock</em> shows,
+    /// in white on a disc of the accent colour, as the hotkeys' numbers are drawn.
+    /// </summary>
+    private void DrawPinBadge(DrawingContext drawingContext)
+    {
+        var inset = RestingSize * IconInset;
+        var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
+        var spot = ThumbnailBadge.In(square, TypeIconPlace ?? ThumbnailBadge.Place.Default);
+        var diameter = RestingSize * 0.42;
+        var radius = diameter / 2;
+        var centre = new Point(spot.X + (spot.Width / 2), spot.Y + (spot.Height / 2));
+        var (fill, ink) = BadgeColours();
+
+        drawingContext.DrawEllipse(
+            BadgeShadow, pen: null, new Point(centre.X, centre.Y + (diameter * 0.08)), radius * 1.22, radius * 1.22);
+
+        var rim = new Pen(BadgeRimBrush, Math.Max(1, diameter * 0.05));
+        rim.Freeze();
+        drawingContext.DrawEllipse(fill, rim, centre, radius, radius);
+
+        var glyph = new FormattedText(
+            PinGlyph,
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            SymbolTypeface,
+            diameter * 0.52,
+            ink,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+        var bounds = glyph.BuildGeometry(default).Bounds;
+        if (!bounds.IsEmpty)
+        {
+            drawingContext.DrawText(
+                glyph,
+                new Point(centre.X - bounds.X - (bounds.Width / 2), centre.Y - bounds.Y - (bounds.Height / 2)));
+        }
+    }
+
+    /// <summary>The symbol font's <em>Pin</em>, as the menu's <em>Keep in dock</em> has it.</summary>
+    private const string PinGlyph = "\uE718";
+
+    /// <summary>Windows' symbol font, Segoe Fluent Icons, or on Windows 10's fonts the MDL2 set it follows.</summary>
+    private static readonly Typeface SymbolTypeface = new(
+        new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     /// <summary>The badges' rim: white at about half.</summary>
     private static readonly Brush BadgeRimBrush = Frozen(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF));
