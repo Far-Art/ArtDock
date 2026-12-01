@@ -68,6 +68,19 @@ public sealed partial class DockWindow : Window
     private RecycleBinWatch? _binWatch;
     private AssociationWatch? _associationWatch;
 
+    /// <summary>Hears pinned files change on disk, so their thumbnails are drawn again — see <see cref="RedrawChangedFiles"/>.</summary>
+    private PinnedFileWatch? _fileWatch;
+
+    /// <summary>Files heard changing and not yet drawn again.</summary>
+    private readonly HashSet<string> _filesChanged = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Waits out a save before a changed file is drawn again: an app writes a file in several
+    /// goes. Started by the first change and not by the ones after, so a file written all the
+    /// while — a log — is still drawn again, at this pace.
+    /// </summary>
+    private readonly DispatcherTimer _filesSettle = new() { Interval = TimeSpan.FromMilliseconds(800) };
+
     /// <summary>
     /// Gathers a burst of association changes into one redraw: an app installed, or a default
     /// chosen, can announce several in a row.
@@ -263,6 +276,8 @@ public sealed partial class DockWindow : Window
             _binWatch?.Dispose();
             _associationWatch?.Dispose();
             _associationsSettle.Stop();
+            _fileWatch?.Dispose();
+            _filesSettle.Stop();
             _frontWatch.Stop();
             UnhookForeground();
         };
@@ -406,6 +421,18 @@ public sealed partial class DockWindow : Window
         _associationWatch = AssociationWatch.Start(source.Handle, WM_ASSOCIATIONSCHANGED);
         _associationsSettle.Tick += (_, _) => RedrawAfterAssociationsChanged();
 
+        // And a pinned file saved changes its thumbnail; watched from the first reading of the
+        // items, which ApplySettings does.
+        _fileWatch = new PinnedFileWatch(path => Dispatcher.BeginInvoke(() =>
+        {
+            _filesChanged.Add(path);
+            if (!_filesSettle.IsEnabled)
+            {
+                _filesSettle.Start();
+            }
+        }));
+        _filesSettle.Tick += (_, _) => RedrawChangedFiles();
+
         // Against this window, which is where WM_HOTKEY arrives; registered by ApplySettings.
         _hotkeys = new HotkeyRegistry(source.Handle);
         _hotkeys.TakenChanged += (_, _) => TakenHotkeysChanged?.Invoke(this, EventArgs.Empty);
@@ -453,6 +480,10 @@ public sealed partial class DockWindow : Window
             // Before the items are read: a group's picture is drawn as they are.
             GroupArt.Configure(settings.GroupFitsContents);
             _pins = ResolveItems(settings);
+            _fileWatch?.Watch(_pins.SelectMany(EveryItem)
+                .Select(pin => pin.TargetPath)
+                .Where(PinnedAppsService.CouldHaveThumbnail)
+                .OfType<string>());
 
             // Fitted to the display, which is what puts them on the dock.
             FitToDisplay(settings);
@@ -1448,6 +1479,36 @@ public sealed partial class DockWindow : Window
         _itemsSignature = null;
         ApplySettings(_applied);
         AssociationsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Draws again the thumbnails of the pinned files that changed on disk, once their saves have
+    /// settled — in place, as a thumbnail is when first made.
+    /// </summary>
+    /// <remarks>
+    /// The thumbnail is asked for again, and is made anew, as the file's write time no longer
+    /// matches the one it was kept with. One there at once is shown at once; one that has to be
+    /// made comes when it is (<see cref="RefreshThumbnail"/>, by
+    /// <see cref="PinnedAppsService.ThumbnailDrawn"/>), and the old one stays up meanwhile rather
+    /// than the icon in its place. An item shown by its icon or an image of its own has nothing
+    /// to draw again.
+    /// </remarks>
+    private void RedrawChangedFiles()
+    {
+        _filesSettle.Stop();
+        foreach (var path in _filesChanged.ToList())
+        {
+            _filesChanged.Remove(path);
+            var shown = _pins.SelectMany(EveryItem).Concat(_dropGhosts).FirstOrDefault(pin =>
+                string.Equals(pin.TargetPath, path, StringComparison.OrdinalIgnoreCase)
+                && !pin.UseIconNotThumbnail
+                && pin.IconPath is not { Length: > 0 });
+
+            if (shown is not null && PinnedAppsService.ThumbnailFor(shown) is not null)
+            {
+                RefreshThumbnail(path);
+            }
+        }
     }
 
     /// <summary>Raised once the dock has drawn its items again after file associations changed.</summary>

@@ -698,6 +698,12 @@ public sealed class PinnedAppsService
     /// to carry a thumbnail (<see cref="DrawnThumbnails.Known"/>): a text file is looked into as
     /// well, and should not be offered its icon instead of a thumbnail it does not have.
     /// </remarks>
+    /// <summary>
+    /// Whether a target is a file the dock would look for a thumbnail of at all — by Windows or
+    /// by looking inside — and so one whose changes on disk are worth hearing.
+    /// </summary>
+    public static bool CouldHaveThumbnail(string? target) => SourceOf(target) != ThumbnailSource.None;
+
     public static bool HasThumbnail(string? target) => SourceOf(target) switch
     {
         ThumbnailSource.Shell => true,

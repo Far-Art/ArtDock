@@ -348,7 +348,7 @@ lands; bring it back into the
   at its indent and length: Windows'
   thumbnail where it has one, otherwise one the dock finds in the file by what it starts with,
   drawn off the dock's thread and swapped in after the icon (not for a file OneDrive keeps only
-  online). Fitted to keep its shape, with the file type's icon hanging off its bottom-right
+  online), and drawn again a moment after the file is saved. Fitted to keep its shape, with the file type's icon hanging off its bottom-right
   corner on the dock; a file with no thumbnail keeps its icon and carries its extension
   (*PDF*, *TXT*) in a pill in the same place, so it is not taken for its program — or either
   mark, or none, as the item editor's *File type* chooses for that item. Unless the editor's *Use the file's icon instead of a thumbnail* is
