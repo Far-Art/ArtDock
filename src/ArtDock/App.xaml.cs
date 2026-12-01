@@ -501,11 +501,13 @@ public partial class App : Application
             // Cancelled, or closed with the X: put the dock back the way it was found.
             // Everything shown since it opened was a preview over unsaved values — except
             // which page was open, which is where the user was rather than something they
-            // were editing, and is kept either way.
+            // were editing, and is kept either way, as is the dialog's size.
             if (!dialog.Saved && _settings is { } store)
             {
                 var restored = store.Current.Clone();
                 restored.SettingsPage = dialog.SelectedPage;
+                restored.SettingsWidth = Math.Round(dialog.KeptSize.Width);
+                restored.SettingsHeight = Math.Round(dialog.KeptSize.Height);
 
                 ApplyTheme(restored);
                 Localizer.Apply(restored.Language);

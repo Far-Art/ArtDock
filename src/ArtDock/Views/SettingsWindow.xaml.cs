@@ -215,6 +215,37 @@ public sealed partial class SettingsWindow : Window
     /// <summary>The page that is open, by its number, so it can be returned to next time.</summary>
     public int SelectedPage => Math.Max(0, Array.IndexOf(_pages, Tabs.SelectedItem));
 
+    /// <summary>
+    /// The dialog's size as the user left it, so it opens that size next time — the size it
+    /// goes back to when it is maximised or minimised.
+    /// </summary>
+    /// <remarks>
+    /// Taken as the dialog closes and held from then on: a closed window's
+    /// <see cref="Window.RestoreBounds"/> is empty.
+    /// </remarks>
+    public Size KeptSize => _closedSize ?? CurrentSize;
+
+    private Size? _closedSize;
+
+    private Size CurrentSize =>
+        WindowState == WindowState.Normal || RestoreBounds.IsEmpty
+            ? new Size(ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height)
+            : RestoreBounds.Size;
+
+    /// <summary>Opens at the size the dialog was left at, within what the screens can show.</summary>
+    private void RestoreSize(DockSettings settings)
+    {
+        if (settings.SettingsWidth > 0)
+        {
+            Width = Math.Clamp(settings.SettingsWidth, MinWidth, Math.Max(MinWidth, SystemParameters.VirtualScreenWidth));
+        }
+
+        if (settings.SettingsHeight > 0)
+        {
+            Height = Math.Clamp(settings.SettingsHeight, MinHeight, Math.Max(MinHeight, SystemParameters.VirtualScreenHeight));
+        }
+    }
+
     public SettingsWindow(SettingsStore store)
     {
         InitializeComponent();
@@ -228,6 +259,7 @@ public sealed partial class SettingsWindow : Window
         _store = store;
         _bottomMargin = store.Current.BottomMargin;
         _edge = store.Current.Edge;
+        RestoreSize(store.Current);
         PinnedList.ItemsSource = _rows;
         NoRevealList.ItemsSource = _noReveal;
         ShowAbout();
@@ -812,6 +844,8 @@ public sealed partial class SettingsWindow : Window
             LabelFontStyle = SelectedLabelStyle,
             PreviewSweep = SweepCheck.IsChecked == true,
             SettingsPage = SelectedPage,
+            SettingsWidth = Math.Round(KeptSize.Width),
+            SettingsHeight = Math.Round(KeptSize.Height),
             Edge = _edge,
 
             // To the slider's own step. It snaps to hundredths by adding them up from -1, and
@@ -3141,6 +3175,15 @@ public sealed partial class SettingsWindow : Window
     /// </remarks>
     private void ApplyMica() =>
         WindowMaterial.Apply(this, solid: IsMinimal, AppTheme.IsDark(SelectedTheme));
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (!e.Cancel)
+        {
+            _closedSize = CurrentSize;
+        }
+    }
 
     protected override void OnClosed(EventArgs e)
     {

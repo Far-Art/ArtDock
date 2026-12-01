@@ -39,6 +39,8 @@ public class SettingsFingerprintTests
     {
         var changed = Settings();
         changed.SettingsPage = 7;
+        changed.SettingsWidth = 1200;
+        changed.SettingsHeight = 900;
         changed.RunAtLogin = false;
 
         Assert.Equal(SettingsFingerprint.Of(Settings(), withPins: false), SettingsFingerprint.Of(changed, withPins: false));

@@ -15,8 +15,8 @@ namespace ArtDock.Services;
 /// its path) is the same both times rather than a change nobody made.
 /// </para>
 /// <para>
-/// Left out: which page is open, which is where the user is rather than something they
-/// changed; <em>Run at login</em>, which the dialog follows from Windows while it is open and
+/// Left out: which page is open and the dialog's size, which are where the user is rather
+/// than something they changed; <em>Run at login</em>, which the dialog follows from Windows while it is open and
 /// is compared with Windows instead; and the pinned items unless the list has been edited
 /// here, since until then the dialog follows the dock's own changes to them.
 /// </para>
@@ -29,6 +29,8 @@ public static class SettingsFingerprint
     {
         var copy = settings.Clone();
         copy.SettingsPage = 0;
+        copy.SettingsWidth = 0;
+        copy.SettingsHeight = 0;
         copy.RunAtLogin = false;
         if (!withPins)
         {

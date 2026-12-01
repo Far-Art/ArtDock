@@ -1161,6 +1161,18 @@ public sealed class DockSettings
     public int SettingsPage { get; set; }
 
     /// <summary>
+    /// The settings dialog's width when it was last closed, in device-independent pixels; 0
+    /// for the dialog's own default.
+    /// </summary>
+    /// <remarks>
+    /// Kept whether the dialog was saved or cancelled, as <see cref="SettingsPage"/> is.
+    /// </remarks>
+    public double SettingsWidth { get; set; }
+
+    /// <summary>The settings dialog's height, as <see cref="SettingsWidth"/>.</summary>
+    public double SettingsHeight { get; set; }
+
+    /// <summary>
     /// Which appearance the dialogs use: <c>System</c>, <c>Light</c> or <c>Dark</c>.
     /// </summary>
     /// <remarks>
@@ -1671,6 +1683,8 @@ public sealed class DockSettings
         Theme = Theme,
         Language = Language,
         SettingsPage = SettingsPage,
+        SettingsWidth = SettingsWidth,
+        SettingsHeight = SettingsHeight,
         ReduceMotion = ReduceMotion,
         Performance = Performance,
         NoGpu = NoGpu,
