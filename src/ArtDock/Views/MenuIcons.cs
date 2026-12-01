@@ -273,6 +273,21 @@ public static class MenuIcons
         _ => Picture(TargetIcon(preset.Target))
     };
 
+    /// <summary>
+    /// The same, faded with the entry's words when the dock has the preset already: a disabled
+    /// entry greys its text and glyphs, but not a picture.
+    /// </summary>
+    public static FrameworkElement? For(DockPreset preset, bool onDock)
+    {
+        var icon = For(preset);
+        if (onDock && icon is not null)
+        {
+            icon.Opacity = 0.4;
+        }
+
+        return icon;
+    }
+
     /// <summary>The image the shell has for a target, or the one a command ships with.</summary>
     /// <remarks>
     /// The Recycle Bin is read afresh every time, as it is for the dock itself — it is drawn

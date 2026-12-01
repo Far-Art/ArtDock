@@ -336,6 +336,31 @@ public static class DockPresets
     }
 
     /// <summary>
+    /// The keys of the presets <paramref name="pins"/> has already, by what each opens
+    /// (<see cref="TaskbarPins.KeyOf"/>) — greyed in the Add menus, as each goes on a dock once.
+    /// Never Browse, the searches, a group or a separator, which can be added any number of times.
+    /// </summary>
+    /// <param name="pins">The dock's pins, those in its groups included.</param>
+    public static IReadOnlySet<string> OnDock(IEnumerable<PinnedAppSetting> pins)
+    {
+        var have = new HashSet<string>(
+            pins.Select(TaskbarPins.KeyOf).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+
+        IEnumerable<(string Key, PinnedAppSetting Pin)> presets =
+        [
+            .. Targets.Select(entry => (entry.Key, new PinnedAppSetting { TargetPath = entry.Path })),
+            .. StoreApps.Select(entry => (entry.Key, new PinnedAppSetting { Aumid = entry.Aumid })),
+            .. Places.Select(entry => (entry.Key, new PinnedAppSetting { TargetPath = entry.Path })),
+            .. Commands.Select(entry => (entry.Key, new PinnedAppSetting { TargetPath = entry.Path }))
+        ];
+
+        return presets
+            .Where(preset => TaskbarPins.KeyOf(preset.Pin) is { } key && have.Contains(key))
+            .Select(preset => preset.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Builds the pin for a menu key.
     /// </summary>
     /// <returns>

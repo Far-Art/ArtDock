@@ -391,7 +391,8 @@
                     <ControlTemplate TargetType="TabControl">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="212" />
+                                <!-- As wide as the longest page name, in whatever language. -->
+                                <ColumnDefinition Width="Auto" MinWidth="140" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
@@ -1963,105 +1964,111 @@
                         </Grid>
                     </Border>
 
-                    <StackPanel
+                    <!-- Scrolls when the window is too short for every button. -->
+                    <ScrollViewer
                         Grid.Row="1"
                         Grid.RowSpan="2"
                         Grid.Column="1"
-                        Margin="12,0,0,4">
-                        <!-- The dropdown is built in code from the same list the dock's own
-                             right-click menu uses, so the two cannot drift apart. -->
-                        <Button
-                            x:Name="AddButton"
-                            Margin="0,0,0,8"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="Add"
-                            Content="{DynamicResource Settings.Items.Add}" />
+                        Margin="12,0,0,4"
+                        Focusable="False"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <!-- The dropdown is built in code from the same list the dock's own
+                                 right-click menu uses, so the two cannot drift apart. -->
+                            <Button
+                                x:Name="AddButton"
+                                Margin="0,0,0,8"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="Add"
+                                Content="{DynamicResource Settings.Items.Add}" />
 
-                        <!-- What is pinned to Windows' taskbar, to tick what the dock should
-                             have (Views/TaskbarPickWindow). Reads the taskbar and leaves it as
-                             it is. -->
-                        <Button
-                            x:Name="AddFromTaskbarButton"
-                            Margin="0,0,0,8"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="Taskbar"
-                            Content="{DynamicResource Settings.Items.AddFromTaskbar}"
-                            ToolTip="{DynamicResource Settings.Items.AddFromTaskbar.Tip}" />
+                            <!-- What is pinned to Windows' taskbar, to tick what the dock should
+                                 have (Views/TaskbarPickWindow). Reads the taskbar and leaves it as
+                                 it is. -->
+                            <Button
+                                x:Name="AddFromTaskbarButton"
+                                Margin="0,0,0,8"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="Taskbar"
+                                Content="{DynamicResource Settings.Items.AddFromTaskbar}"
+                                ToolTip="{DynamicResource Settings.Items.AddFromTaskbar.Tip}" />
 
-                        <!-- Add works on the list; everything below it works on whichever items
-                             are selected, and is dead until some are. Ruled apart so the buttons
-                             that are always available do not read as the odd ones out among
-                             those that happen to be greyed. -->
-                        <Border
-                            Height="1"
-                            Margin="4,4,4,12"
-                            Background="{DynamicResource CardStrokeColorDefaultBrush}" />
+                            <!-- Add works on the list; everything below it works on whichever items
+                                 are selected, and is dead until some are. Ruled apart so the buttons
+                                 that are always available do not read as the odd ones out among
+                                 those that happen to be greyed. -->
+                            <Border
+                                Height="1"
+                                Margin="4,4,4,12"
+                                Background="{DynamicResource CardStrokeColorDefaultBrush}" />
 
-                        <Button
-                            x:Name="ItemSettingsButton"
-                            Margin="0,0,0,8"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="Edit"
-                            Content="{DynamicResource Settings.Items.ItemSettings}" />
-                        <Button
-                            x:Name="RemoveButton"
-                            Margin="0,0,0,8"
-                            MinWidth="132"
-                            Style="{StaticResource DangerGlyphButton}"
-                            views:MenuIcons.Glyph="Unpin"
-                            Content="{DynamicResource Common.Remove}" />
+                            <Button
+                                x:Name="ItemSettingsButton"
+                                Margin="0,0,0,8"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="Edit"
+                                Content="{DynamicResource Settings.Items.ItemSettings}" />
+                            <Button
+                                x:Name="RemoveButton"
+                                Margin="0,0,0,8"
+                                MinWidth="132"
+                                Style="{StaticResource DangerGlyphButton}"
+                                views:MenuIcons.Glyph="Unpin"
+                                Content="{DynamicResource Common.Remove}" />
 
-                        <!-- Group, or Ungroup when only groups are selected: the code says which. -->
-                        <Button
-                            x:Name="GroupButton"
-                            Margin="0,0,0,8"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="NewGroup"
-                            Content="{DynamicResource Settings.Items.Group}" />
-                        <Button
-                            x:Name="MoveUpButton"
-                            Margin="0,0,0,8"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="MoveUp"
-                            Content="{DynamicResource Settings.Items.MoveUp}" />
-                        <Button
-                            x:Name="MoveDownButton"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="MoveDown"
-                            Content="{DynamicResource Settings.Items.MoveDown}" />
+                            <!-- Group, or Ungroup when only groups are selected: the code says which. -->
+                            <Button
+                                x:Name="GroupButton"
+                                Margin="0,0,0,8"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="NewGroup"
+                                Content="{DynamicResource Settings.Items.Group}" />
+                            <Button
+                                x:Name="MoveUpButton"
+                                Margin="0,0,0,8"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="MoveUp"
+                                Content="{DynamicResource Settings.Items.MoveUp}" />
+                            <Button
+                                x:Name="MoveDownButton"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="MoveDown"
+                                Content="{DynamicResource Settings.Items.MoveDown}" />
 
-                        <Border
-                            Height="1"
-                            Margin="4,12,4,12"
-                            Background="{DynamicResource CardStrokeColorDefaultBrush}" />
+                            <Border
+                                Height="1"
+                                Margin="4,12,4,12"
+                                Background="{DynamicResource CardStrokeColorDefaultBrush}" />
 
-                        <!-- Every change on this page can be taken back, until the dialog closes;
-                             Cancel still takes back all of them at once. -->
-                        <Button
-                            x:Name="UndoButton"
-                            Margin="0,0,0,8"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="Undo"
-                            Content="{DynamicResource Settings.Items.Undo}"
-                            ToolTip="{DynamicResource Settings.Items.Undo.Tip}" />
+                            <!-- Every change on this page can be taken back, until the dialog closes;
+                                 Cancel still takes back all of them at once. -->
+                            <Button
+                                x:Name="UndoButton"
+                                Margin="0,0,0,8"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="Undo"
+                                Content="{DynamicResource Settings.Items.Undo}"
+                                ToolTip="{DynamicResource Settings.Items.Undo.Tip}" />
 
-                        <!-- Everything used less often: sorting, opening and closing the groups,
-                             tidying, the files, the defaults and clearing. Built as it opens, so
-                             each entry is greyed as things stand then. -->
-                        <Button
-                            x:Name="MoreItemsButton"
-                            MinWidth="132"
-                            Style="{StaticResource GlyphButton}"
-                            views:MenuIcons.Glyph="More"
-                            Content="{DynamicResource Settings.Items.More}" />
-                    </StackPanel>
+                            <!-- Everything used less often: sorting, opening and closing the groups,
+                                 tidying, the files, the defaults and clearing. Built as it opens, so
+                                 each entry is greyed as things stand then. -->
+                            <Button
+                                x:Name="MoreItemsButton"
+                                MinWidth="132"
+                                Style="{StaticResource GlyphButton}"
+                                views:MenuIcons.Glyph="More"
+                                Content="{DynamicResource Settings.Items.More}" />
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <!-- Column 0 only, so neither the checkbox nor the hint runs under the
                          button column beside the list. -->

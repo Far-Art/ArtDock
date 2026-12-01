@@ -2307,6 +2307,8 @@ public sealed partial class DockWindow : Window
             Icon = MenuIcons.Glyph(MenuGlyph.Add)
         };
 
+        // A preset the dock has already is greyed: each goes on it once.
+        var onDock = DockPresets.OnDock(_applied.EveryPin());
         foreach (var group in DockPresets.Menu())
         {
             if (add.Items.Count > 0)
@@ -2317,8 +2319,11 @@ public sealed partial class DockWindow : Window
             foreach (var preset in group)
             {
                 var key = preset.Key;
-                add.Items.Add(MenuHost.Item(
-                    preset.Label, MenuIcons.For(preset), () => AddPreset(key, insertAt)));
+                var there = onDock.Contains(key);
+                var entry = MenuHost.Item(
+                    preset.Label, MenuIcons.For(preset, there), () => AddPreset(key, insertAt));
+                entry.IsEnabled = !there;
+                add.Items.Add(entry);
             }
 
             // With the other entries that ask what to add: Browse and the searches.
@@ -5609,6 +5614,13 @@ public sealed partial class DockWindow : Window
             return true;
         }
 
+        // ArtDock itself, pinned: it is this, running already, so its settings open instead.
+        if (DockCommands.IsThisDock(item.TargetPath, item.Aumid))
+        {
+            SettingsRequested?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
         if (click != DockClick.NewWindow)
         {
             var window = _runningApps.NextWindow(item.RunningTarget);
@@ -5684,6 +5696,12 @@ public sealed partial class DockWindow : Window
     /// </summary>
     private void OpenAsAdministrator(DockItem item)
     {
+        if (DockCommands.IsThisDock(item.TargetPath, item.Aumid))
+        {
+            SettingsRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
         if (AppLauncher.Launch(item, asAdministrator: true))
         {
             _dock.FlashItem(item);

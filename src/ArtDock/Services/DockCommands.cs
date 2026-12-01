@@ -82,6 +82,36 @@ public static class DockCommands
     public static bool IsTaskView(string? target) =>
         string.Equals(target?.Trim(), TaskViewTarget, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The dock's own program, by file name, whichever copy of it a pin names.</summary>
+    private const string ThisDockProgram = "ArtDock.exe";
+
+    /// <summary>
+    /// Whether a pin opens ArtDock itself: its program, a shortcut to it, or the installed copy's
+    /// app id. Clicked, such a pin opens the dock's settings, since the dock is running already
+    /// and a second copy would only say so.
+    /// </summary>
+    /// <remarks>
+    /// By file name rather than full path, as any copy started hands itself to the one running.
+    /// </remarks>
+    public static bool IsThisDock(string? target, string? aumid)
+    {
+        if (aumid is { Length: > 0 })
+        {
+            return AppUpdater.InstallId.Length > 0
+                && string.Equals(aumid.Trim(), "velopack." + AppUpdater.InstallId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return false;
+        }
+
+        var opens = PinnedAppsService.ResolveLinkTarget(target.Trim()) ?? target.Trim();
+        var expanded = Environment.ExpandEnvironmentVariables(opens);
+        return Path.IsPathFullyQualified(expanded)
+            && string.Equals(Path.GetFileName(expanded), ThisDockProgram, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Whether a target is one of these rather than something to open.</summary>
     public static bool IsCommand(string? target) =>
         target is { Length: > 0 }

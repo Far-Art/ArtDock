@@ -67,7 +67,12 @@ public sealed partial class SettingsWindow
         // The button is the dropdown: WPF has no split button, and a menu opened from the
         // button is closer to what the dock's own right-click Add offers than a second
         // combo box beside it would be.
-        AddButton.Click += (_, _) => OpenBelow(AddButton, AddButton.ContextMenu);
+        // Built afresh each time, so the presets the list has by now are greyed.
+        AddButton.Click += (_, _) =>
+        {
+            BuildAddMenu();
+            OpenBelow(AddButton, AddButton.ContextMenu);
+        };
         AddFromTaskbarButton.Click += (_, _) => AddFromTaskbar();
         MoreItemsButton.Click += (_, _) => OpenBelow(MoreItemsButton, BuildMoreMenu());
 
@@ -816,6 +821,8 @@ public sealed partial class SettingsWindow
     /// <summary>The Add menu's entries, for the dropdown and for the rows' menu alike.</summary>
     private void AddPresetEntries(ItemCollection items)
     {
+        // A preset the list has already is greyed: each goes on the dock once.
+        var onDock = DockPresets.OnDock(_pinned.Concat(_pinned.SelectMany(pin => pin.Items ?? [])));
         foreach (var group in DockPresets.Menu())
         {
             if (items.Count > 0)
@@ -826,7 +833,13 @@ public sealed partial class SettingsWindow
             foreach (var preset in group)
             {
                 var key = preset.Key;
-                var entry = new MenuEntry { Header = preset.Label, Icon = MenuIcons.For(preset) };
+                var there = onDock.Contains(key);
+                var entry = new MenuEntry
+                {
+                    Header = preset.Label,
+                    Icon = MenuIcons.For(preset, there),
+                    IsEnabled = !there
+                };
                 entry.Click += (_, _) => AddPreset(key);
                 items.Add(entry);
             }
