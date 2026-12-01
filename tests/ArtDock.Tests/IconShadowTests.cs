@@ -244,4 +244,25 @@ public class IconShadowTests
         // with the update that brings it.
         Assert.True(new DockSettings().IconShadows);
     }
+
+    [Fact]
+    public void ALiveWindow_CastsTheIconsShadow_RoundItsBox() => OnStaThread(() =>
+    {
+        // Windows draws the window over its box, so what shows is what falls outside it.
+        var box = new Rect(10, 20, 64, 36);
+        var shadow = IconShadow.ForWindow(box.Size, 0.06)!;
+        var around = shadow.Around(box);
+
+        Assert.True(around.Contains(box));
+        Assert.True(around.Bottom - box.Bottom > box.Top - around.Top - 0.5);
+        Assert.Contains(Pixels(shadow.Image).Where((_, i) => i % 4 == 3), alpha => alpha > 0);
+    });
+
+    [Fact]
+    public void WindowsOfAboutOneShape_ShareAShadow() => OnStaThread(() =>
+    {
+        Assert.Same(IconShadow.ForWindow(new Size(1920, 1080), 0.06), IconShadow.ForWindow(new Size(1912, 1074), 0.06));
+        Assert.NotSame(IconShadow.ForWindow(new Size(1920, 1080), 0.06), IconShadow.ForWindow(new Size(800, 1000), 0.06));
+        Assert.Null(IconShadow.ForWindow(new Size(0, 1080), 0.06));
+    });
 }

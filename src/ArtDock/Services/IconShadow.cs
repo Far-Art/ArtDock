@@ -91,6 +91,50 @@ public sealed class IconShadow
     public static IconShadow? For(ImageSource icon) =>
         Cache.GetValue(icon, static picture => new StrongBox<IconShadow?>(Cast(picture, Subtle))).Value;
 
+    /// <summary>The shapes live windows have cast a shadow for, by <see cref="ShapeKey"/>.</summary>
+    private static readonly Dictionary<int, IconShadow?> WindowShadows = [];
+
+    /// <summary>
+    /// The dock's shadow for a live window shown in a box of <paramref name="box"/>'s shape, its
+    /// corners rounded by <paramref name="cornerShare"/> of its height — cast as an icon's is, by a
+    /// picture of that shape, and kept for every window of about that shape.
+    /// </summary>
+    /// <remarks>
+    /// Windows draws the window over its box, so only what falls outside it is seen: the same
+    /// shadow round a window as round an icon beside it.
+    /// </remarks>
+    public static IconShadow? ForWindow(Size box, double cornerShare)
+    {
+        if (!(box.Width > 0) || !(box.Height > 0))
+        {
+            return null;
+        }
+
+        var key = ShapeKey(box.Width / box.Height);
+        if (WindowShadows.TryGetValue(key, out var kept))
+        {
+            return kept;
+        }
+
+        var aspect = key / ShapeSteps;
+        var (width, height) = aspect >= 1 ? (WorkSize, WorkSize / aspect) : (WorkSize * aspect, (double)WorkSize);
+        var radius = height * cornerShare;
+        var shape = new DrawingImage(new GeometryDrawing(
+            Brushes.Black, pen: null, new RectangleGeometry(new Rect(0, 0, width, height), radius, radius)));
+        shape.Freeze();
+
+        var shadow = Cast(shape, Subtle);
+        WindowShadows[key] = shadow;
+        return shadow;
+    }
+
+    /// <summary>How finely a window's shape is told apart: in steps of a twentieth.</summary>
+    private const double ShapeSteps = 20;
+
+    /// <summary>A window's width over its height, in <see cref="ShapeSteps"/>, kept within 1:4 and 4:1.</summary>
+    private static int ShapeKey(double aspect) =>
+        (int)Math.Round(Math.Clamp(aspect, 0.25, 4) * ShapeSteps);
+
     /// <summary>
     /// Where the shadow goes for an icon drawn in <paramref name="icon"/>: the same rectangle,
     /// grown by the room the shadow's blur and drop take.

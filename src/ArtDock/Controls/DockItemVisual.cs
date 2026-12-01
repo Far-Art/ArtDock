@@ -588,7 +588,17 @@ public sealed class DockItemVisual : FrameworkElement
         if (live is { } shownLive)
         {
             var box = LiveBoxLocal(shownLive);
-            drawingContext.DrawRoundedRectangle(LiveStandIn, pen: null, box, box.Height * 0.06, box.Height * 0.06);
+
+            // The window's shadow, as an icon casts one, and fading with the window.
+            var shadowShown = ShadowAmount * (1 - keep);
+            if (CastsShadow && shadowShown > 0 && IconShadow.ForWindow(box.Size, LiveCorner) is { } shadow)
+            {
+                drawingContext.PushOpacity(Math.Min(1, shadowShown));
+                drawingContext.DrawImage(shadow.Image, shadow.Around(box));
+                drawingContext.Pop();
+            }
+
+            drawingContext.DrawRoundedRectangle(LiveStandIn, pen: null, box, box.Height * LiveCorner, box.Height * LiveCorner);
             if (keep < 1 && Item.Icon is { } appIcon)
             {
                 drawingContext.PushOpacity(1 - keep);
@@ -708,6 +718,9 @@ public sealed class DockItemVisual : FrameworkElement
 
     /// <summary>What lies over a live window: clear to the eye, but not to Windows' hit test.</summary>
     private static readonly Brush LiveStandIn = Frozen(Color.FromArgb(1, 0x80, 0x80, 0x80));
+
+    /// <summary>How rounded a live window's stand-in and shadow are, as a share of its height.</summary>
+    private const double LiveCorner = 0.06;
 
     /// <summary>The live window's size, while this item shows one (<see cref="DockItem.LiveWindowSize"/>); null otherwise.</summary>
     private Size? LiveSize =>
