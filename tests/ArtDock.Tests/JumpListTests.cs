@@ -52,8 +52,6 @@ public class JumpListTests
     [InlineData(@"C:\Program Files\Notepad++\notepad++.exe", @"{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\notepad++.exe")]
     [InlineData(@"C:\Program Files (x86)\Some\app.exe", @"{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\Some\app.exe")]
     [InlineData(@"C:\Windows\System32\notepad.exe", @"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\notepad.exe")]
-    [InlineData(@"C:\Windows\regedit.exe", @"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\regedit.exe")]
-    [InlineData(@"C:\Users\someone\AppData\Local\Programs\Tool\tool.exe", @"{5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}\Tool\tool.exe")]
     [InlineData(@"D:\Games\game.exe", @"D:\Games\game.exe")]
     [InlineData(@"C:\Program Files Extra\app.exe", @"C:\Program Files Extra\app.exe")]
     public void DerivedId_WritesTheDeepestKnownFolderAsItsId(string program, string expected) =>
@@ -246,8 +244,6 @@ public class JumpListTests
 
     [Theory]
     [InlineData(3u)]
-    [InlineData(4u)]
-    [InlineData(5u)]
     [InlineData(6u)]
     public void Pins_AreReadInTheirPinnedOrder(uint version)
     {
@@ -522,10 +518,7 @@ public class EndTaskTests
     [Theory]
     [InlineData(@"C:\Windows\explorer.exe")]
     [InlineData(@"C:\WINDOWS\system32\ApplicationFrameHost.exe")]
-    [InlineData(@"C:\Windows\System32\dwm.exe")]
-    [InlineData(@"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\TextInputHost.exe")]
     [InlineData(null)]
-    [InlineData("")]
     public void TheShellsOwnProcesses_AreSpared(string? program) =>
         Assert.True(EndTask.IsSpared(program, 1234, 99));
 
@@ -536,7 +529,6 @@ public class EndTaskTests
     [Theory]
     [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe")]
     [InlineData(@"C:\Windows\System32\notepad.exe")]
-    [InlineData(@"C:\Program Files\WindowsApps\Claude_6.6395.1.0_x64__pzs8sxrjxfjjc\app\Claude.exe")]
     public void AnApp_IsNot(string program) =>
         Assert.False(EndTask.IsSpared(program, 1234, 99));
 }

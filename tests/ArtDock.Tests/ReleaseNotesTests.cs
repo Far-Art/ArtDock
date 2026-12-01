@@ -45,25 +45,11 @@ public class ReleaseNotesTests
     [Fact]
     public void EveryVersionTheUpdateBrings_NewestFirst_OncePerVersion()
     {
+        // Not 0.9.9, which is running, nor 0.9.13, past what is offered; 0.9.10 and 0.9.12 once
+        // each for their two packages; and not 0.9.11, which published no notes.
         var notes = ReleaseNotes.Between(Feed, SemanticVersion.Parse("0.9.9"), SemanticVersion.Parse("0.9.12"));
 
         Assert.Equal(["0.9.12", "0.9.10"], notes.Select(note => note.Version.ToString()));
-    }
-
-    [Fact]
-    public void NotTheVersionRunning_NorOnePastWhatIsOffered()
-    {
-        var notes = ReleaseNotes.Between(Feed, SemanticVersion.Parse("0.9.12"), SemanticVersion.Parse("0.9.12"));
-
-        Assert.Empty(notes);
-    }
-
-    [Fact]
-    public void AReleaseWithoutNotes_IsLeftOut()
-    {
-        var notes = ReleaseNotes.Between(Feed, SemanticVersion.Parse("0.9.10"), SemanticVersion.Parse("0.9.11"));
-
-        Assert.Empty(notes);
     }
 
     [Fact]

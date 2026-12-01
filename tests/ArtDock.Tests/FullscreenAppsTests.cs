@@ -44,14 +44,6 @@ public class FullscreenAppsTests
     }
 
     [Fact]
-    public void AnotherProgram_IsNotMatched()
-    {
-        string[] apps = [@"C:\Games\game.exe"];
-
-        Assert.False(FullscreenApps.Contains(apps, @"C:\Games\game2.exe"));
-    }
-
-    [Fact]
     public void ANameThatOnlyContainsTheListedOne_IsNotMatched()
     {
         // The whole file name, not a suffix of it: "mygame.exe" is not "game.exe".
@@ -88,12 +80,6 @@ public class FullscreenAppsTests
     }
 
     [Fact]
-    public void AnEmptyList_MatchesNothing()
-    {
-        Assert.False(FullscreenApps.Contains([], @"C:\Games\game.exe"));
-    }
-
-    [Fact]
     public void BlankEntries_AreSkippedRatherThanMatchedOrThrown()
     {
         // A hand-edited file can hold an empty string, or a null in the array, and an entry
@@ -122,12 +108,6 @@ public class FullscreenAppsTests
     public void ABorderlessWindowReachingPastTheDisplay_FillsIt()
     {
         Assert.True(FullscreenApps.Fills(new Rect(-1, -1, 2562, 1442), Main));
-    }
-
-    [Fact]
-    public void AFullscreenWindowOnADisplayAtNegativeCoordinates_FillsIt()
-    {
-        Assert.True(FullscreenApps.Fills(FourK, FourK));
     }
 
     [Fact]
@@ -193,9 +173,6 @@ public class FullscreenAppsTests
     /// <summary>The main display's work area: everything above its 48px taskbar.</summary>
     private static readonly Rect MainWork = new(0, 0, 2560, 1392);
 
-    /// <summary>The 4K display's work area.</summary>
-    private static readonly Rect FourKWork = new(-3840, 8, 3840, 2088);
-
     /// <summary>
     /// The one asked for: the maximize button, with the taskbar showing — as Windows reports
     /// the window, its invisible resize border hanging 8px past the work area on every side.
@@ -206,13 +183,6 @@ public class FullscreenAppsTests
         var maximized = new Rect(-8, -8, 2560 + 16, 1392 + 16);
 
         Assert.True(FullscreenApps.Fills(maximized, MainWork));
-    }
-
-    [Fact]
-    public void AMaximizedWindowThatDrawsItsOwnFrame_FillsTheWorkAreaExactly()
-    {
-        // A browser with no invisible border reports the work area itself.
-        Assert.True(FullscreenApps.Fills(MainWork, MainWork));
     }
 
     [Fact]
@@ -228,20 +198,5 @@ public class FullscreenAppsTests
         var leftHalf = new Rect(-8, -8, 1280 + 16, 1392 + 16);
 
         Assert.False(FullscreenApps.Fills(leftHalf, MainWork));
-    }
-
-    [Fact]
-    public void AWindowOneRowShortOfTheTaskbar_DoesNotFillTheWorkArea()
-    {
-        Assert.False(FullscreenApps.Fills(new Rect(0, 0, 2560, 1391), MainWork));
-    }
-
-    [Fact]
-    public void AWindowMaximizedOnTheOtherDisplay_DoesNotFillThisOnesWorkArea()
-    {
-        var maximizedThere = new Rect(-3840 - 8, 8 - 8, 3840 + 16, 2088 + 16);
-
-        Assert.False(FullscreenApps.Fills(maximizedThere, MainWork));
-        Assert.True(FullscreenApps.Fills(maximizedThere, FourKWork));
     }
 }

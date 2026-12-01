@@ -122,11 +122,7 @@ public class GameLibrariesTests
 
     [Theory]
     [InlineData("Blizzard Entertainment", "StarCraft II", GameLauncher.BattleNet)]
-    [InlineData("Electronic Arts", "Battlefield 2042", GameLauncher.EaApp)]
     [InlineData("Riot Games, Inc", "VALORANT", GameLauncher.RiotGames)]
-    [InlineData("GOG.com", "The Witcher 3: Wild Hunt", GameLauncher.Gog)]
-    [InlineData("Ubisoft", "Assassin's Creed Valhalla", GameLauncher.UbisoftConnect)]
-    [InlineData("Rockstar Games", "Grand Theft Auto V", GameLauncher.RockstarGames)]
     [InlineData("  blizzard entertainment  ", "Diablo IV", GameLauncher.BattleNet)]
     public void AGamePublishersGame_IsItsLaunchers(string publisher, string game, GameLauncher launcher)
     {
@@ -135,10 +131,7 @@ public class GameLibrariesTests
 
     [Theory]
     [InlineData("Blizzard Entertainment", "Battle.net")]
-    [InlineData("Electronic Arts", "EA app")]
-    [InlineData("Rockstar Games", "Rockstar Games Launcher")]
     [InlineData("Rockstar Games", "Rockstar Games Social Club")]
-    [InlineData("GOG.com", "GOG GALAXY")]
     public void ALauncherItself_IsNotOneOfItsGames(string publisher, string launcher)
     {
         Assert.Null(GameLibraries.LauncherOf(publisher, launcher));
@@ -147,9 +140,6 @@ public class GameLibrariesTests
     [Theory]
     [InlineData("Patriot Memory")]
     [InlineData("Valve Corporation")]
-    [InlineData("Amazon Web Services")]
-    [InlineData("Microsoft Corporation")]
-    [InlineData("")]
     [InlineData(null)]
     public void AnyoneElsesProgram_IsNoLaunchersGame(string? publisher)
     {

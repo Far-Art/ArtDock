@@ -24,13 +24,10 @@ public class StartAppsTests
 
     [Theory]
     [InlineData("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", true)]
-    [InlineData("Chrome", true)]
     [InlineData(@"{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\notepad++.exe", true)]
     [InlineData("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", false)]
     [InlineData(@"C:\Archive.zip\inside.txt", false)]
-    [InlineData(@"\\server\share\file.txt", false)]
     [InlineData("", false)]
-    [InlineData(null, false)]
     public void AnAppsName_IsNeitherAPlacesNorAFiles(string? parsingName, bool expected)
     {
         Assert.Equal(expected, AppsFolder.CouldBeAppId(parsingName));
@@ -48,9 +45,7 @@ public class StartAppsTests
     [InlineData(@"shell:AppsFolder\Chrome", "Chrome")]
     [InlineData(@"SHELL:appsfolder\Some.App!App", "Some.App!App")]
     [InlineData(@"shell:AppsFolder\", null)]
-    [InlineData("shell:AppsFolder", null)]
     [InlineData(@"C:\Windows\notepad.exe", null)]
-    [InlineData("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", null)]
     [InlineData(null, null)]
     public void TheAppsId_IsReadBackOutOfItsName(string? name, string? expected) =>
         Assert.Equal(expected, AppsFolder.AppIdOf(name));

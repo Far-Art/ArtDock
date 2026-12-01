@@ -29,7 +29,6 @@ public class LaunchedProgramTests : IDisposable
     [Theory]
     [InlineData("Battle.net Launcher.exe", "Battle.net.exe")]
     [InlineData("GameLauncher.exe", "Game.exe")]
-    [InlineData("Game-Launcher.exe", "Game.exe")]
     [InlineData("Game_launcher.EXE", "Game.exe")]
     public void ALauncher_IsLitByTheProgramNamedInIt(string launcher, string program)
     {

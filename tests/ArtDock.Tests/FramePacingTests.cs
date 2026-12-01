@@ -13,7 +13,6 @@ public class FramePacingTests
 {
     private const double At120 = 1000.0 / 120;
     private const double At144 = 1000.0 / 144;
-    private const double At60 = 1000.0 / 60;
 
     /// <summary>Which of <paramref name="frames"/> display frames are worked on, as frame numbers.</summary>
     private static List<int> Taken(double refreshMs, int maxFrameRate, int frames, double jitterMs = 0)
@@ -38,7 +37,6 @@ public class FramePacingTests
     [Theory]
     [InlineData(At120, 60, 2)]
     [InlineData(At120, 30, 4)]
-    [InlineData(At60, 30, 2)]
     [InlineData(At144, 60, 2)]
     [InlineData(At144, 30, 5)]
     public void It_takes_every_nth_frame_evenly(double refreshMs, int cap, int every)
@@ -52,7 +50,6 @@ public class FramePacingTests
 
     [Theory]
     [InlineData(At120, 0)]
-    [InlineData(At60, 60)]
     [InlineData(At120, 120)]
     [InlineData(At120, 1000)]
     public void A_cap_at_or_above_the_display_takes_every_frame(double refreshMs, int cap)
@@ -73,7 +70,6 @@ public class FramePacingTests
     [InlineData(DockSettings.PerformanceBalanced, 60)]
     [InlineData(DockSettings.PerformanceLight, 30)]
     [InlineData(0, 30)]
-    [InlineData(-5, 30)]
     [InlineData(9, 0)]
     public void Each_stop_has_its_frame_rate_and_a_hand_edited_value_the_nearest(int performance, int expected) =>
         Assert.Equal(expected, new DockSettings { Performance = performance }.MaxFrameRate);
@@ -100,15 +96,14 @@ public class FramePacingTests
         }
     }
 
-    [Theory]
-    [InlineData("""{ "Version": 2, "NoGpu": true }""")]
-    [InlineData("""{ "Version": 2, "ReduceMotion": true, "NoGpu": true }""")]
-    public void Either_half_of_minimal_in_a_file_is_read_as_minimal(string json)
+    [Fact]
+    public void Either_half_of_minimal_in_a_file_is_read_as_minimal()
     {
+        // No GPU alone; Reduce motion alone is the file from before the slider, above.
         var path = Path.Combine(Path.GetTempPath(), $"artdock-minimal-{Guid.NewGuid():N}.json");
         try
         {
-            File.WriteAllText(path, json);
+            File.WriteAllText(path, """{ "Version": 2, "NoGpu": true }""");
             var loaded = SettingsStore.Import(path);
 
             Assert.True(loaded.ReduceMotion);
@@ -131,16 +126,7 @@ public class FramePacingTests
         Assert.True(settings.Minimal);
     }
 
-    [Fact]
-    public void A_first_run_with_nothing_to_draw_with_starts_at_minimal()
-    {
-        var settings = new DockSettings();
-        Assert.True(settings.AdoptNoGpu(firstRun: true, hardwareMissing: true));
-        Assert.True(settings.Minimal);
-    }
-
     [Theory]
-    [InlineData(DockSettings.PerformanceFull, true)]
     [InlineData(DockSettings.PerformanceBalanced, true)]
     [InlineData(DockSettings.PerformanceLight, false)]
     public void Light_goes_without_the_icons_shadows_and_keeps_the_setting(int performance, bool casts)

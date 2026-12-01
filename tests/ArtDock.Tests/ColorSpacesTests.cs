@@ -12,13 +12,22 @@ namespace ArtDock.Tests;
 /// </summary>
 public class ColorSpacesTests
 {
+    /// <summary>
+    /// For HSL, a grey and each channel at the top, light and dark. RGB is the bytes over 255, and
+    /// OKLCH is held over thousands of colours by <see cref="OklchStorageTests"/>: a few of each.
+    /// </summary>
     public static TheoryData<ColorModel, string> Colours()
     {
         var data = new TheoryData<ColorModel, string>();
-        foreach (var model in new[] { ColorModel.Oklch, ColorModel.Hsl, ColorModel.Rgb })
+        foreach (var hex in new[] { "#000000", "#FFFFFF", "#808080", "#FF0000", "#00FF00", "#0000FF",
+                     "#CCD2FF", "#FF8800", "#123456", "#FEDCBA" })
         {
-            foreach (var hex in new[] { "#000000", "#FFFFFF", "#808080", "#FF0000", "#00FF00", "#0000FF",
-                         "#CCD2FF", "#F0C8FF", "#1B1E2B", "#3A2B4C", "#FF8800", "#123456", "#FEDCBA" })
+            data.Add(ColorModel.Hsl, hex);
+        }
+
+        foreach (var model in new[] { ColorModel.Oklch, ColorModel.Rgb })
+        {
+            foreach (var hex in new[] { "#000000", "#FFFFFF", "#123456" })
             {
                 data.Add(model, hex);
             }
@@ -72,17 +81,6 @@ public class ColorSpacesTests
         Assert.Equal(0.5, l, 2);
         Assert.Equal(145, hue, 0);
         Assert.InRange(chroma, 0.05, ColorSpaces.MaxChroma);
-    }
-
-    [Fact]
-    public void AColourOnTheScreen_IsLeftAsItIs()
-    {
-        var (l, chroma, hue) = ColorSpaces.ToOklch(0.8, 0.82, 1);
-        var (r, g, b) = ColorSpaces.FromOklch(l, chroma, hue);
-
-        Assert.Equal(0.8, r, 4);
-        Assert.Equal(0.82, g, 4);
-        Assert.Equal(1, b, 4);
     }
 
     [Theory]

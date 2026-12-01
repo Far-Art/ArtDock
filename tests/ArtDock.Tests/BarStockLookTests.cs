@@ -144,7 +144,6 @@ public class BarStockLookTests : IDisposable
     [Theory]
     [InlineData("#EEF1FF", 0.8)]
     [InlineData("#102030", 0.76)]
-    [InlineData("#102030", 0.4)]
     public void AFileOfTheOldFormat_WithABarOfItsOwn_IsLeft(string color, double opacity)
     {
         var loaded = Read($$"""{ "Version": 1, "BarColor": "{{color}}", "BarOpacity": {{opacity}} }""");

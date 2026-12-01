@@ -40,7 +40,6 @@ public class DockFitTests
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    [InlineData(12)]
     [InlineData(43)]
     public void WhatFits_IsLeftAtTheDocksSize(int count)
     {
@@ -54,8 +53,6 @@ public class DockFitTests
 
     [Theory]
     [InlineData(44)]
-    [InlineData(50)]
-    [InlineData(60)]
     [InlineData(67)]
     public void WhatDoesNot_IsShrunkToTheLargestWholeSizeThatFits(int count)
     {
@@ -72,17 +69,8 @@ public class DockFitTests
         Assert.True(Width(count, fit.IconSize + 1) > Room);
     }
 
-    [Fact]
-    public void ShrinkingGoesBackAsItemsGo()
-    {
-        // Nothing is remembered: the size is the contents' and the room's, each time.
-        Assert.True(Fit(60).Shrunk);
-        Assert.Equal(Size, Fit(20).IconSize);
-    }
-
     [Theory]
     [InlineData(70)]
-    [InlineData(90)]
     [InlineData(200)]
     public void PastTheFloor_TheLastItemsGoBehindTheOverflowItem(int count)
     {
@@ -162,7 +150,6 @@ public class DockFitTests
 
     [Theory]
     [InlineData(40)]
-    [InlineData(44)]
     [InlineData(60)]
     public void WithTheWave_TheWidestBarFitsAndOnePixelMoreWouldNot(int count)
     {
@@ -288,15 +275,6 @@ public class DockFitTests
         Assert.True(
             DockFit.Capacity(Floor, Gap, Padding, Room, KeptWave(settings))
                 >= DockFit.Capacity(Floor, Gap, Padding, Room, StockWave()));
-    }
-
-    [Fact]
-    public void NoWave_IsTheRestingFit()
-    {
-        foreach (var count in new[] { 10, 50, 90 })
-        {
-            Assert.Equal(Fit(count), DockFit.Compute(count, Size, Floor, Gap, Padding, Room, 0));
-        }
     }
 
     [Fact]

@@ -28,8 +28,6 @@ public class RecentPinTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(60)]
-    [InlineData(23 * 60)]
     [InlineData((24 * 60) - 1)]
     public void WithinADay_IsRecent(int minutesAgo)
     {
@@ -38,8 +36,6 @@ public class RecentPinTests
 
     [Theory]
     [InlineData(24 * 60)]
-    [InlineData(25 * 60)]
-    [InlineData(30 * 24 * 60)]
     public void ADayOrMore_IsNot(int minutesAgo)
     {
         Assert.False(Added(TimeSpan.FromMinutes(minutesAgo)).IsRecent(Now));

@@ -66,7 +66,6 @@ public class DockSlideTests
     /// <summary>The settings file can be edited by hand; a speed of 0 would never arrive.</summary>
     [Theory]
     [InlineData(0, DockSlide.SlowestSpeed)]
-    [InlineData(-40, DockSlide.SlowestSpeed)]
     [InlineData(10_000, DockSlide.FastestSpeed)]
     public void A_speed_outside_the_slider_is_held_to_it(int speed, int heldTo)
     {

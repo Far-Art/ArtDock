@@ -206,14 +206,6 @@ public class IconOverlayTests
 
         // Turned on, it recolours the icons wholly.
         Assert.Equal(1, settings.IconOverlayStrength);
-
-        // A file from before the overlay reads the same.
-        WithFolder(dir =>
-        {
-            var path = Path.Combine(dir, "before.json");
-            File.WriteAllText(path, """{ "BaseSize": 44 }""");
-            Assert.Null(SettingsStore.Import(path).IconOverlay);
-        });
     }
 
     [Fact]

@@ -324,8 +324,6 @@ public class FolderArtTests : IDisposable
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
     public void APinWithNoColour_KeepsTheShellsIcon(string? color) => OnStaThread(() =>
     {
         Assert.Null(FolderArt.For(color, "E896"));

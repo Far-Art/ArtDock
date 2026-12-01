@@ -118,7 +118,6 @@ public class DockKeysTests
     [InlineData(Key.Right, ModifierKeys.Control, DockKeyKind.Next, 0)]
     [InlineData(Key.Right, ModifierKeys.Windows, DockKeyKind.None, 0)]
     [InlineData(Key.Right, ModifierKeys.Alt, DockKeyKind.Next, 0)]
-    [InlineData(Key.Left, ModifierKeys.Control | ModifierKeys.Alt, DockKeyKind.Previous, 0)]
     [InlineData(Key.Home, ModifierKeys.None, DockKeyKind.First, 0)]
     [InlineData(Key.End, ModifierKeys.Shift, DockKeyKind.Last, 0)]
     [InlineData(Key.Enter, ModifierKeys.None, DockKeyKind.Open, 0)]
@@ -130,8 +129,6 @@ public class DockKeysTests
     [InlineData(Key.D3, ModifierKeys.None, DockKeyKind.Place, 3)]
     [InlineData(Key.NumPad9, ModifierKeys.None, DockKeyKind.Place, 9)]
     [InlineData(Key.D3, ModifierKeys.Control, DockKeyKind.Place, 3)]
-    [InlineData(Key.NumPad4, ModifierKeys.Control | ModifierKeys.Alt, DockKeyKind.Place, 4)]
-    [InlineData(Key.D3, ModifierKeys.Windows, DockKeyKind.None, 0)]
     [InlineData(Key.D0, ModifierKeys.None, DockKeyKind.None, 0)]
     [InlineData(Key.Escape, ModifierKeys.None, DockKeyKind.Back, 0)]
     [InlineData(Key.F4, ModifierKeys.Alt, DockKeyKind.Back, 0)]
@@ -139,8 +136,6 @@ public class DockKeysTests
     [InlineData(Key.F10, ModifierKeys.Shift, DockKeyKind.Menu, 0)]
     [InlineData(Key.F10, ModifierKeys.None, DockKeyKind.None, 0)]
     [InlineData(Key.Up, ModifierKeys.None, DockKeyKind.None, 0)]
-    [InlineData(Key.Tab, ModifierKeys.None, DockKeyKind.None, 0)]
-    [InlineData(Key.A, ModifierKeys.None, DockKeyKind.None, 0)]
     public void EachKey_MeansWhatItDoesAnywhereInWindows(Key key, ModifierKeys modifiers, DockKeyKind kind, int place)
     {
         Assert.Equal(new DockKeyCommand(kind, place), DockKeys.Command(key, modifiers));

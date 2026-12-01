@@ -47,18 +47,17 @@ public class AppUpdaterTests
         Assert.Equal(2, repository.AbsolutePath.Trim('/').Split('/').Length);
     }
 
-    [Fact]
-    public void ACopyNobodyInstalled_IsNotTakenForAnInstalledOne()
-    {
-        Assert.False(new AppUpdater().IsInstalled);
-        Assert.Equal(Environment.ProcessPath, AppUpdater.LaunchPath);
-    }
-
     /// <summary>
-    /// The same after Velopack has looked for an installation and not found one, which is the
-    /// state a build run from the source tree is in — and the About page asks it every time
-    /// the settings dialog opens, so anything this threw would take the dialog down.
+    /// A copy nobody installed is not taken for an installed one, and starts from where it is —
+    /// after Velopack has looked for an installation and not found one, too, which is the state a
+    /// build run from the source tree is in. The About page asks it every time the settings
+    /// dialog opens, so anything this threw would take the dialog down.
     /// </summary>
+    /// <remarks>
+    /// Only after Velopack has looked: what it found is kept for the process
+    /// (<c>VelopackLocator.Current</c>), so a test of the state before would depend on which test
+    /// of the run went first.
+    /// </remarks>
     [Fact]
     public void ACopyNobodyInstalled_AfterVelopackLooked_IsStillNotTakenForOne()
     {

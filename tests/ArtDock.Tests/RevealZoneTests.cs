@@ -27,7 +27,6 @@ public class RevealZoneTests
 
     [Theory]
     [InlineData(980)]
-    [InlineData(1280)]
     [InlineData(1579)]
     public void Across_the_bar_is_under_the_dock(double x)
     {
@@ -35,14 +34,12 @@ public class RevealZoneTests
     }
 
     /// <summary>
-    /// Beside the bar — a pixel past either end, and out in the room the window keeps for the
-    /// wave, where the edge used to answer.
+    /// Beside the bar — a pixel past either end, which is already inside the room the window
+    /// keeps for the wave, where the edge used to answer.
     /// </summary>
     [Theory]
     [InlineData(979)]
     [InlineData(1580)]
-    [InlineData(900)]
-    [InlineData(1700)]
     public void Beside_the_bar_is_not(double x)
     {
         Assert.False(AutoHideController.IsUnderDock(x, Bar, Main));

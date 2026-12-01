@@ -171,14 +171,6 @@ public partial class LocalizationTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, "1 icon")]
-    [InlineData(3, "3 icons")]
-    public void English_ChoosesItsPluralByCount(double count, string expected)
-    {
-        Assert.Equal(expected, LanguageLibrary.English.Format("Settings.Size.Influence.Value", count));
-    }
-
-    [Theory]
     [InlineData(1, "one")]
     [InlineData(2, "few")]
     [InlineData(5, "many")]

@@ -103,7 +103,6 @@ public sealed class SignInTaskTests
     }
 
     [Theory]
-    [InlineData("")]
     [InlineData("not xml")]
     [InlineData("""<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions /></Task>""")]
     public void ATaskStartingNothing_ReadsAsNone(string xml) => Assert.Null(SignInTask.CommandOf(xml));

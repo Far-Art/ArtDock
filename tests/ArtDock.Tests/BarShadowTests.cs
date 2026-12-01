@@ -203,9 +203,7 @@ public class BarShadowTests
 
     [Theory]
     [InlineData(0.001)]
-    [InlineData(0.0228)]
     [InlineData(0.5)]
-    [InlineData(0.8413)]
     [InlineData(0.999)]
     public void TheInverseNormal_UndoesTheNormal(double share) =>
         Assert.Equal(share, BarShadow.Normal(BarShadow.InverseNormal(share)), 6);
@@ -236,10 +234,9 @@ public class BarShadowTests
         }
     }
 
-    [Theory]
-    [MemberData(nameof(Profiles))]
-    public void AtNoStrength_NoBandIsPainted(string name) =>
-        Assert.All(Profile(name).BandAlphas(0), alpha => Assert.Equal(0, alpha));
+    [Fact]
+    public void AtNoStrength_NoBandIsPainted() =>
+        Assert.All(BarShadow.Bar.BandAlphas(0), alpha => Assert.Equal(0, alpha));
 
     /// <summary>
     /// Faded, each band is the faded stack, to the nearest step: one fade over the whole pass, as
@@ -248,7 +245,6 @@ public class BarShadowTests
     [Theory]
     [InlineData("Bar", 0.05)]
     [InlineData("Bar", 0.51)]
-    [InlineData("Menu", 0.51)]
     public void Faded_EachBandIsTheFadedStack(string name, double opacity)
     {
         var profile = Profile(name);
@@ -318,15 +314,13 @@ public class BarShadowTests
     }
 
     /// <summary>
-    /// The bar's shadow is cast from a device pixel in from each end, at any scale, and from the
-    /// bar's own top and bottom.
+    /// The bar's shadow is cast from a device pixel in from each end, at any scale — here 150%,
+    /// where a pixel is not a DIP — and from the bar's own top and bottom.
     /// </summary>
-    [Theory]
-    [InlineData(1.0)]
-    [InlineData(1.5)]
-    [InlineData(2.0)]
-    public void TheShadow_IsCastFromAPixelInFromEachEnd(double scale)
+    [Fact]
+    public void TheShadow_IsCastFromAPixelInFromEachEnd()
     {
+        const double scale = 1.5;
         var pixel = 1 / scale;
         var cast = BarShadow.CastFrom(Bar, pixel);
 

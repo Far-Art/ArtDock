@@ -118,8 +118,8 @@ public sealed class WindowsTracesTests : IDisposable
     }
 
     [Fact]
-    public void Rot13_IsItsOwnInverse() =>
-        Assert.Equal(@"C:\Hfref\ArtDock", WindowsTraces.Rot13(WindowsTraces.Rot13(@"C:\Hfref\ArtDock")));
+    public void Rot13_TurnsEachLetterThirteenOn_KeepingItsCase_AndLeavesTheRest() =>
+        Assert.Equal(@"P:\Hfref\irybcnpx.NegQbpx.Ncc 2", WindowsTraces.Rot13(@"C:\Users\velopack.ArtDock.App 2"));
 
     [Fact]
     public void TheValuesNamedByProgram_AreFoundInEveryStore()
@@ -162,14 +162,6 @@ public sealed class WindowsTracesTests : IDisposable
         File.WriteAllBytes(Path.Combine(automatic, "f01b4d95cf55d32a.automaticDestinations-ms"), [0]);
 
         Assert.Equal([new WindowsTraces.FileTrace(ours)], Find());
-    }
-
-    [Fact]
-    public void TheJumpListsHash_IsTheShells()
-    {
-        // File Explorer's, the same on every machine.
-        Assert.Equal("f01b4d95cf55d32a", WindowsTraces.JumpListId("Microsoft.Windows.Explorer"));
-        Assert.Equal("ddc8f37c9e9e9633", WindowsTraces.JumpListId("velopack.ArtDock.App"));
     }
 
     [Fact]

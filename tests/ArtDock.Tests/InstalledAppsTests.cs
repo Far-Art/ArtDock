@@ -53,11 +53,10 @@ public class InstalledAppsTests : IDisposable
 
     [Theory]
     [InlineData(@"C:\Program Files\App\Manual.chm")]
-    [InlineData(@"C:\Program Files\App\readme.txt")]
     [InlineData(null)]
     public void AShortcutToSomethingOtherThanAProgram_IsNot(string? target)
     {
-        // A help file, a document, or a Store app and a web address, which have no path.
+        // A help file, or a Store app and a web address, which have no path.
         Assert.False(Keep("Something", target));
     }
 
@@ -82,7 +81,6 @@ public class InstalledAppsTests : IDisposable
     [Theory]
     [InlineData("Administrative Tools", @"C:\Windows\System32\control.exe")]
     [InlineData("Install Additional Tools for Node.js", @"C:\Windows\System32\cmd.exe")]
-    [InlineData("Some Script", @"C:\Windows\System32\wscript.exe")]
     public void AShortcutThatRunsAHost_IsNot(string name, string target)
     {
         // Named for what it runs, not for the console or control panel it runs it in —

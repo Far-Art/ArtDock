@@ -1,4 +1,3 @@
-using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Media;
@@ -238,25 +237,11 @@ public class IconShadowTests
     });
 
     [Fact]
-    public void TheShadow_IsOn_ForANewDock_AndForOneSetUpBeforeItExisted()
+    public void TheShadow_IsOn_ForANewDock()
     {
         // On unless turned off, chosen once it had been seen on the dock. A file written before
-        // the setting existed has nothing to say about it, and reads as on: a dock already set up
-        // gains the shadow with the update that brings it.
+        // the setting existed reads as a new dock does, so a dock already set up gains the shadow
+        // with the update that brings it.
         Assert.True(new DockSettings().IconShadows);
-
-        var dir = Path.Combine(Path.GetTempPath(), "ArtDockTests", Guid.NewGuid().ToString("n"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            var path = Path.Combine(dir, "before.json");
-            File.WriteAllText(path, """{ "BaseSize": 44, "AutoHide": true }""");
-
-            Assert.True(SettingsStore.Import(path).IconShadows);
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
     }
 }

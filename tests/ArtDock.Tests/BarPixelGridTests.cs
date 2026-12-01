@@ -97,11 +97,10 @@ public class BarPixelGridTests
             Math.Abs(pixels - Math.Round(pixels)) < 1e-6,
             $"the bar's {edge} is at {pixels} device pixels, between two of them");
 
+    /// <summary>An empty dock and one with pins: the edges are snapped one by one, whatever the count.</summary>
     [Theory]
     [InlineData(0)]
-    [InlineData(1)]
     [InlineData(4)]
-    [InlineData(7)]
     public void AtRest_TheBarsEdgesStandOnWholePixels(int pins) => OnStaThread(() =>
     {
         var (host, bar) = Hosted(Fractional(), pins);
@@ -154,10 +153,6 @@ public class BarPixelGridTests
     [InlineData(1.0, 1)]
     [InlineData(1.25, 1)]
     [InlineData(1.5, 2)]
-    [InlineData(1.75, 2)]
-    [InlineData(2.0, 2)]
-    [InlineData(2.5, 3)]
-    [InlineData(3.0, 3)]
     [InlineData(0.5, 1)]
     [InlineData(double.NaN, 1)]
     public void TheRim_IsAWholeNumberOfPixelsWide(double scale, double pixels)

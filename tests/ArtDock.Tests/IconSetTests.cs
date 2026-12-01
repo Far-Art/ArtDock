@@ -179,15 +179,6 @@ public class IconSetTests : IDisposable
         Assert.Null(set.FileFor(new IconSubject(@"C:\a.exe", null, null)));
     }
 
-    [Fact]
-    public void ASetWithNothingUsable_IsRefused()
-    {
-        var (set, problem, _) = IconSet.Load(MakeSet("""{ "match": { "exe": "a.exe" }, "file": "missing.png" }"""));
-
-        Assert.Null(set);
-        Assert.NotNull(problem);
-    }
-
     [Theory]
     [InlineData("../escape")]
     [InlineData("has space")]

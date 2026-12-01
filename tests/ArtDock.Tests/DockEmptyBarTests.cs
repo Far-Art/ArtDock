@@ -1,7 +1,4 @@
 using System.Runtime.ExceptionServices;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using ArtDock.Controls;
 using ArtDock.Dock;
 
@@ -11,6 +8,7 @@ namespace ArtDock.Tests;
 /// Covers the bar a dock draws when nothing is pinned.
 /// </summary>
 /// <remarks>
+/// <para>
 /// An empty dock used to draw nothing at all. That was invisible for as long as the list
 /// could not be emptied on purpose, and became reachable the moment the Items page grew a
 /// Clear all. It is worse than it looks: the dock's window is <c>AllowsTransparency</c>, so
@@ -19,6 +17,12 @@ namespace ArtDock.Tests;
 /// menu that exists precisely to refill an emptied dock — the tray icon was the only route
 /// back. The bar is therefore drawn at one slot wide, which is the room the window already
 /// reserves for a drop preview.
+/// </para>
+/// <para>
+/// A correct <see cref="DockBar.BarRect"/> is not enough on its own: an empty dock that computes
+/// a bar but does not paint one is still a window nothing can land on. The pixels are held by
+/// <c>DockStandInTests</c>, whose docks are empty ones.
+/// </para>
 /// </remarks>
 public class DockEmptyBarTests
 {
@@ -74,39 +78,6 @@ public class DockEmptyBarTests
 
         // Full bar height, not a sliver: it has to be a target a pointer can find.
         Assert.Equal(metrics.BarHeight, bar.BarRect.Height, 6);
-    });
-
-    /// <summary>
-    /// The one that matters: pixels, not geometry.
-    /// </summary>
-    /// <remarks>
-    /// A correct <see cref="DockBar.BarRect"/> is not enough. The dock's window is
-    /// <c>WS_EX_LAYERED</c> and Windows hit-tests it by the alpha of what was actually
-    /// painted, so an empty dock that computes a bar but does not draw one is still a window
-    /// nothing can land on.
-    /// </remarks>
-    [Fact]
-    public void ItPaintsSomething() => OnStaThread(() =>
-    {
-        const int w = 240;
-        const int h = 160;
-
-        var bar = new DockBar(Tuned()) { Width = w, Height = h };
-        bar.SetItems([]);
-        bar.Measure(new Size(w, h));
-        bar.Arrange(new Rect(0, 0, w, h));
-        bar.UpdateLayout();
-
-        var target = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-        target.Render(bar);
-
-        var pixels = new int[w * h];
-        target.CopyPixels(pixels, w * 4, 0);
-        var painted = pixels.Count(p => (uint)p >> 24 != 0);
-
-        Assert.True(
-            painted > 0,
-            "an empty dock painted nothing, so its layered window has no alpha and no click can land on it");
     });
 
     /// <summary>

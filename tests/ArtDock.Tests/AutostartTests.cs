@@ -83,15 +83,6 @@ public sealed class AutostartTests : IDisposable
     public void TheSettingsAppsOffFlag_ReadsAsOff() => Assert.True(Autostart.IsOffFlag(SettingsOffFlag));
 
     [Fact]
-    public void AnEntryTurnedOffInTheSettingsApp_IsNotEnabled()
-    {
-        WriteEntry(@"C:\Apps\ArtDock\ArtDock.exe");
-        WriteFlag(SettingsOffFlag);
-
-        Assert.False(Autostart.IsEnabled(_root));
-    }
-
-    [Fact]
     public void NoFlag_ReadsAsOn()
     {
         Assert.False(Autostart.IsOffFlag(null));
@@ -123,15 +114,6 @@ public sealed class AutostartTests : IDisposable
 
         Assert.True(Autostart.IsRegistered(_root));
         Assert.False(Autostart.IsEnabled(_root));
-    }
-
-    [Fact]
-    public void AnEntryTurnedBackOnInTaskManager_IsEnabled()
-    {
-        WriteEntry(@"C:\Apps\ArtDock\ArtDock.exe");
-        WriteFlag(OnFlag);
-
-        Assert.True(Autostart.IsEnabled(_root));
     }
 
     // ---- the user's choice -----------------------------------------------------------
@@ -304,7 +286,6 @@ public sealed class AutostartTests : IDisposable
 
     [Theory]
     [InlineData(@"""C:\Apps\ArtDock\ArtDock.exe"" --sign-in", @"C:\Apps\ArtDock\ArtDock.exe")]
-    [InlineData(@"""C:\Program Files\ArtDock\ArtDock.exe""", @"C:\Program Files\ArtDock\ArtDock.exe")]
     [InlineData(@"  ""C:\Apps\ArtDock.exe""  ", @"C:\Apps\ArtDock.exe")]
     [InlineData(@"C:\Apps\ArtDock.exe", @"C:\Apps\ArtDock.exe")]
     public void TheProgramAnEntryStarts_IsItsQuotedPath(string value, string program) =>
@@ -389,16 +370,6 @@ public sealed class AutostartTests : IDisposable
     {
         WriteValue($"\"{ThisCopy}\" --sign-in");
         WriteFlag(SettingsOffFlag);
-        _task.Command = StartsThisCopy;
-
-        Autostart.Refresh(_root, _task);
-
-        Assert.Null(_task.Command);
-    }
-
-    [Fact]
-    public void Refreshing_WithNoEntry_TakesTheTaskAway()
-    {
         _task.Command = StartsThisCopy;
 
         Autostart.Refresh(_root, _task);

@@ -1,4 +1,3 @@
-using ArtDock.Dock;
 using ArtDock.Services;
 
 namespace ArtDock.Tests;
@@ -16,19 +15,13 @@ namespace ArtDock.Tests;
 public class DockMetricsIdentityTests
 {
     [Fact]
-    public void Metrics_CompareByValue()
-    {
-        // A record, and the early-out depends on it staying one.
-        Assert.Equal(new DockMetrics { BaseSize = 50 }, new DockMetrics { BaseSize = 50 });
-        Assert.NotEqual(new DockMetrics { BaseSize = 50 }, new DockMetrics { BaseSize = 51 });
-    }
-
-    [Fact]
     public void ChangingTheColour_LeavesTheGeometryAlone()
     {
         var before = new DockSettings { BarColor = "#111111" };
         var after = new DockSettings { BarColor = "#EEEEEE" };
 
+        // Two metrics built apart compare equal only by value: DockMetrics is a record, and the
+        // early-out depends on it staying one.
         Assert.Equal(before.Metrics, after.Metrics);
     }
 
@@ -48,15 +41,6 @@ public class DockMetricsIdentityTests
         // skipped along with the colours.
         var before = new DockSettings { BarRoundness = 0 };
         var after = new DockSettings { BarRoundness = 1 };
-
-        Assert.NotEqual(before.Metrics, after.Metrics);
-    }
-
-    [Fact]
-    public void ChangingTheIconSize_IsAGeometryChange()
-    {
-        var before = new DockSettings { BaseSize = 40 };
-        var after = new DockSettings { BaseSize = 64 };
 
         Assert.NotEqual(before.Metrics, after.Metrics);
     }

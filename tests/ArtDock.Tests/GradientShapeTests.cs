@@ -1,4 +1,3 @@
-using System.IO;
 using System.Runtime.ExceptionServices;
 using ArtDock.Controls;
 using ArtDock.Dock;
@@ -10,46 +9,16 @@ namespace ArtDock.Tests;
 /// Holds the gradient's shapes to what the Shape list promises: a line by default, a circle that
 /// reaches just to the bar's corners, each kept with a look — and the gradient's Invert switch.
 /// </summary>
-public class GradientShapeTests : IDisposable
+public class GradientShapeTests
 {
-    private readonly string _dir = Path.Combine(
-        Path.GetTempPath(), "ArtDockTests", Guid.NewGuid().ToString("n"));
-
-    public GradientShapeTests() => Directory.CreateDirectory(_dir);
-
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_dir, recursive: true);
-        }
-        catch (IOException)
-        {
-            // A leftover temp directory is not worth failing a test run over.
-        }
-
-        GC.SuppressFinalize(this);
-    }
-
-    private DockSettings Read(string json)
-    {
-        var path = Path.Combine(_dir, Guid.NewGuid().ToString("n") + ".json");
-        File.WriteAllText(path, json);
-        return SettingsStore.Import(path);
-    }
-
     [Fact]
-    public void ANewDock_AndAFileWithoutIt_FadeAlongALine()
-    {
+    public void ANewDock_FadesAlongALine() =>
         Assert.Equal(BarPalette.GradientShape.Linear, new DockSettings().GradientShape);
-        Assert.Equal(BarPalette.GradientShape.Linear, Read("""{ "BarGradient": true }""").GradientShape);
-    }
 
     [Theory]
     [InlineData("Circle", BarPalette.GradientShape.Circle)]
     [InlineData("circle", BarPalette.GradientShape.Circle)]
     [InlineData("Conic", BarPalette.GradientShape.Linear)]
-    [InlineData("", BarPalette.GradientShape.Linear)]
     public void TheShape_IsReadByName_AndAnythingElseIsALine(string stored, BarPalette.GradientShape expected)
     {
         Assert.Equal(expected, new DockSettings { BarGradientShape = stored }.GradientShape);

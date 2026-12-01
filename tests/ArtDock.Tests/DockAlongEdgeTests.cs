@@ -84,7 +84,6 @@ public class DockAlongEdgeTests
 
     [Theory]
     [InlineData(-1, 0)]
-    [InlineData(-0.5, 0.25)]
     [InlineData(0, 0.5)]
     [InlineData(1, 1)]
     [InlineData(-7, 0)]
@@ -94,13 +93,8 @@ public class DockAlongEdgeTests
     {
         // Out of range is held at the end rather than taken past it, and a value that is not
         // a number at all is the middle, which is where every dock sat before this existed.
+        // 0 is also what a file from before the offset reads as, so that is centred too.
         Assert.Equal(alignment, new DockSettings { OffsetAlongEdge = offset }.EdgeAlignment, 6);
-    }
-
-    [Fact]
-    public void AFileFromBeforeTheOffset_ReadsAsCentred()
-    {
-        Assert.Equal(0.5, new DockSettings().EdgeAlignment, 6);
     }
 
     // ---- the wave's room ----------------------------------------------------------
@@ -141,7 +135,6 @@ public class DockAlongEdgeTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(6)]
     [InlineData(13)]
     public void Centred_IsWhereTheDockHasAlwaysSat(int count)
     {
@@ -160,7 +153,6 @@ public class DockAlongEdgeTests
     [InlineData(0.0)]
     [InlineData(0.2)]
     [InlineData(0.5)]
-    [InlineData(0.8)]
     [InlineData(1.0)]
     public void NoWaveTakesThePushedDockOutOfItsSpan(double alignment)
     {
@@ -355,7 +347,6 @@ public class DockAlongEdgeTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(2)]
     [InlineData(9)]
     public void PushedToEitherEnd_TheWindowStillHoldsTheWave(int count) => OnStaThread(() =>
     {

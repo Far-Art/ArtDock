@@ -53,23 +53,12 @@ public class BarGradientTests : IDisposable
         Assert.Equal(DockSettings.DefaultBarGradientColor, BarPalette.ToHex(BarPalette.Parse(settings.BarGradientColor)));
     }
 
-    /// <summary>Every settings file from before the gradient: its dock comes up as it was.</summary>
-    [Fact]
-    public void AFileFromBeforeTheGradient_ReadsAsOff()
-    {
-        var loaded = Read("""{ "BarColor": "#102030", "BarOpacity": 0.6 }""");
-
-        Assert.False(loaded.BarGradient);
-        Assert.Equal(BarPalette.GradientDirection.Horizontal, loaded.GradientDirection);
-    }
-
     [Theory]
     [InlineData("Vertical", BarPalette.GradientDirection.Vertical)]
     [InlineData("vertical", BarPalette.GradientDirection.Vertical)]
     [InlineData("Horizontal", BarPalette.GradientDirection.Horizontal)]
     [InlineData("Diagonal", BarPalette.GradientDirection.Horizontal)]
     [InlineData("7", BarPalette.GradientDirection.Horizontal)]
-    [InlineData("", BarPalette.GradientDirection.Horizontal)]
     public void TheDirection_IsReadByName_AndAnythingElseRunsLeftToRight(string stored, BarPalette.GradientDirection expected)
     {
         Assert.Equal(expected, new DockSettings { BarGradientDirection = stored }.GradientDirection);
@@ -115,8 +104,6 @@ public class BarGradientTests : IDisposable
     [Theory]
     [InlineData(0, 0, 0.5, 1, 0.5)]
     [InlineData(90, 0.5, 0, 0.5, 1)]
-    [InlineData(180, 1, 0.5, 0, 0.5)]
-    [InlineData(270, 0.5, 1, 0.5, 0)]
     public void AtARightAngle_TheFadeRunsEdgeToEdge(double angle, double x1, double y1, double x2, double y2)
     {
         var (start, end) = BarPalette.GradientEnds(angle, 900, 70);
@@ -134,7 +121,6 @@ public class BarGradientTests : IDisposable
     /// </summary>
     [Theory]
     [InlineData(30)]
-    [InlineData(45)]
     [InlineData(135)]
     [InlineData(300)]
     public void AnyOtherAngle_IsTheAngleOnTheScreen_AndReachesTheCorners(double angle)

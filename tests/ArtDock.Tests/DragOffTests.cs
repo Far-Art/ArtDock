@@ -73,6 +73,9 @@ public class DragOffTests
     public void LockingTheItemsMidDrag_TakesRemoveAway_AndUnlockingGivesItBack()
     {
         var off = Make();
+
+        // Straight from the bar: a frame can find the pointer already well clear, and it does
+        // not have to be seen lifted first.
         Assert.Equal(DragOffState.Armed, off.Look(60));
 
         off.Removable = false;
@@ -106,13 +109,6 @@ public class DragOffTests
         }
 
         throw new DirectoryNotFoundException("The repository root, with ArtDock.sln in it, was not found above the tests.");
-    }
-
-    [Fact]
-    public void AFastPullGoesStraightToRemovable()
-    {
-        // A frame can find the pointer already well clear: it does not have to be seen lifted first.
-        Assert.Equal(DragOffState.Armed, Make().Look(200));
     }
 
     [Fact]

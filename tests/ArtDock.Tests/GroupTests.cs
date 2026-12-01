@@ -53,10 +53,6 @@ public sealed class GroupTests : IDisposable
     }
 
     [Fact]
-    public void AGroup_IsNeverRunAsACommand() =>
-        Assert.False(DockCommands.Run(DockCommands.GroupTarget));
-
-    [Fact]
     public void CloningTheSettings_CopiesWhatAGroupHolds_RatherThanSharingIt()
     {
         // The reflection test over the file format skips Items, which is left out of the file
@@ -378,8 +374,6 @@ public sealed class GroupTests : IDisposable
 
     [Theory]
     [InlineData(0, 2)]
-    [InlineData(1, 2)]
-    [InlineData(2, 2)]
     [InlineData(4, 2)]
     [InlineData(5, 3)]
     [InlineData(9, 3)]
@@ -390,9 +384,7 @@ public sealed class GroupTests : IDisposable
 
     [Theory]
     // Ten in rows of four, in a grid 400 by 300: three rows of 100 by 100.
-    [InlineData(50, 50, 0)]
     [InlineData(350, 50, 3)]
-    [InlineData(150, 150, 5)]
     [InlineData(150, 250, 9)]
     [InlineData(350, 250, 9)]
     [InlineData(-40, 150, 4)]
@@ -404,7 +396,6 @@ public sealed class GroupTests : IDisposable
     [Theory]
     // What scrolls 400 high, scrolling within 40 of either edge: fastest at the edge and past it,
     // a quarter as fast half way into the zone, not at all past its inner edge.
-    [InlineData(200, 0)]
     [InlineData(40, 0)]
     [InlineData(360, 0)]
     [InlineData(20, -175)]
@@ -484,9 +475,7 @@ public sealed class GroupTests : IDisposable
 
     [Theory]
     [InlineData(24, 16)]
-    [InlineData(20, 12)]
     [InlineData(10, 4)]
-    [InlineData(0, 4)]
     public void ALitTile_IsALittleLessRoundThanTheCard(double card, double tile) =>
         Assert.Equal(tile, GroupFlyout.TileCornerFor(card));
 

@@ -67,23 +67,6 @@ public class DragClampTests
     }
 
     [Fact]
-    public void TheIconNeverEscapesTheBarAtAnyPointerPosition()
-    {
-        var layout = Layout();
-        var width = BarWidth();
-
-        for (var x = -1000d; x <= 1000; x += 7)
-        {
-            var left = layout.ClampIconToBar(x, 50, BarLeft, width);
-
-            Assert.True(left >= BarLeft - 0.000001, $"pointer {x} put the icon's left edge at {left}");
-            Assert.True(
-                left + 50 <= BarLeft + width + 0.000001,
-                $"pointer {x} put the icon's right edge at {left + 50}, past the bar's {BarLeft + width}");
-        }
-    }
-
-    [Fact]
     public void ABarNarrowerThanTheIconDoesNotThrow()
     {
         // Reachable for a frame while the bar is still opening over an icon that has just

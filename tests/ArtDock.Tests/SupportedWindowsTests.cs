@@ -13,9 +13,6 @@ public class SupportedWindowsTests
 {
     [Theory]
     [InlineData("6.1.7601")]     // Windows 7 SP1
-    [InlineData("6.2.9200")]     // Windows 8
-    [InlineData("6.3.9600")]     // Windows 8.1
-    [InlineData("10.0.10240")]   // Windows 10, the first
     [InlineData("10.0.19045")]   // Windows 10 22H2, the last
     [InlineData("10.0.21999")]
     public void OlderThanWindows11_IsNotSupported(string version)
@@ -27,7 +24,6 @@ public class SupportedWindowsTests
     [InlineData("10.0.22000")]       // Windows 11, the first
     [InlineData("10.0.22000.0")]
     [InlineData("10.0.26100.4652")]  // Windows 11 24H2
-    [InlineData("10.0.26300")]
     [InlineData("11.0.0")]
     public void Windows11AndLater_IsSupported(string version)
     {

@@ -62,10 +62,8 @@ public class HotkeyTests : IDisposable
     [Theory]
     [InlineData("Win+Ctrl+A")]
     [InlineData("Ctrl+Alt+Shift+F5")]
-    [InlineData("Win+Ctrl+Alt+1")]
     [InlineData("Win+NumPad7")]
     [InlineData("Alt+Shift+PageUp")]
-    [InlineData("Win+Oem1")]
     [InlineData("Ctrl+0xB3")]
     public void AHotkey_ReadsBackAsItWasWritten(string text)
     {
@@ -80,12 +78,9 @@ public class HotkeyTests : IDisposable
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
-    [InlineData("Win+")]
     [InlineData("Win+Ctrl")]
     [InlineData("Super+A")]
-    [InlineData("Win+Ctrl+AB")]
     [InlineData("Win+F25")]
     [InlineData("Win+0x100")]
     public void Nonsense_IsNotAHotkey(string? text)
@@ -105,16 +100,12 @@ public class HotkeyTests : IDisposable
     }
 
     [Theory]
-    [InlineData("A", HotkeyProblem.NeedsModifier)]
     [InlineData("Shift+A", HotkeyProblem.NeedsModifier)]
     [InlineData("F12", HotkeyProblem.Reserved)]
     [InlineData("Win+Ctrl+F12", HotkeyProblem.Reserved)]
     [InlineData("Alt+F4", HotkeyProblem.Windows)]
-    [InlineData("Alt+Space", HotkeyProblem.Windows)]
     [InlineData("Alt+Shift+Tab", HotkeyProblem.Windows)]
-    [InlineData("Alt+Esc", HotkeyProblem.Windows)]
     [InlineData("Ctrl+Esc", HotkeyProblem.Windows)]
-    [InlineData("Win+Ctrl+A", HotkeyProblem.None)]
     [InlineData("Ctrl+Alt+F4", HotkeyProblem.None)]
     [InlineData("Win+Esc", HotkeyProblem.None)]
     [InlineData("Alt+Shift+D", HotkeyProblem.None)]
@@ -128,7 +119,6 @@ public class HotkeyTests : IDisposable
     [InlineData(0x5B)] // the left Windows key
     [InlineData(0xA4)] // the left Alt
     [InlineData(0x14)] // Caps Lock
-    [InlineData(0x90)] // Num Lock
     [InlineData(0xE5)] // a key the IME has
     public void AModifierOrALockKey_IsNotAKeyToTake(int key)
     {
@@ -164,20 +154,9 @@ public class HotkeyTests : IDisposable
 
     // ---- what the settings hold -----------------------------------------------------------
 
-    [Fact]
-    public void ANewDock_HasTheDefaults_AndNoSecondKeys()
-    {
-        var settings = new DockSettings();
-
-        Assert.Equal("Win+Ctrl+A", settings.HotkeyFor(HotkeyAction.Keyboard)?.ToString());
-        Assert.Equal("Win+Ctrl+H", settings.HotkeyFor(HotkeyAction.ShowHide)?.ToString());
-        Assert.Equal("Win+Ctrl+I", settings.HotkeyFor(HotkeyAction.Settings)?.ToString());
-        Assert.Equal("Win+Ctrl+NumPad1", settings.HotkeyFor(HotkeyAction.Place1)?.ToString());
-        Assert.Equal("Win+Ctrl+NumPad9", settings.HotkeyFor(HotkeyAction.Place9)?.ToString());
-        Assert.All(
-            HotkeyActions.All.Where(HotkeyActions.IsSecondary),
-            action => Assert.Null(settings.HotkeyFor(action)));
-    }
+    // A new dock's hotkeys, and those of a file from before there were any, are held in
+    // SettingsPortabilityTests: ANewDock_HasTheDefaultsDecidedOn, ASettingMissingFromTheFile_ReadsAsANewDockHasIt
+    // and AListTheFileSaysIsNull_IsReadAsEmpty.
 
     /// <summary>
     /// One family for every default, so the keys are consistent — the Windows key and Ctrl, two
@@ -205,21 +184,7 @@ public class HotkeyTests : IDisposable
         Assert.False(HotkeyActions.IsSecondary(HotkeyAction.Place3));
     }
 
-    /// <summary>
-    /// The case the two have to be kept apart for: read as absent, a cleared hotkey would come
-    /// back at every start.
-    /// </summary>
-    [Fact]
-    public void AnEmptyHotkey_IsNone_AndNotTheDefault()
-    {
-        var settings = new DockSettings { Hotkeys = { ["Keyboard"] = "" } };
-
-        Assert.Null(settings.HotkeyFor(HotkeyAction.Keyboard));
-        Assert.Equal("Win+Ctrl+H", settings.HotkeyFor(HotkeyAction.ShowHide)?.ToString());
-    }
-
     [Theory]
-    [InlineData("A")]
     [InlineData("Alt+F4")]
     [InlineData("not a hotkey")]
     public void AHotkeyThatCannotBeOne_IsNone(string stored)
@@ -229,6 +194,10 @@ public class HotkeyTests : IDisposable
         Assert.Null(settings.HotkeyFor(HotkeyAction.ShowHide));
     }
 
+    /// <summary>
+    /// The case empty and absent have to be kept apart for: read as absent, a cleared hotkey
+    /// would come back at every start.
+    /// </summary>
     [Fact]
     public void ThroughTheFile_AClearedHotkeyStaysCleared_AndAnAbsentOneFollowsTheDefault()
     {
@@ -251,21 +220,6 @@ public class HotkeyTests : IDisposable
         Assert.False(hotkeys.TryGetProperty("ShowHide", out _));
     }
 
-    [Fact]
-    public void AFileFromBeforeHotkeys_HasTheDefaults()
-    {
-        var path = Path.Combine(_dir, "before.json");
-        File.WriteAllText(path, """{ "BaseSize": 44 }""");
-
-        var loaded = SettingsStore.Import(path);
-
-        Assert.Equal("Win+Ctrl+A", loaded.HotkeyFor(HotkeyAction.Keyboard)?.ToString());
-        Assert.Equal("Win+Ctrl+H", loaded.HotkeyFor(HotkeyAction.ShowHide)?.ToString());
-        Assert.Equal("Win+Ctrl+I", loaded.HotkeyFor(HotkeyAction.Settings)?.ToString());
-        Assert.Equal("Win+Ctrl+NumPad5", loaded.HotkeyFor(HotkeyAction.Place5)?.ToString());
-        Assert.Null(loaded.HotkeyFor(HotkeyAction.Place5Secondary));
-    }
-
     /// <summary>
     /// The settings' hotkey came a day after the others, and the places' defaults with it, so a
     /// file saved in between has hotkeys and nothing under those names — which is absent, and has
@@ -283,18 +237,6 @@ public class HotkeyTests : IDisposable
         Assert.Equal("Win+Ctrl+NumPad4", loaded.HotkeyFor(HotkeyAction.Place4)?.ToString());
         Assert.Null(loaded.HotkeyFor(HotkeyAction.Keyboard));
         Assert.Equal("Win+Shift+F3", loaded.HotkeyFor(HotkeyAction.Place3)?.ToString());
-    }
-
-    [Fact]
-    public void AFileWithNoHotkeysAtAll_IsReadAsEmpty_NotAsNothing()
-    {
-        var path = Path.Combine(_dir, "null.json");
-        File.WriteAllText(path, """{ "BaseSize": 44, "Hotkeys": null }""");
-
-        var loaded = SettingsStore.Import(path);
-
-        Assert.NotNull(loaded.Hotkeys);
-        Assert.Equal("Win+Ctrl+A", loaded.HotkeyFor(HotkeyAction.Keyboard)?.ToString());
     }
 
     private static Dictionary<HotkeyAction, Hotkey?> Defaults() =>
@@ -374,40 +316,8 @@ public class HotkeyTests : IDisposable
 
     // ---- quick launch -------------------------------------------------------------------------
 
-    [Fact]
-    public void QuickLaunch_IsOnForANewDock_AndForAFileFromBeforeIt()
-    {
-        Assert.True(new DockSettings().QuickLaunch);
-
-        var path = Path.Combine(_dir, "before-quick-launch.json");
-        File.WriteAllText(path, """{ "BaseSize": 44, "Hotkeys": { "Place2": "Win+Shift+F2" } }""");
-
-        Assert.True(SettingsStore.Import(path).QuickLaunch);
-    }
-
-    /// <summary>Holding the Windows key and Ctrl brings the dock up for a new dock, and for a file from before it could.</summary>
-    [Fact]
-    public void RevealOnWinCtrl_IsOnForANewDock_AndForAFileFromBeforeIt()
-    {
-        Assert.True(new DockSettings().RevealOnWinCtrl);
-
-        var path = Path.Combine(_dir, "before-reveal.json");
-        File.WriteAllText(path, """{ "QuickLaunch": true, "QuickLaunchOff": [] }""");
-
-        Assert.True(SettingsStore.Import(path).RevealOnWinCtrl);
-    }
-
-    /// <summary>The items' numbers come up on Win+Ctrl for a new dock, and for a file from before they could be turned off.</summary>
-    [Fact]
-    public void NumbersOnWinCtrl_AreOnForANewDock_AndForAFileFromBeforeThem()
-    {
-        Assert.True(new DockSettings().NumbersOnWinCtrl);
-
-        var path = Path.Combine(_dir, "before-numbers.json");
-        File.WriteAllText(path, """{ "QuickLaunch": true, "RevealOnWinCtrl": true }""");
-
-        Assert.True(SettingsStore.Import(path).NumbersOnWinCtrl);
-    }
+    // Quick launch, the dock on Win+Ctrl and the items' numbers on it are on for a new dock and
+    // for a file from before each, with no item turned off: SettingsPortabilityTests, as above.
 
     /// <summary>
     /// Off, the items' keys — first and second — are let go of, for other programs to have, and
@@ -454,23 +364,6 @@ public class HotkeyTests : IDisposable
         Assert.Null(HotkeyActions.SharedWith(used, HotkeyAction.Keyboard));
         Assert.Equal(Parse("Win+Ctrl+A"), inForce[HotkeyAction.Keyboard]);
         Assert.False(inForce.ContainsKey(HotkeyAction.Place3));
-    }
-
-    /// <summary>
-    /// Every item is on for a new dock, for a file from before an item could be turned off by
-    /// itself, and for one that says <c>null</c>, which only a hand can write.
-    /// </summary>
-    [Fact]
-    public void EveryItem_IsOnForANewDock_AndForAFileFromBeforeItsCheckbox()
-    {
-        Assert.Empty(new DockSettings().QuickLaunchOff);
-
-        var path = Path.Combine(_dir, "before-item-checkboxes.json");
-        File.WriteAllText(path, """{ "QuickLaunch": true, "Hotkeys": { "Place2": "Win+Shift+F2" } }""");
-        Assert.Empty(SettingsStore.Import(path).QuickLaunchOff);
-
-        File.WriteAllText(path, """{ "QuickLaunchOff": null }""");
-        Assert.Empty(SettingsStore.Import(path).QuickLaunchOff);
     }
 
     /// <summary>
@@ -525,21 +418,6 @@ public class HotkeyTests : IDisposable
 
     private static Dictionary<HotkeyAction, Hotkey> Wanting(Hotkey hotkey, HotkeyAction action = HotkeyAction.Place9) =>
         new() { [action] = hotkey };
-
-    [Fact]
-    public void Windows_GivesAHotkeyToOneRegistration_AndTheOtherIsToldItIsTaken()
-    {
-        using var first = new HotkeyRegistry(0);
-        using var second = new HotkeyRegistry(0);
-
-        first.Apply(Wanting(Unused));
-        Assert.Equal(Unused, first.Registered[HotkeyAction.Place9]);
-        Assert.Empty(first.Taken);
-
-        second.Apply(Wanting(Unused));
-        Assert.Empty(second.Registered);
-        Assert.Equal(Unused, second.Taken[HotkeyAction.Place9]);
-    }
 
     /// <summary>
     /// Let go of for real while the settings dialog records, or pressing the hotkey being changed

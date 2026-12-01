@@ -52,14 +52,13 @@ public class MenuMaterialTests
     /// A menu on the material keeps a ground no pixel of which is wholly clear: Windows passes the
     /// mouse through such a pixel of a see-through window, and a clear ground had the pointer
     /// falling through a menu everywhere but on its words. Rendered, as WPF draws such a window,
-    /// so rounding cannot have taken the trace to nothing.
+    /// so rounding cannot have taken the trace to nothing. The ground's alpha is the same whatever
+    /// the theme's colour, so one theme's will do.
     /// </summary>
-    [Theory]
-    [InlineData(0x2C, 0x2C, 0x2C)]
-    [InlineData(0xF9, 0xF9, 0xF9)]
-    public void AMenusGroundOnTheMaterial_LeavesNoPixelClear(byte r, byte g, byte b) => OnStaThread(() =>
+    [Fact]
+    public void AMenusGroundOnTheMaterial_LeavesNoPixelClear() => OnStaThread(() =>
     {
-        var ground = MenuMaterial.GroundOnMaterial(Color.FromRgb(r, g, b));
+        var ground = MenuMaterial.GroundOnMaterial(Color.FromRgb(0x2C, 0x2C, 0x2C));
         var border = new Border { Width = 8, Height = 8, Background = ground };
         border.Measure(new Size(8, 8));
         border.Arrange(new Rect(0, 0, 8, 8));

@@ -7,7 +7,8 @@ using ArtDock.Services;
 namespace ArtDock.Tests;
 
 /// <summary>
-/// Covers export and import, and the format stamp they carry.
+/// Covers export and import, the format stamp they carry, and what a setting a file does not
+/// have reads as.
 /// </summary>
 /// <remarks>
 /// The import path deliberately throws where <see cref="SettingsStore.Load"/> falls back to
@@ -43,44 +44,97 @@ public class SettingsPortabilityTests : IDisposable
         return path;
     }
 
+    // ---- defaults, and a file from before a setting -------------------------------------
+
     /// <summary>
-    /// The window previews are on for a new dock, and for one set up before they existed —
-    /// decided on 2026-10-02, so a missing property reads as on rather than off.
+    /// The defaults decided on, which a new dock has — and so does a file from before each could
+    /// be set (<see cref="ASettingMissingFromTheFile_ReadsAsANewDockHasIt"/>).
     /// </summary>
+    /// <remarks>
+    /// The window previews on, decided on 2026-10-02; their wait 150 ms, shorter than the
+    /// taskbar's 400, which they waited at first and felt slower than; the slide at the stock
+    /// pace, so nobody's dock changes pace by updating; quick launch, the dock on the Windows key
+    /// and Ctrl and the items' numbers on them all on, with no item turned off; a graphics card
+    /// taken to be there; and the hotkeys the Windows key and Ctrl, with no second keys.
+    /// </remarks>
     [Fact]
-    public void WindowPreviews_AreOnForANewDock_AndForAFileFromBeforeThem()
+    public void ANewDock_HasTheDefaultsDecidedOn()
     {
-        Assert.True(new DockSettings().WindowPreviews);
-        Assert.True(SettingsStore.Import(Write("before-previews.json", """{ "AutoHide": true, "HideDelayMs": 900 }""")).WindowPreviews);
+        var settings = new DockSettings();
+
+        Assert.True(settings.WindowPreviews);
+        Assert.Equal(150, settings.PreviewDelayMs);
+        Assert.Equal(100, settings.SlideSpeed);
+        Assert.True(settings.QuickLaunch);
+        Assert.True(settings.RevealOnWinCtrl);
+        Assert.True(settings.NumbersOnWinCtrl);
+        Assert.Empty(settings.QuickLaunchOff);
+        Assert.False(settings.NoGpu);
+
+        Assert.Equal("Win+Ctrl+A", settings.HotkeyFor(HotkeyAction.Keyboard)?.ToString());
+        Assert.Equal("Win+Ctrl+H", settings.HotkeyFor(HotkeyAction.ShowHide)?.ToString());
+        Assert.Equal("Win+Ctrl+I", settings.HotkeyFor(HotkeyAction.Settings)?.ToString());
+        Assert.Equal("Win+Ctrl+NumPad1", settings.HotkeyFor(HotkeyAction.Place1)?.ToString());
+        Assert.Equal("Win+Ctrl+NumPad9", settings.HotkeyFor(HotkeyAction.Place9)?.ToString());
+        Assert.All(
+            HotkeyActions.All.Where(HotkeyActions.IsSecondary),
+            action => Assert.Null(settings.HotkeyFor(action)));
     }
 
     /// <summary>
-    /// The previews' wait is 150 ms for a new dock and for one from before it could be set —
-    /// shorter than the taskbar's 400, which they waited at first and felt slower than.
+    /// A setting the file does not have — every setting added since it was written — reads as a
+    /// new dock has it, so nobody's dock changes by updating.
     /// </summary>
+    /// <remarks>
+    /// By reflection over the file format, as <see cref="CloningTheSettings_KeepsEverySetting"/>
+    /// is, so a setting added later is covered without anyone having to remember this test
+    /// exists. The file carries the current format: without one it would be taken for the first
+    /// and migrated (<see cref="AFileFromBeforeTheVersionField_IsTakenForTheFirstFormat_AndBroughtUpToDate"/>).
+    /// </remarks>
     [Fact]
-    public void PreviewDelay_Is150ForANewDock_AndForAFileFromBeforeIt()
+    public void ASettingMissingFromTheFile_ReadsAsANewDockHasIt()
     {
-        Assert.Equal(150, new DockSettings().PreviewDelayMs);
-        Assert.Equal(150, SettingsStore.Import(Write("before-delay.json", """{ "WindowPreviews": true }""")).PreviewDelayMs);
+        var path = Write("one-setting.json", $$"""{ "Version": {{DockSettings.CurrentVersion}}, "BaseSize": 44 }""");
+
+        var loaded = SettingsStore.Import(path);
+        var fresh = new DockSettings { BaseSize = 44 };
+
+        var different = StoredProperties(typeof(DockSettings))
+            .Where(property => !AreEquivalent(property.GetValue(fresh), property.GetValue(loaded)))
+            .Select(property => property.Name)
+            .ToList();
+
+        Assert.True(different.Count == 0, "Not as a new dock has it: " + string.Join(", ", different));
     }
 
     /// <summary>
-    /// The slide's speed is the stock pace for a new dock and for one from before it could be
-    /// set, so nobody's dock changes pace by updating.
+    /// A list the file says is <c>null</c>, which only a hand can write, reads as empty rather
+    /// than as nothing: the hotkeys follow their defaults, and every item is on.
     /// </summary>
     [Fact]
-    public void SlideSpeed_Is100ForANewDock_AndForAFileFromBeforeIt()
+    public void AListTheFileSaysIsNull_IsReadAsEmpty()
     {
-        Assert.Equal(100, new DockSettings().SlideSpeed);
-        Assert.Equal(100, SettingsStore.Import(Write("before-speed.json", """{ "AutoHide": true }""")).SlideSpeed);
+        var loaded = SettingsStore.Import(Write("nulls.json", """{ "BaseSize": 44, "Hotkeys": null, "QuickLaunchOff": null }"""));
+
+        Assert.NotNull(loaded.Hotkeys);
+        Assert.Equal("Win+Ctrl+A", loaded.HotkeyFor(HotkeyAction.Keyboard)?.ToString());
+        Assert.Empty(loaded.QuickLaunchOff);
     }
 
-    [Fact]
-    public void AFreshSettingsObject_CarriesTheCurrentFormat()
+    private static bool AreEquivalent(object? expected, object? actual)
     {
-        Assert.Equal(DockSettings.CurrentVersion, new DockSettings().Version);
+        try
+        {
+            Assert.Equivalent(expected, actual, strict: true);
+            return true;
+        }
+        catch (Xunit.Sdk.EquivalentException)
+        {
+            return false;
+        }
     }
+
+    // ---- export and import ---------------------------------------------------------------
 
     [Fact]
     public void ExportThenImport_BringsBackEverything()
@@ -212,30 +266,17 @@ public class SettingsPortabilityTests : IDisposable
             () => SettingsStore.Import(Write("notes.txt", "just some text")));
     }
 
-    [Fact]
-    public void CloningTheSettings_KeepsBothItemLocks()
-    {
-        // Not an idle check on a copy constructor. DockWindow.ContentsToSave clones the
-        // stored settings and saves the result, so a lock that Clone dropped would be
-        // switched off by the next reorder or drop — silently, and by the very gestures the
-        // locks exist to govern.
-        var locked = new DockSettings { LockItemOrder = true, LockItemContents = true };
-
-        var copy = locked.Clone();
-
-        Assert.True(copy.LockItemOrder);
-        Assert.True(copy.LockItemContents);
-    }
-
     /// <summary>
-    /// The general case of the one above, by reflection over the file format itself.
+    /// A clone keeps every setting, by reflection over the file format itself.
     /// </summary>
     /// <remarks>
     /// Every stored property is given a value other than its default, so one that
     /// <see cref="DockSettings.Clone"/> forgets comes back different. The stakes are the same
     /// for all of them: <c>DockWindow.ContentsToSave</c> saves a clone after a reorder or a
     /// drop, and a cancelled settings dialog saves one to put the dock back — so a property
-    /// missing from it is reset on disk by an unrelated gesture, or by pressing Cancel. Done
+    /// missing from it is reset on disk by an unrelated gesture, or by pressing Cancel. The item
+    /// locks are the sharpest case: one dropped would be switched off by the next reorder or
+    /// drop, silently, and by the very gestures the locks exist to govern. Done
     /// by reflection so that a setting added later is covered without anyone having to
     /// remember this test exists.
     /// </remarks>
@@ -251,16 +292,16 @@ public class SettingsPortabilityTests : IDisposable
     /// <summary>Gives every stored property of an object a value other than the one it has.</summary>
     private static void FillStoredProperties(object target)
     {
-        foreach (var property in target.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        foreach (var property in StoredProperties(target.GetType()))
         {
-            if (!property.CanWrite || property.IsDefined(typeof(JsonIgnoreAttribute)))
-            {
-                continue;
-            }
-
             property.SetValue(target, SampleUnlike(property.PropertyType, property.GetValue(target)));
         }
     }
+
+    /// <summary>The properties of a type that a settings file holds.</summary>
+    private static IEnumerable<PropertyInfo> StoredProperties(Type type) =>
+        type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(property => property.CanWrite && !property.IsDefined(typeof(JsonIgnoreAttribute)));
 
     private static object SampleUnlike(Type type, object? current)
     {

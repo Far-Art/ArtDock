@@ -36,35 +36,15 @@ public class NoGpuTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    [Fact]
-    public void ANewDock_HasAGpu()
-    {
-        var settings = new DockSettings();
-
-        Assert.False(settings.NoGpu);
-        Assert.True(settings.Blurs);
-        Assert.Equal(settings.BarOpacity, settings.BarAlpha);
-        Assert.True(settings.CastsIconShadows);
-        Assert.True(settings.CastsBarShadow);
-    }
-
-    [Fact]
-    public void AFileFromBeforeTheSetting_ReadsAsOff()
-    {
-        // Every settings.json in the wild. Its dock must come up exactly as it was.
-        var path = Path.Combine(_dir, "before.json");
-        File.WriteAllText(path, """{ "BaseSize": 44, "BarOpacity": 0.5, "BlurBackground": true }""");
-
-        var loaded = SettingsStore.Import(path);
-
-        Assert.False(loaded.NoGpu);
-        Assert.True(loaded.Blurs);
-        Assert.Equal(0.5, loaded.BarAlpha);
-    }
-
     /// <summary>
-    /// The one time the dock ticks the box itself: a first run with nothing to draw with.
+    /// The one time the dock ticks the box itself: a first run with nothing to draw with — which
+    /// starts it at Minimal, too.
     /// </summary>
+    /// <remarks>
+    /// A new dock, and a file from before the setting, have it off:
+    /// <see cref="SettingsPortabilityTests.ANewDock_HasTheDefaultsDecidedOn"/> and
+    /// <see cref="SettingsPortabilityTests.ASettingMissingFromTheFile_ReadsAsANewDockHasIt"/>.
+    /// </remarks>
     [Fact]
     public void AFirstRun_WithNoHardwareToDrawWith_StartsWithNoGpuOn_AndSaysItDid()
     {
@@ -72,6 +52,7 @@ public class NoGpuTests : IDisposable
 
         Assert.True(settings.AdoptNoGpu(firstRun: true, hardwareMissing: true));
         Assert.True(settings.NoGpu);
+        Assert.True(settings.Minimal);
     }
 
     [Fact]

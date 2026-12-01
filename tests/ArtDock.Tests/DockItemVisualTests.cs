@@ -62,16 +62,6 @@ public class DockItemVisualTests
         (TranslateTransform)((TransformGroup)visual.RenderTransform).Children[1];
 
     [Fact]
-    public void Icon_ScalesToTheMagnifiedSize() => OnStaThread(() =>
-    {
-        var visual = Icon();
-        visual.ApplyWave(60, 0);
-
-        Assert.Equal(1.5, ScaleOf(visual).ScaleX, 6);
-        Assert.Equal(1.5, ScaleOf(visual).ScaleY, 6);
-    });
-
-    [Fact]
     public void Separator_StaysAtItsRestingSize() => OnStaThread(() =>
     {
         var visual = Separator();
@@ -159,7 +149,9 @@ public class DockItemVisualTests
         Assert.False(visual.IsEntering);
         Assert.False(visual.AdvanceEntry(16));
 
+        // Scaled to the magnified size, both ways.
         visual.ApplyWave(60, 0);
         Assert.Equal(1.5, ScaleOf(visual).ScaleX, 6);
+        Assert.Equal(1.5, ScaleOf(visual).ScaleY, 6);
     });
 }

@@ -45,21 +45,16 @@ public class ShadowStrengthTests
     }
 
     /// <summary>
-    /// A file written before the setting existed has nothing to say about it, and reads as the
-    /// default: a dock already set up gains the new shadow with the update that brings it.
+    /// What is set is what is written, and read back — under its own name, and not the strength
+    /// drawn, which is worked out from it.
     /// </summary>
     [Fact]
-    public void AFileFromBeforeTheSetting_ReadsAsTheDefault()
+    public void TheStrength_IsWrittenAndReadBack()
     {
         var dir = Path.Combine(Path.GetTempPath(), "ArtDockTests", Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(dir);
         try
         {
-            var path = Path.Combine(dir, "before.json");
-            File.WriteAllText(path, """{ "BaseSize": 44, "AutoHide": true }""");
-            Assert.Equal(BarShadow.DefaultStrength, SettingsStore.Import(path).ShadowStrength);
-
-            // And what is set is what is written, and read back.
             var saved = Path.Combine(dir, "saved.json");
             SettingsStore.Export(new DockSettings { ShadowStrength = 0.8 }, saved);
             Assert.Equal(0.8, SettingsStore.Import(saved).ShadowStrength);

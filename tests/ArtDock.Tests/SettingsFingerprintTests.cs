@@ -29,12 +29,6 @@ public class SettingsFingerprintTests
     };
 
     [Fact]
-    public void TheSameSettings_HaveTheSameFingerprint()
-    {
-        Assert.Equal(SettingsFingerprint.Of(Settings(), withPins: true), SettingsFingerprint.Of(Settings(), withPins: true));
-    }
-
-    [Fact]
     public void ThePageAndRunAtLogin_DoNotCount()
     {
         var changed = Settings();

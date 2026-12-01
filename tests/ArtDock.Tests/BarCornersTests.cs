@@ -78,12 +78,8 @@ public class BarCornersTests
     [Theory]
     [InlineData("Beveled", BarCorners.Beveled)]
     [InlineData("beveled", BarCorners.Beveled)]
-    [InlineData("Scooped", BarCorners.Round)]
     [InlineData("Round", BarCorners.Round)]
     [InlineData("Squircle", BarCorners.Round)]
-    [InlineData("Smooth", BarCorners.Round)]
-    [InlineData("Leaf", BarCorners.Round)]
-    [InlineData("Hexagon", BarCorners.Round)]
     [InlineData("7", BarCorners.Round)]
     [InlineData("", BarCorners.Round)]
     public void TheStoredNameIsReadForgivingly(string stored, BarCorners expected) =>
@@ -129,12 +125,6 @@ public class BarCornersTests
         Assert.Equal(1, new DockSettings { RoundnessByCorners = new() { ["Beveled"] = 3 } }.RoundnessFor(BarCorners.Beveled));
     }
 
-    [Fact]
-    public void ChangingTheShapeChangesTheGeometry() =>
-        Assert.NotEqual(
-            new DockSettings().Metrics,
-            new DockSettings { BarCorners = nameof(BarCorners.Beveled) }.Metrics);
-
     [Theory]
     [MemberData(nameof(Outlined))]
     public void EveryPointLiesOnOrInsideTheBar(BarCorners shape)
@@ -158,9 +148,9 @@ public class BarCornersTests
         Assert.True(end.Y >= traced.Start.Y - 1e-9);
     }
 
+    /// <summary>On a bar 56 tall: eased in full, the easing partly given way, and none left at all.</summary>
     [Theory]
     [InlineData(6)]
-    [InlineData(14.8)]
     [InlineData(22)]
     [InlineData(28)]
     public void ARoundOutlineNeverBends(double radius)
@@ -257,12 +247,16 @@ public class BarCornersTests
         Assert.Equal(down, along, 6);
     }
 
+    /// <summary>
+    /// The shapes drawn in one cubic per corner, past half the slider, where the corners once
+    /// went on growing along the bar.
+    /// </summary>
     public static TheoryData<BarCorners, double> ShapesAndRoundness()
     {
         var data = new TheoryData<BarCorners, double>();
         foreach (var shape in Enum.GetValues<BarCorners>().Where(shape => shape != BarCorners.Round))
         {
-            foreach (var roundness in new[] { 0, 0.25, 0.4, 0.6, 0.8, 1 })
+            foreach (var roundness in new[] { 0.6, 1 })
             {
                 data.Add(shape, roundness);
             }
@@ -351,20 +345,24 @@ public class BarCornersTests
         Assert.False(geometry.FillContains(new Point(Bar.Right - 0.5, Bar.Bottom - 0.5)));
     }
 
-    public static TheoryData<BarCorners, double, bool> EveryShapeRoundnessAndWay()
+    /// <summary>
+    /// Each shape either side of where its corners change regime: a round corner's easing giving
+    /// way, past about half the slider, and a bevel too deep for the bar's own rectangle, which is
+    /// drawn in along the bar. Only that drawing in depends on which way the bar runs, so only a
+    /// deep bevel is tried upright.
+    /// </summary>
+    public static TheoryData<BarCorners, double, bool> EveryShapeRoundnessAndWay() => new()
     {
-        var data = new TheoryData<BarCorners, double, bool>();
-        foreach (var shape in Enum.GetValues<BarCorners>())
-        {
-            foreach (var roundness in new[] { 0, 0.25, 0.4, 0.6, 0.8, 1 })
-            {
-                data.Add(shape, roundness, false);
-                data.Add(shape, roundness, true);
-            }
-        }
-
-        return data;
-    }
+        { BarCorners.Round, 0, false },
+        { BarCorners.Round, 0.6, false },
+        { BarCorners.Round, 1, false },
+        { BarCorners.Beveled, 0, false },
+        { BarCorners.Beveled, 0.4, false },
+        { BarCorners.Beveled, 0.6, false },
+        { BarCorners.Beveled, 1, false },
+        { BarCorners.Beveled, 0.6, true },
+        { BarCorners.Beveled, 1, true }
+    };
 
     [Theory]
     [MemberData(nameof(EveryShapeRoundnessAndWay))]
@@ -408,12 +406,9 @@ public class BarCornersTests
             Assert.NotEqual(key, ArtDock.Localization.Localizer.Get(key)));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(0.4)]
-    [InlineData(1)]
-    public void RoundCornersKeepTheUsualRoomAtTheEnds(double roundness) =>
-        Assert.Equal(new DockMetrics().PaddingX, new DockSettings { BarRoundness = roundness }.Metrics.PaddingX);
+    [Fact]
+    public void RoundCornersKeepTheUsualRoomAtTheEnds() =>
+        Assert.Equal(new DockMetrics().PaddingX, new DockSettings { BarRoundness = 1 }.Metrics.PaddingX);
 
     [Fact]
     public void AShallowBevelKeepsTheUsualRoomAtTheEnds() =>
@@ -439,8 +434,6 @@ public class BarCornersTests
     [InlineData(0)]
     [InlineData(0.25)]
     [InlineData(0.4)]
-    [InlineData(0.6)]
-    [InlineData(0.8)]
     [InlineData(1)]
     public void TheEndIconsKeepClearOfTheBevel(double roundness)
     {

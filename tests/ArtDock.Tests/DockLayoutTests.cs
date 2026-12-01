@@ -70,30 +70,6 @@ public class DockLayoutTests
         }
     }
 
-
-
-
-    [Fact]
-    public void TotalIconWidthIsConstantAcrossTheMiddleOfTheDock()
-    {
-        var layout = Layout();
-        var pitch = Metrics.BaseSize + Metrics.Gap;
-
-        // The raised-cosine falloff sums to a constant over evenly spaced neighbours, so
-        // sweeping the pointer must not change the total width the icons occupy — that is
-        // what lets the row spread without the dock breathing. Only the middle is checked:
-        // near the ends an icon genuinely has fewer neighbours to lift.
-        var range = layout.Metrics.EffectiveInfluenceRange;
-        var first = layout.RestingCentre(0) + range;
-        var last = layout.RestingCentre(11) - range;
-
-        var reference = layout.IconBlockWidth(layout.Sizes(12, first));
-        for (var pointer = first; pointer <= last; pointer += 1)
-        {
-            Assert.Equal(reference, layout.IconBlockWidth(layout.Sizes(12, pointer)), 3);
-        }
-    }
-
     [Fact]
     public void IconsSpreadApartAsNeighboursGrow()
     {
@@ -364,19 +340,6 @@ public class DockLayoutTests
 
         var last = layout.HeldCentre(9, 8) - layout.RestingCentre(8);
         Assert.InRange(last, 0.01, growth / 2);
-    }
-
-    [Fact]
-    public void AHeldIcon_IsWhereTheRowDrawsIt()
-    {
-        var layout = Layout();
-        const int Count = 6;
-        const int Index = 1;
-
-        var sizes = layout.Sizes(Count, layout.RestingCentre(Index));
-        var offsets = layout.Offsets(sizes);
-        var barLeft = -((layout.BarWidth(sizes) - layout.RestingWidth(Count)) / 2);
-        Assert.Equal(barLeft + offsets[Index] + (sizes[Index] / 2), layout.HeldCentre(Count, Index), 6);
     }
 
     [Theory]

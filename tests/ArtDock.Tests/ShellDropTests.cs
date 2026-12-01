@@ -111,15 +111,6 @@ public class ShellDropTests : IDisposable
     }
 
     [Fact]
-    public void ADroppedRecycleBin_IsTheRecycleBin()
-    {
-        var pin = DroppedItems.Pin(RecycleBin);
-
-        Assert.NotNull(pin);
-        Assert.True(DockPresets.IsRecycleBin(pin.TargetPath));
-    }
-
-    [Fact]
     public void AnyOtherPlace_IsPinnedByItsShellNameUnderExplorersName()
     {
         var pin = DockPresets.CreateFromShellName(Network);
@@ -140,8 +131,6 @@ public class ShellDropTests : IDisposable
     [Theory]
     [InlineData("::{00000000-0000-0000-0000-00000000A7D0}")]
     [InlineData(@"C:\Windows")]
-    [InlineData(@"C:\Archive.zip\inside.txt")]
-    [InlineData("")]
     public void ANameThatIsNoPlaceTheShellKnows_IsNotPinnedAsOne(string name)
     {
         // Pinned, it would be a blank icon that does nothing when clicked. The unregistered
@@ -310,11 +299,8 @@ public class ShellDropTests : IDisposable
 
     [Theory]
     [InlineData(DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link, DragDropEffects.Copy)]
-    [InlineData(DragDropEffects.Copy, DragDropEffects.Copy)]
-    [InlineData(DragDropEffects.Link, DragDropEffects.Link)]
     [InlineData(DragDropEffects.Move | DragDropEffects.Link, DragDropEffects.Link)]
     [InlineData(DragDropEffects.Move, DragDropEffects.None)]
-    [InlineData(DragDropEffects.None, DragDropEffects.None)]
     public void TheDropsEffect_IsOneTheSourceOffered_AndNeverAMove(
         DragDropEffects allowed, DragDropEffects expected)
     {

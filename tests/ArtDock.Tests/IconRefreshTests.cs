@@ -41,10 +41,8 @@ public sealed class IconRefreshTests : IDisposable
         Assert.Equal([program], IconRefresh.ProgramsOf(program));
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    public void NoPath_AnnouncesNothing(string? path) => Assert.Empty(IconRefresh.ProgramsOf(path));
+    [Fact]
+    public void NoPath_AnnouncesNothing() => Assert.Empty(IconRefresh.ProgramsOf(null));
 
     [Fact]
     public void AProgramThatIsNotThere_AnnouncesNothing() =>

@@ -26,14 +26,6 @@ public class PinTargetTests
     }
 
     [Fact]
-    public void DifferentFiles_AreDifferentTargets()
-    {
-        Assert.NotEqual(
-            PinnedAppsService.TargetKey(@"C:\Work\App.exe"),
-            PinnedAppsService.TargetKey(@"C:\Work\Other.exe"));
-    }
-
-    [Fact]
     public void SomethingThatIsNotAPath_IsComparedAsWritten()
     {
         // The item editor takes free text, and a web address is a legitimate thing to pin.

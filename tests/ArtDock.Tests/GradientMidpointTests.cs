@@ -22,7 +22,6 @@ public class GradientMidpointTests
 
     [Theory]
     [InlineData(0.0, BarPalette.MidpointMin)]
-    [InlineData(-3.0, BarPalette.MidpointMin)]
     [InlineData(1.0, BarPalette.MidpointMax)]
     [InlineData(0.3, 0.3)]
     [InlineData(double.NaN, BarPalette.DefaultMidpoint)]
@@ -54,10 +53,6 @@ public class GradientMidpointTests
 
         bar.SetBarAppearance("#102030", 0.8, "#FF8800", BarPalette.GradientDirection.Horizontal, 0.8, 0.7);
         Assert.Equal(0.7, bar.BarGradient?.Midpoint);
-
-        // Not told, it is halfway.
-        bar.SetBarAppearance("#102030", 0.8, "#FF8800", BarPalette.GradientDirection.Horizontal);
-        Assert.Equal(BarPalette.DefaultMidpoint, bar.BarGradient?.Midpoint);
     });
 
     [Fact]

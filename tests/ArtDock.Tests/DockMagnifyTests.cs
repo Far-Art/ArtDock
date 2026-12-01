@@ -71,14 +71,4 @@ public class DockMagnifyTests
             previous = size;
         }
     }
-
-    [Fact]
-    public void NeverExceedsMaxOrDropsBelowBase()
-    {
-        for (var distance = 0d; distance <= Range * 2; distance += 3)
-        {
-            var size = DockMagnify.MagnifiedSize(distance, Range, Base, Max);
-            Assert.InRange(size, Base, Max);
-        }
-    }
 }

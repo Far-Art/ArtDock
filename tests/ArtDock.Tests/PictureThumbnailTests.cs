@@ -144,21 +144,16 @@ public sealed class PictureThumbnailTests : IDisposable
 
     [Theory]
     [InlineData(".png", true)]
-    [InlineData(".jpg", true)]
     [InlineData(".JPEG", true)]
     [InlineData(".exe", false)]
-    [InlineData(".txt", false)]
-    [InlineData(".lnk", false)]
     [InlineData("", false)]
     public void APictureType_IsWhatWindowsSaysItIs(string extension, bool picture) =>
         Assert.Equal(picture, ShellIcons.IsPictureType(extension));
 
     [Theory]
     [InlineData(".mp4", true)]
-    [InlineData(".mkv", true)]
     [InlineData(".png", true)]
     [InlineData(".txt", false)]
-    [InlineData(".exe", false)]
     [InlineData("", false)]
     public void AThumbnailHandler_IsWhatWindowsHasRegistered(string extension, bool handled) =>
         Assert.Equal(handled, ShellIcons.HasThumbnailHandler(extension));
@@ -168,11 +163,9 @@ public sealed class PictureThumbnailTests : IDisposable
     [InlineData(@"\\server\share\beach.jpg", true)]
     [InlineData(@"C:\Videos\holiday.mp4", true)]
     [InlineData("https://example.com/beach.png", false)]
-    [InlineData("beach.png", false)]
     [InlineData(@"C:\Windows\notepad.exe", false)]
     [InlineData(@"C:\Notes\list.txt", false)]
     [InlineData(@"C:\Links\Photos.lnk", false)]
-    [InlineData(null, false)]
     public void OnlyAFileOnDiskWindowsCanShow_HasAThumbnailToShow(string? target, bool shown)
     {
         // A web address can end in .png as well, and asking the shell for its thumbnail

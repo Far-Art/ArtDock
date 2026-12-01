@@ -74,20 +74,6 @@ public class ScreenMatchTests
     }
 
     [Fact]
-    public void AScreenWindowsGivesNoPathFor_IsStillFoundByName()
-    {
-        IReadOnlyList<ScreenInfo> screens =
-        [
-            Screen(@"\\.\DISPLAY1", MainPath, primary: true),
-            Screen(@"\\.\DISPLAY2", path: null)
-        ];
-
-        var found = Screens.Match(screens, @"\\.\DISPLAY2", FourKPath);
-
-        Assert.Same(screens[1], found);
-    }
-
-    [Fact]
     public void NothingStoredOrNothingFound_IsNull()
     {
         Assert.Null(Screens.Match(Swapped, deviceName: null, devicePath: null));

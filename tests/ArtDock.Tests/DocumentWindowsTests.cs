@@ -13,7 +13,6 @@ public class DocumentWindowsTests
     [InlineData("Letter.docx - Word", "Letter.docx")]
     [InlineData("popeye_large.jpg", "popeye_large.jpg")]
     [InlineData("kapshitar-photo.psd @ 66.7% (Layer 1, RGB/8#)", "kapshitar-photo.psd")]
-    [InlineData("*notes.txt - Notepad", "notes.txt")]
     [InlineData("LETTER.DOCX - Word", "Letter.docx")]
     public void AWindowNamingTheFile_ShowsIt(string title, string file) =>
         Assert.True(DocumentWindows.Shows(title, file, byItsApp: false));
@@ -48,7 +47,6 @@ public class DocumentWindowsTests
     [Theory]
     // Without its extension, the name must start the title and end with it or the app's name.
     [InlineData("1 (2).jpg", "1.jpg")]
-    [InlineData("1984.jpg", "1.jpg")]
     [InlineData("Cover Letter - Word", "Letter.docx")]
     [InlineData("Letters - Word", "Letter.docx")]
     public void ItsAppsWindow_ShowingAnotherFile_DoesNotShowIt(string title, string file) =>
@@ -56,9 +54,7 @@ public class DocumentWindowsTests
 
     [Theory]
     [InlineData(null, "Letter.docx")]
-    [InlineData("", "Letter.docx")]
     [InlineData("Letter - Word", null)]
-    [InlineData("Letter - Word", "")]
     public void NothingToGoBy_ShowsNothing(string? title, string? file) =>
         Assert.False(DocumentWindows.Shows(title, file, byItsApp: true));
 

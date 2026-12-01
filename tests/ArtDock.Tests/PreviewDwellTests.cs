@@ -11,21 +11,6 @@ public class PreviewDwellTests
     private static PreviewDwell Dwell() => new() { HoverTime = 400, SwitchTime = 150, LeaveTime = 700 };
 
     [Fact]
-    public void LeaveTime_ADockThatHidesSoon_TakesThePreviewsWithIt()
-    {
-        // The default hide delay: the dock is due 300 ms after the previews' own wait, close enough
-        // to look like one hide gone wrong, so they wait for it, with room for it to go first.
-        Assert.Equal(700 + PreviewDwell.DockLead, PreviewDwell.LeaveTimeFor(700, dockHides: true));
-    }
-
-    [Fact]
-    public void LeaveTime_ADockThatHidesLate_LetsThePreviewsGoFirst()
-    {
-        // A three-second hide delay: the previews go in their own time, not with the dock.
-        Assert.Equal(PreviewDwell.OwnLeaveTime, PreviewDwell.LeaveTimeFor(3000, dockHides: true));
-    }
-
-    [Fact]
     public void LeaveTime_ADockThatDoesNotHide_LeavesThePreviewsToThemselves()
     {
         Assert.Equal(PreviewDwell.OwnLeaveTime, PreviewDwell.LeaveTimeFor(700, dockHides: false));
@@ -44,6 +29,9 @@ public class PreviewDwellTests
     [Fact]
     public void LeaveTime_TheEdgeOfTogether()
     {
+        // A dock due soon after the previews' own wait, as at the default hide delay, is close
+        // enough to look like one hide gone wrong, so they wait for it, with room for it to go
+        // first. One due later than that lets them go in their own time.
         var edge = PreviewDwell.OwnLeaveTime + PreviewDwell.TogetherWithin;
         Assert.Equal(edge + PreviewDwell.DockLead, PreviewDwell.LeaveTimeFor(edge, dockHides: true));
         Assert.Equal(PreviewDwell.OwnLeaveTime, PreviewDwell.LeaveTimeFor(edge + 1, dockHides: true));

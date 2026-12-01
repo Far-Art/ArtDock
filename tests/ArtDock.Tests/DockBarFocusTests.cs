@@ -72,26 +72,6 @@ public class DockBarFocusTests
     });
 
     [Fact]
-    public void FocusItem_GivesNoClaimForAnItemTheDockDoesNotHave() => OnStaThread(() =>
-    {
-        var (bar, _) = Dock();
-
-        Assert.Equal(0, bar.FocusItem(Pin("missing")));
-        Assert.False(bar.IsHoldingLabel);
-    });
-
-    [Fact]
-    public void ReleaseFocus_PutsItAwayForTheHolderThatTookIt() => OnStaThread(() =>
-    {
-        var (bar, items) = Dock();
-
-        var claim = bar.FocusItem(items[0]);
-        bar.ReleaseFocus(claim);
-
-        Assert.False(bar.IsHoldingLabel);
-    });
-
-    [Fact]
     public void ReleaseFocus_IsIgnoredOnceSomethingElseHasTakenTheHold() => OnStaThread(() =>
     {
         var (bar, items) = Dock();
@@ -104,6 +84,7 @@ public class DockBarFocusTests
         bar.ReleaseFocus(menuClaim);
         Assert.True(bar.IsHoldingLabel);
 
+        // The holder that took it puts it away.
         bar.ReleaseFocus(dialogClaim);
         Assert.False(bar.IsHoldingLabel);
     });

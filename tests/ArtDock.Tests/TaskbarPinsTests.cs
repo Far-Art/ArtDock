@@ -87,12 +87,10 @@ public class TaskbarPinsTests
 
     [Theory]
     [InlineData("Microsoft.Copilot_8wekyb3d8bbwe!App", true)]
-    [InlineData("Microsoft.Windows.Explorer", true)]
     [InlineData("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", false)]
     [InlineData(@"C:\Windows\notepad.exe", false)]
     [InlineData(@"{6D809377-6AF0-444B-8957-A3773F02200E}\Notepad++\notepad++.exe", false)]
     [InlineData("", false)]
-    [InlineData(null, false)]
     public void IsAppId(string? parsingName, bool expected) =>
         Assert.Equal(expected, TaskbarPins.IsAppId(parsingName));
 

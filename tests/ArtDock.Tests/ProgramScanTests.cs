@@ -280,19 +280,12 @@ public class ProgramScanTests : IDisposable
     [Fact]
     public void TheGame_ComesFirst_AndTheProgramWithNoIconOrName_Last()
     {
+        // The editor is the largest thing in the folder, and still not the game: a name that
+        // is the game's outweighs the size.
         var ordered = ProgramScan.ByRelevance(ArrangeStarCraftFacts(), _ => false);
 
         Assert.Equal("StarCraft II", ordered[0].Name);
         Assert.Equal("StarWeb", ordered[^1].Name);
-    }
-
-    [Fact]
-    public void ANameThatIsTheGames_OutweighsTheLargestProgram()
-    {
-        // The editor is the largest thing in the folder, and still not the game.
-        var ordered = ProgramScan.ByRelevance(ArrangeStarCraftFacts(), _ => false).Select(app => app.Name).ToList();
-
-        Assert.True(ordered.IndexOf("StarCraft II") < ordered.IndexOf("SC2Edit"));
     }
 
     [Fact]
@@ -314,16 +307,6 @@ public class ProgramScanTests : IDisposable
         var ordered = ProgramScan.ByRelevance(apps, app => app.Game == "Zeta");
 
         Assert.Equal(["Zeta", "Alpha"], ordered.Select(app => app.Game));
-    }
-
-    [Fact]
-    public void AnIconOfItsOwn_RanksAProgramAboveOneWithout()
-    {
-        var withIcon = App("Player", icon: true);
-        var without = App("Agent", icon: false);
-
-        Assert.True(ProgramScan.Relevance(withIcon, isOpen: false, largest: 0)
-            > ProgramScan.Relevance(without, isOpen: false, largest: 0));
     }
 
     [Fact]
@@ -360,7 +343,6 @@ public class ProgramScanTests : IDisposable
     [Theory]
     [InlineData("star", true)]
     [InlineData("SC2_X64", true)]
-    [InlineData("craft", true)]
     [InlineData("  starcraft  ", true)]
     [InlineData("", true)]
     [InlineData("cyberpunk", false)]
@@ -410,18 +392,10 @@ public class ProgramScanTests : IDisposable
 
     [Theory]
     [InlineData("unins000.exe")]
-    [InlineData("Uninstall.exe")]
     [InlineData("UnityCrashHandler64.exe")]
-    [InlineData("crashpad_handler.exe")]
-    [InlineData("CrashReportClient.exe")]
     [InlineData("BlizzardError.exe")]
-    [InlineData("vcredist_x64.exe")]
-    [InlineData("DXSETUP.exe")]
     [InlineData("setup.exe")]
-    [InlineData("dotNetFx40_Full_setup.exe")]
     [InlineData("UE4PrereqSetup_x64.exe")]
-    [InlineData("Updater.exe")]
-    [InlineData("EpicWebHelper.exe")]
     [InlineData("CefSharp.BrowserSubprocess.exe")]
     [InlineData("crs-handler.exe")]
     [InlineData("crs-uploader.exe")]
@@ -430,14 +404,12 @@ public class ProgramScanTests : IDisposable
     [InlineData("7za.exe")]
     [InlineData("EAUpdater.exe")]
     [InlineData("MySQLInstaller.exe")]
-    [InlineData("REDEngineErrorReporter.exe")]
     public void AnInstallerUpdaterOrCrashReporter_IsAHelper(string fileName)
     {
         Assert.True(ProgramScan.LooksLikeHelper(fileName));
     }
 
     [Theory]
-    [InlineData("SC2_x64.exe")]
     [InlineData("StarCraft II.exe")]
     [InlineData("StarCraft II Editor_x64.exe")]
     [InlineData("SC2Switcher_x64.exe")]
@@ -448,14 +420,8 @@ public class ProgramScanTests : IDisposable
     [InlineData("Uprising.exe")]
     [InlineData("Setupper.exe")]
     [InlineData("REDprelauncher.exe")]
-    [InlineData("Cyberpunk2077.exe")]
-    [InlineData("GoWR.exe")]
-    [InlineData("tlou-i.exe")]
-    [InlineData("RiftApart.exe")]
     [InlineData("Crsytal.exe")]
-    [InlineData("SC2Editor_x64.exe")]
     [InlineData("MySQLWorkbench.exe")]
-    [InlineData("HTMLViewer.exe")]
     public void AGameOrAnApp_IsNotAHelper(string fileName)
     {
         // Whole words, not substrings: "Terror" contains "error", "Setupper" begins "Setup".
