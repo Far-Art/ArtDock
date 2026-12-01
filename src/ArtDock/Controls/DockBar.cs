@@ -351,6 +351,9 @@ public sealed class DockBar : Canvas
     /// <summary>True while an arriving icon is still growing into its slot.</summary>
     private bool _iconsGrowing;
 
+    /// <summary>True while the light and dark switch's picture is on its way from one mode to the other.</summary>
+    private bool _themeMorphing;
+
     /// <summary>
     /// How many slots wide the bar is currently drawn, which lags the row's real count while
     /// the bar opens up for a new icon or closes over a departed one. Negative until the
@@ -1603,8 +1606,45 @@ public sealed class DockBar : Canvas
 
         _slotsMoving = moving;
         _iconsGrowing = growing;
+        _themeMorphing = AdvanceThemeArt();
 
         AdvanceBarWidth(deltaMs);
+    }
+
+    /// <summary>
+    /// Sets the light and dark switch on its way to the mode Windows is now in: the sun turning
+    /// into the moon, or back (<see cref="Services.ThemeArt"/>), on the dock's frames.
+    /// </summary>
+    public void MorphTheme()
+    {
+        _themeMorphing = true;
+        EnsureRendering();
+    }
+
+    /// <summary>
+    /// Gives each item drawn by the light and dark switch's picture the step it is at now
+    /// (<see cref="Services.ThemeSwitch.Phase"/>) — at once under reduced motion.
+    /// </summary>
+    /// <returns>Whether it is still on its way.</returns>
+    private bool AdvanceThemeArt()
+    {
+        if (!_themeMorphing)
+        {
+            return false;
+        }
+
+        var instant = !MagnificationEnabled;
+        var picture = Services.ThemeArt.At(Services.ThemeSwitch.Phase(instant));
+        foreach (var visual in _items)
+        {
+            if (Services.ThemeArt.Draws(visual.Item.Icon) && !ReferenceEquals(visual.Item.Icon, picture))
+            {
+                visual.Item.Icon = picture;
+                visual.InvalidateVisual();
+            }
+        }
+
+        return !instant && Services.ThemeSwitch.IsMorphing;
     }
 
     /// <summary>Eases the bar toward the width its contents now ask for.</summary>
@@ -3757,7 +3797,7 @@ public sealed class DockBar : Canvas
         // shape drawn has been announced, which takes a frame after it.
         if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0 && !_labelFading
             && !_pillsMoving && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
-            && !BarIsResizing && !_sweeping && _announceAt is null)
+            && !BarIsResizing && !_sweeping && _announceAt is null && !_themeMorphing)
         {
             UnhookRendering();
         }

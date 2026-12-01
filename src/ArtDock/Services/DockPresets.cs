@@ -277,7 +277,8 @@ public static class DockPresets
     private static (string Key, string Path, string Label)[] Commands =>
     [
         ("start", DockCommands.StartTarget, Localization.Localizer.Get("Preset.Start")),
-        ("taskview", DockCommands.TaskViewTarget, Localization.Localizer.Get("Preset.TaskView"))
+        ("taskview", DockCommands.TaskViewTarget, Localization.Localizer.Get("Preset.TaskView")),
+        ("theme", DockCommands.ThemeTarget, Localization.Localizer.Get("Preset.Theme"))
     ];
 
     /// <summary>

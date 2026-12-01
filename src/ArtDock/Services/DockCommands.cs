@@ -55,6 +55,20 @@ public static class DockCommands
     private const string TaskViewShellName = "shell:::{3080F90E-D7AD-11D9-BD98-0000947B0257}";
 
     /// <summary>
+    /// Target for the entry that switches Windows between light and dark mode, and shows which it
+    /// is in — see <see cref="ThemeSwitch"/>.
+    /// </summary>
+    public const string ThemeTarget = Scheme + "theme";
+
+    /// <summary>Whether a target is the light and dark switch — see <see cref="ThemeTarget"/>.</summary>
+    public static bool IsThemeSwitch(string? target) =>
+        string.Equals(target?.Trim(), ThemeTarget, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>What the light and dark switch is called: the mode Windows is in now.</summary>
+    public static string ThemeLabel =>
+        Localization.Localizer.Get(ThemeSwitch.IsDark ? "Command.Theme.Dark" : "Command.Theme.Light");
+
+    /// <summary>
     /// Target for a group of the dock's own: an item holding items, which a click opens above
     /// itself (<see cref="PinnedAppSetting.Items"/>). Never run — the dock opens it.
     /// </summary>
@@ -86,6 +100,11 @@ public static class DockCommands
         if (string.Equals(target, TaskViewTarget, StringComparison.OrdinalIgnoreCase))
         {
             return OpenTaskView();
+        }
+
+        if (IsThemeSwitch(target))
+        {
+            return ThemeSwitch.Toggle();
         }
 
         if (!string.Equals(target, StartTarget, StringComparison.OrdinalIgnoreCase))
@@ -130,7 +149,9 @@ public static class DockCommands
                 ? TaskViewMark.Value
                 : IsGroup(target)
                     ? GroupArt.Empty
-                    : null;
+                    : IsThemeSwitch(target)
+                        ? ThemeArt.For(ThemeSwitch.IsDark)
+                        : null;
 
     private static readonly Lazy<ImageSource?> StartMark = new(() => Load("start.png"));
 

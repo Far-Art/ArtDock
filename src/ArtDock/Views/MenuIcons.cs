@@ -269,6 +269,7 @@ public static class MenuIcons
         DockPresets.SearchGamesKey => Glyph(MenuGlyph.Games),
         DockPresets.SeparatorKey => Rule(),
         DockPresets.GroupKey => Picture(GroupArt.AddPicture),
+        _ when DockCommands.IsThemeSwitch(preset.Target) => Picture(ThemeArt.Both),
         _ => Picture(TargetIcon(preset.Target))
     };
 

@@ -471,7 +471,7 @@ lands; bring it back into the
 - **The Add menu offers places and actions, not only apps**: alongside *Browse…*, the two
   searches (below, with the scans they share) and a few
   of the machine's own applications, **This PC**, the **User folder**, **Downloads**, the
-  **Recycle Bin**, **Start** and **Task View**. They are there because nothing else can supply them, or not as well. This
+  **Recycle Bin**, **Start**, **Task View** and **Dark / light mode**. They are there because nothing else can supply them, or not as well. This
   PC and the Recycle Bin are shell namespace extensions rather than shortcuts, so the file
   dialog cannot pick them, and they can be dropped only from somewhere they are shown —
   Windows 11 puts only the Recycle Bin on a new desktop. Once pinned they
@@ -492,6 +492,13 @@ lands; bring it back into the
   namespace, so nothing can open it. It is asked for by posting the taskbar the same command
   its own button sends, and it carries a mark that ships with the dock, because Windows
   exposes no Start icon anywhere — see *Known gaps*.
+  **Dark / light mode switches Windows between the two**, apps and taskbar together, as
+  Settings' *Choose your mode* does: it writes the same two values and sends the same
+  announcement. Its icon is the mode Windows is in — a sun in light mode, a crescent moon with
+  stars in dark — and a click turns the one into the other, the sun spinning as its rays draw in
+  and a shadow sweeping over it. Its name is the mode too, *Light mode* or *Dark mode*, and it
+  has nothing to edit. It follows a change made anywhere else as well. In the Add menu it shows
+  both, a sun and a moon either side of a slash.
 - **Run as administrator**: right-click a program — an `.exe`, a shortcut to one, a `.bat`,
   `.cmd` or `.msc`, whatever Windows' own associations give the `runas` verb — and the entry
   is at the top, above the ones that act on the pin. It is greyed while the program is open,
@@ -1545,7 +1552,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand five hundred and twenty-six tests cover the cosine falloff (peak, range boundary,
+One thousand five hundred and thirty-five tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the

@@ -15,8 +15,17 @@ public sealed class DockItem
     /// <summary>Stable identity, used for tracking and as the settings key.</summary>
     public required string Id { get; init; }
 
-    /// <summary>Name shown in the tooltip and read out by screen readers.</summary>
-    public required string Label { get; init; }
+    /// <summary>
+    /// Name shown in the tooltip and read out by screen readers — for the light and dark switch,
+    /// the mode Windows is in now, whatever was stored.
+    /// </summary>
+    public required string Label
+    {
+        get => Services.DockCommands.IsThemeSwitch(TargetPath) ? Services.DockCommands.ThemeLabel : _label;
+        init => _label = value;
+    }
+
+    private readonly string _label = string.Empty;
 
     /// <summary>
     /// What to launch: an <c>.exe</c>, a <c>.lnk</c>, or a folder. Null for Store apps, which

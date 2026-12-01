@@ -650,7 +650,8 @@ public sealed class PinnedAppsService
         // bin changes — and a bin unpinned, emptied and pinned again would come back wrong,
         // because nothing tells a dock about a pin it does not have. Forgetting the entry on
         // each change was the first answer, and that was the hole in it.
-        if (!DockPresets.IsRecycleBin(item.ShellTarget))
+        // The light and dark switch the same: its picture is the mode Windows is in.
+        if (!DockPresets.IsRecycleBin(item.ShellTarget) && !DockCommands.IsThemeSwitch(item.ShellTarget))
         {
             IconCache[key] = icon;
         }

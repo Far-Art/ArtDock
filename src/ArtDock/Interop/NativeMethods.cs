@@ -165,6 +165,20 @@ internal static partial class NativeMethods
     internal const int WM_DWMCOLORIZATIONCOLORCHANGED = 0x0320;
     internal const int WM_NCCALCSIZE = 0x0083;
 
+    /// <summary>Every top-level window, as the target of a broadcast.</summary>
+    internal const nint HWND_BROADCAST = 0xFFFF;
+
+    /// <summary>Gives up on a window that is not answering, rather than waiting out the timeout for it.</summary>
+    internal const uint SMTO_ABORTIFHUNG = 0x0002;
+
+    /// <summary>
+    /// Sends a message, giving up after a while — for a broadcast, which waits on every window it
+    /// reaches. Here, the change of light and dark mode (<see cref="Services.ThemeSwitch"/>).
+    /// </summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")]
+    internal static extern nint SendMessageTimeout(
+        nint hWnd, uint msg, nint wParam, string lParam, uint flags, uint timeout, out nint result);
+
     /// <summary>
     /// The first message number an application may give a meaning of its own, for messages
     /// it asks to be posted to its own windows.

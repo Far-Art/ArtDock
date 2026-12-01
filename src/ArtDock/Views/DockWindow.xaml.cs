@@ -303,10 +303,14 @@ public sealed partial class DockWindow : Window
         _coloursWatch = RegistryKeyWatch.Start(
             Registry.CurrentUser, TaskbarColour.PersonalizeKey, () => Dispatcher.BeginInvoke(FollowWindowsColours));
 
+        // The light and dark switch shows the mode, whichever way it was changed.
+        ThemeSwitch.Changed += OnThemeSwitched;
+
         Closed += (_, _) =>
         {
             _closed = true;
             _coloursWatch?.Dispose();
+            ThemeSwitch.Changed -= OnThemeSwitched;
             EndKeyboard(giveBack: false);
             _keys?.Close();
             _hotkeys?.Dispose();
@@ -1616,6 +1620,41 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>
+    /// Shows the mode Windows is now in on the light and dark switch: the sun turning into the
+    /// moon, or back, on the dock's own item — and at once on a group's picture, which draws it
+    /// small.
+    /// </summary>
+    private void OnThemeSwitched(object? sender, EventArgs e)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _dock.MorphTheme();
+
+        // Its name is the mode's too, and a label showing now is drawn from it.
+        _dock.InvalidateVisual();
+
+        foreach (var group in _pins.Where(pin => pin.IsGroup))
+        {
+            var held = group.Children.Where(child => DockCommands.IsThemeSwitch(child.ShellTarget)).ToList();
+            if (held.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var child in held)
+            {
+                child.Icon = PinnedAppsService.LoadIcon(child, _iconSet);
+            }
+
+            group.Icon = PinnedAppsService.LoadIcon(group, _iconSet);
+            _dock.RefreshIcon(group);
+        }
+    }
+
+    /// <summary>
     /// Swaps in a file's thumbnail, now the dock has drawn it, on the items that show the file,
     /// the groups that hold one and the previews of a drag holding it — in place, as the Recycle
     /// Bin is, so nothing is re-laid out.
@@ -2145,8 +2184,8 @@ public sealed partial class DockWindow : Window
             var holder = GroupHolding(item);
 
             // A separator has no name, no icon and nothing to launch, so it has nothing the
-            // edit dialog could act on.
-            if (!item.IsSeparator)
+            // edit dialog could act on; the light and dark switch's name and picture are the mode's.
+            if (!item.IsSeparator && !DockCommands.IsThemeSwitch(item.ShellTarget))
             {
                 menu.Items.Add(MenuHost.Item(
                     Localizer.Get("Menu.EditItem"), MenuGlyph.Edit, () => ShowEditDialog(item)));
@@ -2916,6 +2955,7 @@ public sealed partial class DockWindow : Window
 
         TransparencyEffects.Refresh();
         TaskbarColour.Invalidate();
+        ThemeSwitch.Refresh();
         if (_applied.WindowsTransparency != TransparencyEffects.Enabled
             || (_applied.UseTaskbarColor && TaskbarColour.Material() != _appliedMaterial))
         {
@@ -5605,7 +5645,12 @@ public sealed partial class DockWindow : Window
 
         if (launched)
         {
-            _dock.FlashItem(Shown(item));
+            // The light and dark switch answers with its picture changing instead.
+            if (!DockCommands.IsThemeSwitch(item.ShellTarget))
+            {
+                _dock.FlashItem(Shown(item));
+            }
+
             return true;
         }
 

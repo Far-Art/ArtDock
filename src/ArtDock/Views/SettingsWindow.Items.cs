@@ -930,7 +930,7 @@ public sealed partial class SettingsWindow
         // row is the other way in and would otherwise walk straight past a greyed button.
         if (ContentsLocked
             || SelectedRows() is not [var row]
-            || row.IsSeparator)
+            || !row.IsEditable)
         {
             return;
         }
@@ -1012,7 +1012,7 @@ public sealed partial class SettingsWindow
 
         // Editing survives the order lock — rearranging is not renaming — but not the contents
         // lock, which the dock's own menu also takes Edit item… away for.
-        ItemSettingsButton.IsEnabled = !ContentsLocked && rows is [{ IsSeparator: false }];
+        ItemSettingsButton.IsEnabled = !ContentsLocked && rows is [{ IsEditable: true }];
 
         AddButton.IsEnabled = !ContentsLocked;
         AddFromTaskbarButton.IsEnabled = !ContentsLocked;
@@ -1164,6 +1164,22 @@ public sealed partial class SettingsWindow
     }
 
     /// <summary>
+    /// Reads the icon again of each row that is the light and dark switch, or holds it in a group,
+    /// when Windows has changed mode — see <see cref="ThemeSwitch"/>.
+    /// </summary>
+    public void RefreshThemeRows()
+    {
+        static bool Shows(PinnedAppSetting pin) => DockCommands.IsThemeSwitch(pin.TargetPath);
+        RefreshRows(pin => Shows(pin) || pin.Items?.Any(Shows) == true);
+
+        // Its name is the mode's as well.
+        foreach (var row in _rows.Where(row => Shows(row.Pin)))
+        {
+            row.Relabel();
+        }
+    }
+
+    /// <summary>
     /// Reads the icon again of each row that shows a file, or holds it in a group, when the dock
     /// has drawn the file's thumbnail (<see cref="PinnedAppsService.ThumbnailDrawn"/>) — or, for
     /// null, of every row, when file associations have changed.
@@ -1283,7 +1299,7 @@ public sealed partial class SettingsWindow
         if (rows.Count > 0)
         {
             menu.Items.Add(Entry("Settings.Items.ItemSettings", MenuGlyph.Edit, EditSelected,
-                open && rows is [{ IsSeparator: false }], Localizer.Get("Settings.Items.Keys.Edit")));
+                open && rows is [{ IsEditable: true }], Localizer.Get("Settings.Items.Keys.Edit")));
             var remove = Entry("Common.Remove", MenuGlyph.Unpin, RemoveSelected, open, Localizer.Get("Settings.Items.Keys.Remove"));
             remove.SetResourceReference(ForegroundProperty, "SystemFillColorCriticalBrush");
             menu.Items.Add(remove);

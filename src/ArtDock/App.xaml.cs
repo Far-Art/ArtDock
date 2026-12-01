@@ -157,6 +157,15 @@ public partial class App : Application
             }
         };
 
+        // Nor on light and dark mode, which the switch's row shows.
+        ThemeSwitch.Changed += (_, _) =>
+        {
+            if (_settingsWindow is { IsLoaded: true })
+            {
+                _settingsWindow.RefreshThemeRows();
+            }
+        };
+
         // And whether it has had to shrink to stay on its display, under the dock's size.
         _dockWindow.FitChanged += (_, _) =>
         {

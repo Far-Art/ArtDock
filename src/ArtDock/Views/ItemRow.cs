@@ -45,6 +45,7 @@ public sealed class ItemRow : INotifyPropertyChanged
                 Changed();
                 Changed(nameof(IsGroup));
                 Changed(nameof(IsSeparator));
+                Changed(nameof(IsEditable));
             }
         }
     }
@@ -77,6 +78,12 @@ public sealed class ItemRow : INotifyPropertyChanged
     public bool IsGroup => _pin.IsGroup;
 
     public bool IsSeparator => _pin.IsSeparator;
+
+    /// <summary>
+    /// Whether the item editor has anything to act on: not for a separator, and not for the light
+    /// and dark switch, whose name and picture are the mode's.
+    /// </summary>
+    public bool IsEditable => !IsSeparator && !DockCommands.IsThemeSwitch(_pin.TargetPath);
 
     /// <summary>Whether a group's row has its items showing beneath it.</summary>
     public bool IsExpanded
