@@ -471,7 +471,7 @@ lands; bring it back into the
 - **The Add menu offers places and actions, not only apps**: alongside *Browse…*, the two
   searches (below, with the scans they share) and a few
   of the machine's own applications, **This PC**, the **User folder**, **Downloads**, the
-  **Recycle Bin** and **Start**. They are there because nothing else can supply them, or not as well. This
+  **Recycle Bin**, **Start** and **Task View**. They are there because nothing else can supply them, or not as well. This
   PC and the Recycle Bin are shell namespace extensions rather than shortcuts, so the file
   dialog cannot pick them, and they can be dropped only from somewhere they are shown —
   Windows 11 puts only the Recycle Bin on a new desktop. Once pinned they
@@ -564,7 +564,7 @@ lands; bring it back into the
   by dragging it off the dock, asks whether its items go too (*Remove all*) or
   stay on the dock where it was (*Keep items*).
 - **Starts with a usable dock, once**: a first run — meaning no settings file at all — gives
-  the bar **Start**, **This PC**, the **User folder**, **Downloads**, **Settings**, a
+  the bar **Start**, **Task View**, **This PC**, the **User folder**, **Downloads**, **Settings**, a
   separator and the **Recycle Bin**, so a new install is never an empty strip. Those are on every machine; the
   user's own apps are left to the user, rather than guessed at from what Windows happens to
   ship. The separator sets the bin off at the end, where a Mac keeps the Trash. Only that
@@ -1545,7 +1545,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand five hundred and twelve tests cover the cosine falloff (peak, range boundary,
+One thousand five hundred and twenty-six tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
