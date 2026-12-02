@@ -17,11 +17,11 @@ public enum WeatherKind
 }
 
 /// <summary>
-/// The weather now, as the taskbar's Widgets button shows it and the weather item shows it again:
-/// the temperature, whole degrees, Windows' words for the sky, and which of Windows' icons it shows.
+/// The weather now, as Microsoft's weather service gives it (<see cref="MsnWeather"/>) and the
+/// weather item shows it: the temperature, whole degrees, the words for the sky, and Windows' icon.
 /// </summary>
-/// <param name="Caption">Windows' words for it, in the language the Widgets use; null where it shows none.</param>
-/// <param name="Icon">Which of Windows' icons (<see cref="WeatherIcons"/>) it shows; null when that could not be told.</param>
+/// <param name="Caption">The words for the sky, in the dock's language; null where none were given.</param>
+/// <param name="Icon">Which of Windows' icons (<see cref="WeatherIcons"/>) it is; null for a condition Windows draws none for.</param>
 public sealed record WeatherReading(int Temperature, bool Fahrenheit, string? Caption, string? Icon = null)
 {
     /// <summary>The temperature: <c>14°</c>.</summary>

@@ -2,37 +2,42 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
 using System.Windows.Threading;
-using ArtDock.Interop;
 using Microsoft.Win32;
 
 namespace ArtDock.Services;
 
 /// <summary>
-/// The weather the weather item (<see cref="DockCommands.WeatherTarget"/>) shows: what the
-/// taskbar's Widgets button shows (<see cref="TaskbarWeather"/>), read every minute while such an
-/// item is on the dock, and again on a wake — its temperature and words, and which of Windows' icons
-/// its picture is (<see cref="WeatherIcons.Match"/>).
+/// The weather the weather item (<see cref="DockCommands.WeatherTarget"/>) shows: Microsoft's weather
+/// (<see cref="MsnWeather"/>), the one Windows shows, asked every twenty minutes while such an
+/// item is on the dock, and again on a wake — the temperature, the conditions in the dock's language,
+/// and Windows' icon for them.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The dock asks no weather service. The only thing it fetches is Windows' icon files, once
-/// (<see cref="WeatherIcons.EnsureAllAsync"/>).
+/// It needs nothing of the taskbar, which the dock may come to stand in for. It asks for where
+/// Windows' location puts the machine, when desktop apps may have it, as the Widgets do. Windows'
+/// icon files are fetched once (<see cref="WeatherIcons.EnsureAllAsync"/>) and kept.
 /// </para>
 /// <para>
-/// When the taskbar shows no weather, the reading is kept for <see cref="UnavailableAfter"/> —
-/// through the button showing news for a while, or Explorer restarting — and after that the item
-/// says the weather is not available (<see cref="Unavailable"/>). The icon told is kept while the
-/// taskbar's picture cannot be seen, and a reading with no icon told yet is drawn with the plain
-/// sky. <see cref="Changed"/> is raised on the thread that first wanted the weather — the dock's.
+/// A reading is kept through a failed ask — asked again sooner, after <see cref="RetryAfter"/> — for
+/// <see cref="StaleAfter"/>, and after that the item says the weather is not available
+/// (<see cref="Unavailable"/>). <see cref="Changed"/> is raised on the thread that first wanted the
+/// weather — the dock's.
 /// </para>
 /// </remarks>
 public static class WeatherService
 {
-    /// <summary>How often the taskbar is looked at.</summary>
-    public static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
+    /// <summary>
+    /// How often the weather is asked for. The service's readings change every half hour or so, and
+    /// a key shared by every dock is best asked no more than it needs to be (2026-12-02).
+    /// </summary>
+    public static readonly TimeSpan Every = TimeSpan.FromMinutes(20);
 
-    /// <summary>How long a reading is kept with the taskbar showing no weather, before the item says so.</summary>
-    public static readonly TimeSpan UnavailableAfter = TimeSpan.FromMinutes(3);
+    /// <summary>How soon to ask again after an ask brought nothing.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long a reading is shown with nothing newer, before the item says the weather is not available.</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(3);
 
     /// <summary>How soon the icons are fetched again after they could not all be had.</summary>
     public static readonly TimeSpan IconsRetryAfter = TimeSpan.FromHours(1);
@@ -47,13 +52,13 @@ public static class WeatherService
     private static CancellationTokenSource? _waiting;
     private static bool _resumeHooked;
 
-    /// <summary>When the taskbar last showed the weather.</summary>
-    private static DateTime _seenAt;
+    /// <summary>When the weather was last had.</summary>
+    private static DateTime _readAt;
 
-    /// <summary>The weather now, or null before the taskbar has shown any, and once it has stopped.</summary>
+    /// <summary>The weather now, or null before any has been had, and once it is stale.</summary>
     public static WeatherReading? Current { get; private set; }
 
-    /// <summary>Whether the item says the weather is not available: the taskbar has shown none for a while.</summary>
+    /// <summary>Whether the item says the weather is not available: none has been had for a while.</summary>
     public static bool Unavailable { get; private set; }
 
     /// <summary>What the item shows now.</summary>
@@ -83,12 +88,12 @@ public static class WeatherService
         return x * x * (3 - (2 * x));
     }
 
-    /// <summary>The unit to show when the taskbar gives none: as Windows' region measures.</summary>
+    /// <summary>Whether temperatures are in Fahrenheit: as Windows' region measures.</summary>
     public static bool Fahrenheit => !RegionInfo.CurrentRegion.IsMetric;
 
     /// <summary>
-    /// Starts looking, for a dock with a weather item on it, or stops, for one without. Asking
-    /// again when already looking changes nothing.
+    /// Starts asking, for a dock with a weather item on it, or stops, for one without. Asking
+    /// again when already asking changes nothing.
     /// </summary>
     public static void Want(bool wanted)
     {
@@ -112,7 +117,7 @@ public static class WeatherService
             {
                 if (e.Mode == PowerModes.Resume)
                 {
-                    LookNow();
+                    AskNow();
                 }
             };
         }
@@ -121,8 +126,8 @@ public static class WeatherService
         _ = RunAsync(_running.Token);
     }
 
-    /// <summary>Looks at once rather than at the next minute.</summary>
-    public static void LookNow()
+    /// <summary>Asks at once rather than at the next time due.</summary>
+    public static void AskNow()
     {
         try
         {
@@ -130,7 +135,7 @@ public static class WeatherService
         }
         catch (ObjectDisposedException)
         {
-            // The wait ended as it was woken; the next look is on its way regardless.
+            // The wait ended as it was woken; the next ask is on its way regardless.
         }
     }
 
@@ -146,20 +151,23 @@ public static class WeatherService
                 iconsAt = DateTime.UtcNow + IconsRetryAfter;
             }
 
-            // Off the dock's thread: it asks Explorer.
-            var snapshot = await Task.Run(TaskbarWeather.Read, stop).ConfigureAwait(false);
+            var fahrenheit = Fahrenheit;
+            var locale = Localization.Localizer.Culture.Name is { Length: > 0 } name ? name : "en-US";
+            var place = await WindowsLocationAsync(stop).ConfigureAwait(false);
+            var json = await GetAsync(MsnWeather.UriFor(fahrenheit, locale, place), stop).ConfigureAwait(false);
+            var reading = json is null ? null : MsnWeather.Parse(json, fahrenheit);
             if (stop.IsCancellationRequested)
             {
                 return;
             }
 
-            Post(() => Take(snapshot));
+            Post(() => Take(reading));
 
             using var waiting = CancellationTokenSource.CreateLinkedTokenSource(stop);
             _waiting = waiting;
             try
             {
-                await Task.Delay(Every, waiting.Token).ConfigureAwait(false);
+                await Task.Delay(reading is null ? RetryAfter : Every, waiting.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -172,44 +180,33 @@ public static class WeatherService
         }
     }
 
-    /// <summary>Takes one look at the taskbar, on the dock's thread — which can draw the icons to match against.</summary>
-    private static void Take(TaskbarSnapshot snapshot)
+    /// <summary>Takes what an ask brought, on the dock's thread.</summary>
+    private static void Take(WeatherReading? reading)
     {
         var now = DateTime.UtcNow;
-        var icon = snapshot.Picture is { } picture ? WeatherIcons.Match(picture) : null;
-        if (snapshot.Text is not null)
+        if (reading is not null)
         {
-            _seenAt = now;
+            _readAt = now;
         }
 
-        Show(Next(Shown, snapshot.Text, icon, _seenAt, now, Fahrenheit));
+        Show(Next(Shown, reading, _readAt, now));
     }
 
     /// <summary>
-    /// What the item shows after a look at the taskbar: its weather, with the icon told from its
-    /// picture or else the one told before; with no weather there, what it showed, until that is
-    /// <see cref="UnavailableAfter"/> old, and then that the weather is not available.
+    /// What the item shows after an ask: the weather it brought; with none, what it showed, until
+    /// that is <see cref="StaleAfter"/> old, and then that the weather is not available.
     /// </summary>
     /// <param name="shown">What the item shows now.</param>
-    /// <param name="text">What the taskbar writes; null for no weather.</param>
-    /// <param name="icon">The icon its picture was told to be; null when it could not be seen or told.</param>
-    /// <param name="seenAt">When the taskbar last showed the weather.</param>
-    /// <param name="fahrenheit">The unit to take when the taskbar gives none.</param>
-    public static WeatherShown Next(
-        WeatherShown shown, TaskbarReading? text, string? icon, DateTime seenAt, DateTime now, bool fahrenheit)
+    /// <param name="reading">What the ask brought; null for nothing.</param>
+    /// <param name="readAt">When the weather was last had.</param>
+    public static WeatherShown Next(WeatherShown shown, WeatherReading? reading, DateTime readAt, DateTime now)
     {
-        if (text is { } taskbar)
+        if (reading is not null)
         {
-            return new WeatherShown(
-                new WeatherReading(
-                    taskbar.Temperature,
-                    taskbar.Fahrenheit ?? shown.Reading?.Fahrenheit ?? fahrenheit,
-                    taskbar.Caption,
-                    icon ?? shown.Reading?.Icon),
-                Unavailable: false);
+            return new WeatherShown(reading, Unavailable: false);
         }
 
-        return shown.Reading is not null && now - seenAt < UnavailableAfter
+        return shown.Reading is not null && now - readAt < StaleAfter
             ? shown
             : new WeatherShown(null, Unavailable: true);
     }
@@ -233,6 +230,33 @@ public static class WeatherService
         if (_dispatcher is { HasShutdownStarted: false } dispatcher)
         {
             dispatcher.BeginInvoke(action);
+        }
+    }
+
+    /// <summary>
+    /// Where Windows says the machine is, when the user lets desktop apps have their location — a
+    /// position up to an hour old will do — or null, and the service finds the machine by its address.
+    /// Windows asks nothing of the user for this.
+    /// </summary>
+    private static async Task<(double, double)?> WindowsLocationAsync(CancellationToken stop)
+    {
+        try
+        {
+            var access = await global::Windows.Devices.Geolocation.Geolocator.RequestAccessAsync().AsTask(stop).ConfigureAwait(false);
+            if (access != global::Windows.Devices.Geolocation.GeolocationAccessStatus.Allowed)
+            {
+                return null;
+            }
+
+            var position = await new global::Windows.Devices.Geolocation.Geolocator()
+                .GetGeopositionAsync(TimeSpan.FromHours(1), TimeSpan.FromSeconds(10))
+                .AsTask(stop).ConfigureAwait(false);
+            var point = position.Coordinate.Point.Position;
+            return (point.Latitude, point.Longitude);
+        }
+        catch (Exception e) when (e is OperationCanceledException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
         }
     }
 

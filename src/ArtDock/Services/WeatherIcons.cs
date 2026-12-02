@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -11,23 +10,19 @@ namespace ArtDock.Services;
 
 /// <summary>
 /// Windows' weather icons — the ones the taskbar's Widgets button shows, Microsoft's own files
-/// (<c>taskbar_v10/Condition_Card</c>) — fetched once from Microsoft's file server and kept in the
-/// settings folder, read into WPF drawings for <see cref="WeatherArt"/>, and matched against the
-/// picture on the taskbar (<see cref="Match"/>) to tell which one Windows is showing.
+/// (<c>taskbar_v10/Condition_Card</c>) — fetched once from Microsoft's file server, kept in the
+/// settings folder, and read into WPF drawings for <see cref="WeatherArt"/>. Which one the weather
+/// shows is named by its condition code (<see cref="MsnWeather.IconFor"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// The taskbar says which conditions it shows only in words, in the Widgets' language, and as a
-/// picture; the dock asks no weather service. So it draws each of these at the size the taskbar
-/// shows its picture, over the taskbar's colour behind it, and takes the closest — the way the set
-/// was found to be the taskbar's in the first place: its cloud matched the taskbar's pixels to
-/// within a few levels, while the Widgets board's set (<c>bundles/v1/weather/latest</c>) and
-/// MSN's older ones were three times as far.
+/// The set is the taskbar's: drawn at the taskbar's 24 px and set against the taskbar's own pixels,
+/// its cloud matched to within a few levels, while the Widgets board's set
+/// (<c>bundles/v1/weather/latest</c>) and MSN's older ones were three times as far.
 /// </para>
 /// <para>
 /// They are not shipped with the dock: they are plain files, fetched the first time the weather item
-/// is on the dock, with no key and nothing sent but the request. Until they are, or if they cannot
-/// be had, the dock draws its own sky.
+/// is on the dock. Until they are, or if they cannot be had, the dock draws its own sky.
 /// </para>
 /// <para>
 /// They are small SVGs in a 72-unit box, and only the little of SVG they use is read: paths,
@@ -55,13 +50,6 @@ public static class WeatherIcons
 
     /// <summary>The picture with no reading, and with the red mark: the sun behind a cloud.</summary>
     public const string PlainName = "PartlyCloudyDayV3";
-
-    /// <summary>
-    /// How far, on average over its pixels and its three colours, the taskbar's picture may be from
-    /// the closest icon and still be taken for it. The taskbar's cloud was measured at about 4 from
-    /// its own icon, and the next closest at over 12.
-    /// </summary>
-    public const double MatchWithin = 9;
 
     /// <summary>Where they are kept once fetched.</summary>
     /// <remarks>A folder of the set's own, apart from the Widgets board's files an earlier build kept.</remarks>
@@ -147,102 +135,7 @@ public static class WeatherIcons
     {
         var icon = Parse(svg);
         Read[name] = icon;
-        _references.Clear();
         return icon;
-    }
-
-    // ---- telling which the taskbar shows -------------------------------------
-
-    /// <summary>Each icon drawn as the taskbar draws it, by size and the colour behind it.</summary>
-    private static readonly ConcurrentDictionary<(int Size, uint Ground), IReadOnlyList<(string Name, byte[] Pixels)>> _references = new();
-
-    /// <summary>
-    /// Which icon the taskbar's picture is: the closest of those read, drawn at its size over the
-    /// colour at its corner — or null when none is within <see cref="MatchWithin"/>, or none is read.
-    /// Draws with WPF, so call it on a thread WPF can draw on.
-    /// </summary>
-    public static string? Match(TaskbarPicture picture)
-    {
-        if (picture.Width != picture.Height || picture.Width < 8 || picture.Pixels.Length < picture.Width * picture.Height * 4)
-        {
-            return null;
-        }
-
-        var ground = Corner(picture);
-        var references = _references.GetOrAdd((picture.Width, ground), key => Draw(key.Size, key.Ground));
-        string? best = null;
-        var bestDistance = double.MaxValue;
-        foreach (var (name, pixels) in references)
-        {
-            var distance = Distance(picture.Pixels, pixels);
-            if (distance < bestDistance)
-            {
-                (best, bestDistance) = (name, distance);
-            }
-        }
-
-        return bestDistance <= MatchWithin ? best : null;
-    }
-
-    /// <summary>
-    /// How far apart two pictures of the same size are: the root of the mean squared difference of
-    /// their colours, over every pixel and the three channels, in levels of 255.
-    /// </summary>
-    public static double Distance(byte[] a, byte[] b)
-    {
-        var count = Math.Min(a.Length, b.Length) / 4;
-        if (count == 0)
-        {
-            return double.MaxValue;
-        }
-
-        double sum = 0;
-        for (var i = 0; i < count * 4; i += 4)
-        {
-            for (var channel = 0; channel < 3; channel++)
-            {
-                double d = a[i + channel] - b[i + channel];
-                sum += d * d;
-            }
-        }
-
-        return Math.Sqrt(sum / (count * 3));
-    }
-
-    /// <summary>The colour at the picture's corner, as BGR: the taskbar behind it.</summary>
-    private static uint Corner(TaskbarPicture picture) =>
-        (uint)(picture.Pixels[0] | (picture.Pixels[1] << 8) | (picture.Pixels[2] << 16));
-
-    /// <summary>Every icon read, drawn whole into <paramref name="size"/> pixels over the ground, as BGRA.</summary>
-    private static IReadOnlyList<(string Name, byte[] Pixels)> Draw(int size, uint ground)
-    {
-        var colour = Color.FromRgb((byte)(ground >> 16), (byte)(ground >> 8), (byte)ground);
-        var drawn = new List<(string, byte[])>();
-        foreach (var name in Names)
-        {
-            if (Get(name) is not { } icon)
-            {
-                continue;
-            }
-
-            var visual = new DrawingVisual();
-            using (var context = visual.RenderOpen())
-            {
-                context.DrawRectangle(new SolidColorBrush(colour), null, new Rect(0, 0, size, size));
-                var scale = size / Math.Max(icon.Box.Width, icon.Box.Height);
-                context.PushTransform(new MatrixTransform(scale, 0, 0, scale, -icon.Box.X * scale, -icon.Box.Y * scale));
-                context.DrawDrawing(icon.Drawing);
-                context.Pop();
-            }
-
-            var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(visual);
-            var pixels = new byte[size * size * 4];
-            bitmap.CopyPixels(pixels, size * 4, 0);
-            drawn.Add((name, pixels));
-        }
-
-        return drawn;
     }
 
     // ---- reading the files -----------------------------------------------------
@@ -505,6 +398,3 @@ public static class WeatherIcons
 
 /// <summary>One of Windows' weather icons, read: the drawing, and the box it is drawn in.</summary>
 public sealed record WeatherIcon(Drawing Drawing, Rect Box);
-
-/// <summary>The taskbar's weather picture as it is on the screen: square, its pixels as BGRA, row by row.</summary>
-public sealed record TaskbarPicture(int Width, int Height, byte[] Pixels);

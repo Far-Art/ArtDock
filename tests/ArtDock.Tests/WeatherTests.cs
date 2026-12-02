@@ -1,20 +1,18 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using ArtDock.Interop;
 using ArtDock.Services;
 
 namespace ArtDock.Tests;
 
 /// <summary>
-/// The weather item: a command pin, its picture and name kept up by the
-/// dock from what the taskbar's Widgets button shows (<see cref="TaskbarWeather"/>,
-/// <see cref="WeatherIcons"/>, <see cref="WeatherArt"/>).
+/// The weather item: a command pin, its picture and name kept up by the dock from Microsoft's
+/// weather (<see cref="MsnWeather"/>, <see cref="WeatherService"/>), drawn with Windows' own icons
+/// (<see cref="WeatherIcons"/>, <see cref="WeatherArt"/>).
 /// </summary>
 /// <remarks>
-/// Nothing here reads the real taskbar or fetches anything: the button's lines are written out
-/// below as UI Automation gave them, and the icons are pictures drawn for the test in the shape of
-/// Windows' own, not Windows' own.
+/// Nothing here asks the service or fetches anything: its answer is written out below in its shape,
+/// and the icons are pictures drawn for the test in the shape of Windows' own, not Windows' own.
 /// </remarks>
 public sealed class WeatherTests
 {
@@ -58,38 +56,69 @@ public sealed class WeatherTests
         Assert.Same(WeatherArt.For(WeatherService.Shown), icon);
     }
 
-    // ---- the taskbar's words -----------------------------------------------------
+    // ---- Microsoft's weather ------------------------------------------------------
+
+    /// <summary>The service's answer, cut to what is read, as it came for Beersheba on 2026-12-02.</summary>
+    private const string Msn = """
+        {"value":[{"responses":[{"weather":[{"current":{"cap":"Cloudy","daytime":"d","icon":5,
+        "symbol":"d4000","temp":15.6}}],"source":{"coordinates":{"lat":31.25,"lon":34.79}}}]}]}
+        """;
 
     [Fact]
-    public void TheTaskbarsLines_AreRead_InTheLanguageTheWidgetsUse()
+    public void TheAnswer_IsRead_WithWindowsIconForItsCode()
     {
-        // As UI Automation gave them on 2026-12-02: the button's group twice over, its lines in
-        // each, the conditions in Hebrew.
-        var reading = TaskbarWeather.Parse(["16°C", "מעונן", "16°C", "מעונן"]);
+        var reading = MsnWeather.Parse(Msn, fahrenheit: false);
 
-        Assert.Equal(new TaskbarReading(16, false, "מעונן"), reading);
+        Assert.Equal(new WeatherReading(16, false, "Cloudy", "CloudyV3"), reading);
+        Assert.Equal("16°C", reading?.DegreesWithUnit);
     }
 
     [Theory]
-    [InlineData("‎-3°C‎", -3, false)]
-    [InlineData("−3°", -3, null)]
-    [InlineData("72 °F", 72, true)]
-    public void ATemperature_IsReadThroughDirectionMarksAndMinusSigns(string line, int degrees, bool? fahrenheit)
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("""{"value":[]}""")]
+    [InlineData("""{"value":[{"responses":[{"weather":[{"current":{"cap":"Sunny"}}]}]}]}""")]
+    public void AnAnswerWithoutTheWeather_IsNoReading(string json)
     {
-        var reading = TaskbarWeather.Parse([line, "Sunny"]);
-
-        Assert.Equal(degrees, reading?.Temperature);
-        Assert.Equal(fahrenheit, reading?.Fahrenheit);
-        Assert.Equal("Sunny", reading?.Caption);
+        Assert.Null(MsnWeather.Parse(json, fahrenheit: false));
     }
 
     [Fact]
-    public void ATaskbarShowingNoWeather_IsNoReading()
+    public void AnUnknownCode_HasNoIcon_AndTheReadingStands()
     {
-        // Widgets showing a headline or a stock in its place.
-        Assert.Null(TaskbarWeather.Parse(["Markets up 2%", "S&P 500"]));
-        Assert.Null(TaskbarWeather.Parse([]));
-        Assert.Equal(new TaskbarReading(9, false, null), TaskbarWeather.Parse(["9°C"]));
+        var reading = MsnWeather.Parse(Msn.Replace("\"icon\":5", "\"icon\":999"), fahrenheit: true);
+
+        Assert.Equal(new WeatherReading(16, true, "Cloudy", null), reading);
+    }
+
+    [Fact]
+    public void EveryCode_NamesOneOfWindowsIcons()
+    {
+        foreach (var code in Enumerable.Range(0, 120))
+        {
+            if (MsnWeather.IconFor(code) is { } icon)
+            {
+                Assert.Contains(icon, WeatherIcons.Names);
+            }
+        }
+
+        Assert.Equal("SunnyDayV3", MsnWeather.IconFor(1));
+        Assert.Equal("ClearNightV3", MsnWeather.IconFor(28));
+        Assert.Null(MsnWeather.IconFor(0));
+    }
+
+    [Fact]
+    public void TheRequest_AsksInTheUnitAndTheLanguage_ForWhereverTheMachineIs()
+    {
+        var uri = MsnWeather.UriFor(fahrenheit: true, "he-IL").ToString();
+
+        Assert.StartsWith("https://api.msn.com/weatherfalcon/weather/overview?", uri);
+        Assert.Contains("units=F", uri);
+        Assert.Contains("locale=he-IL", uri);
+        Assert.DoesNotContain("lat=", uri);
+
+        var placed = MsnWeather.UriFor(fahrenheit: false, "en-US", (31.2309, 34.8201)).ToString();
+        Assert.Contains("&lat=31.231&lon=34.82&", placed);
     }
 
     // ---- what the item shows ---------------------------------------------------------
@@ -97,46 +126,27 @@ public sealed class WeatherTests
     private static readonly DateTime Noon = new(2026, 12, 2, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void TheTaskbarsWeather_IsShown_WithTheIconItsPictureIs()
+    public void ANewReading_IsShown()
     {
-        var shown = WeatherService.Next(default, new TaskbarReading(16, false, "מעונן"), "CloudyV3", Noon, Noon, fahrenheit: true);
+        var reading = new WeatherReading(16, false, "Cloudy", "CloudyV3");
 
-        Assert.Equal(new WeatherShown(new WeatherReading(16, false, "מעונן", "CloudyV3"), false), shown);
+        Assert.Equal(new WeatherShown(reading, false), WeatherService.Next(default, reading, Noon, Noon));
     }
 
     [Fact]
-    public void WhileThePictureCannotBeSeen_TheIconToldBefore_IsKept()
+    public void AfterAFailedAsk_TheLastReadingStaysAWhile_ThenTheItemSaysSo()
     {
         var before = new WeatherShown(new WeatherReading(16, false, "Cloudy", "CloudyV3"), false);
+        var stale = Noon + WeatherService.StaleAfter;
 
-        var shown = WeatherService.Next(before, new TaskbarReading(17, null, "Cloudy"), icon: null, Noon, Noon, fahrenheit: true);
-
-        Assert.Equal(new WeatherReading(17, false, "Cloudy", "CloudyV3"), shown.Reading);
+        Assert.Equal(before, WeatherService.Next(before, null, Noon, stale - TimeSpan.FromMinutes(1)));
+        Assert.Equal(new WeatherShown(null, true), WeatherService.Next(before, null, Noon, stale));
     }
 
     [Fact]
-    public void WithNoUnitOnTheTaskbar_WindowsRegionsIsTaken()
+    public void WithNoWeatherEverHad_TheItemSaysItIsNotAvailable()
     {
-        var shown = WeatherService.Next(default, new TaskbarReading(61, null, null), null, Noon, Noon, fahrenheit: true);
-
-        Assert.True(shown.Reading?.Fahrenheit);
-        Assert.Equal("61°F", shown.Reading?.DegreesWithUnit);
-    }
-
-    [Fact]
-    public void WithNoWeatherOnTheTaskbar_TheLastReadingStaysAWhile_ThenTheItemSaysSo()
-    {
-        var before = new WeatherShown(new WeatherReading(16, false, "Cloudy", "CloudyV3"), false);
-        var later = Noon + WeatherService.UnavailableAfter;
-
-        Assert.Equal(before, WeatherService.Next(before, null, null, Noon, later - TimeSpan.FromSeconds(1), false));
-        Assert.Equal(new WeatherShown(null, true), WeatherService.Next(before, null, null, Noon, later, false));
-    }
-
-    [Fact]
-    public void ATaskbarThatHasNeverShownTheWeather_SaysItIsNotAvailable()
-    {
-        Assert.Equal(new WeatherShown(null, true), WeatherService.Next(default, null, null, DateTime.MinValue, Noon, false));
+        Assert.Equal(new WeatherShown(null, true), WeatherService.Next(default, null, DateTime.MinValue, Noon));
     }
 
     // ---- the pictures --------------------------------------------------------------
@@ -221,23 +231,10 @@ public sealed class WeatherTests
         </svg>
         """;
 
-    /// <summary>A third, a green square, for the test that draws an icon on the item, apart from the matching.</summary>
+    /// <summary>A second, a green square, for the test that draws an icon on the item.</summary>
     private const string Square = """
         <svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M12 12H60V60H12Z" fill="#20C040"/>
-        </svg>
-        """;
-
-    /// <summary>A second, a blue cloud-shaped bar, so the two can be told apart.</summary>
-    private const string Cloud = """
-        <svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M8 40C8 30 16 24 26 26C30 18 46 16 52 28C62 28 66 36 64 44C62 52 56 54 50 54H18C12 54 8 48 8 40Z" fill="url(#paint0_linear)"/>
-        <defs>
-        <linearGradient id="paint0_linear" x1="8" y1="18" x2="64" y2="54" gradientUnits="userSpaceOnUse">
-        <stop stop-color="#E7F1FF"/>
-        <stop offset="1" stop-color="#5582D3"/>
-        </linearGradient>
-        </defs>
         </svg>
         """;
 
@@ -271,26 +268,6 @@ public sealed class WeatherTests
     }
 
     [Fact]
-    public void TheTaskbarsPicture_IsToldApart_AmongTheIconsRead()
-    {
-        WeatherIcons.Use("WindyV2", Sun);
-        WeatherIcons.Use("FogV2", Cloud);
-        var ground = Color.FromRgb(0xD4, 0xE0, 0xEE);
-
-        Assert.Equal("WindyV2", WeatherIcons.Match(Taskbar(Sun, ground)));
-        Assert.Equal("FogV2", WeatherIcons.Match(Taskbar(Cloud, ground)));
-
-        // Something that is neither — a headline's photo, say — is not taken for either.
-        var stranger = Taskbar(Sun, ground);
-        for (var i = 0; i < stranger.Pixels.Length; i += 4)
-        {
-            (stranger.Pixels[i], stranger.Pixels[i + 2]) = (stranger.Pixels[i + 2], (byte)(255 - stranger.Pixels[i]));
-        }
-
-        Assert.Null(WeatherIcons.Match(stranger));
-    }
-
-    [Fact]
     public void OnceAnIconIsRead_TheItemDrawsIt_AndBeforeThat_ItsOwnSky()
     {
         // A name of the test's own, which nothing else reads.
@@ -318,43 +295,6 @@ public sealed class WeatherTests
         Assert.Equal(
             "https://assets.msn.com/weathermapdata/1/static/weather/Icons/taskbar_v10/Condition_Card/SunnyDayV3.svg",
             WeatherIcons.UriFor("SunnyDayV3").ToString());
-    }
-
-    [Fact]
-    public void TheDistance_IsNoneForTheSamePicture_AndGrowsWithTheDifference()
-    {
-        byte[] a = [10, 20, 30, 255, 40, 50, 60, 255];
-        byte[] b = [13, 24, 30, 255, 40, 50, 60, 255];
-
-        Assert.Equal(0, WeatherIcons.Distance(a, a));
-        Assert.Equal(Math.Sqrt(25.0 / 6), WeatherIcons.Distance(a, b), 6);
-    }
-
-    /// <summary>An icon as the taskbar would show it: 24 pixels, over its colour, as BGRA.</summary>
-    private static TaskbarPicture Taskbar(string svg, Color ground)
-    {
-        byte[] pixels = [];
-        var thread = new Thread(() =>
-        {
-            var icon = WeatherIcons.Parse(svg)!;
-            var visual = new DrawingVisual();
-            using (var context = visual.RenderOpen())
-            {
-                context.DrawRectangle(new SolidColorBrush(ground), null, new Rect(0, 0, 24, 24));
-                context.PushTransform(new ScaleTransform(24 / icon.Box.Width, 24 / icon.Box.Height));
-                context.DrawDrawing(icon.Drawing);
-                context.Pop();
-            }
-
-            var bitmap = new RenderTargetBitmap(24, 24, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(visual);
-            pixels = new byte[24 * 24 * 4];
-            bitmap.CopyPixels(pixels, 24 * 4, 0);
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        return new TaskbarPicture(24, 24, pixels);
     }
 
     private static Color Pixel(ImageSource picture, int x, int y)
