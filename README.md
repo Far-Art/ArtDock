@@ -314,9 +314,9 @@ cover, are in [docs/downloads.md](docs/downloads.md).
 - **Drag and drop**: drop a file or a folder onto the bar to pin it where you dropped it —
   an application, a shortcut, or a document, which opens in whatever owns its type. **A drive
   is a drive, not a folder**: named as Explorer names it, *Local Disk (C:)*, with its own icon,
-  and a bar under it showing how full it is, as This PC shows — in the accent colour, red past
+  its letter on the icon's top right corner, and a bar under it showing how full it is, as This PC shows — in the accent colour, red past
   90 %, read again every half a minute (`Interop/DriveSpace`); the item editor's *Show how full
-  the drive is* turns it off for that drive. **Places
+  the drive is* turns it off for that drive, and *Show the drive letter* the letter. **Places
   with no file behind them drop too**: This PC, the Recycle Bin or Control Panel dragged off
   the desktop or Explorer's navigation pane becomes exactly the pin the Add menu makes for
   it, and any other place there — Network, Home, Gallery — is pinned by its shell name. **So

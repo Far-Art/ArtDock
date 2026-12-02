@@ -961,7 +961,7 @@ public sealed partial class SettingsWindow
             editor.PreviewChanged += (_, _) =>
             {
                 ItemLabelPreviewed?.Invoke(this, editor.EditedLabel);
-                ItemLookPreviewed?.Invoke(this, (selected.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark, editor.PreviewedHideDriveSpace));
+                ItemLookPreviewed?.Invoke(this, (selected.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark, editor.PreviewedHideDriveSpace, editor.PreviewedHideDriveLetter));
             };
         }
 
@@ -998,6 +998,7 @@ public sealed partial class SettingsWindow
             IconPath = editor.EditedIconPath,
             UseIconNotThumbnail = editor.EditedUseIconNotThumbnail,
             HideDriveSpace = editor.EditedHideDriveSpace,
+            HideDriveLetter = editor.EditedHideDriveLetter,
             FileType = editor.EditedFileType,
             FolderColor = editor.EditedFolderColor,
             FolderSymbol = editor.EditedFolderSymbol,
@@ -2265,5 +2266,5 @@ public sealed partial class SettingsWindow
     private static string ContentsKey(PinnedAppSetting group) =>
         string.Join("\u001e", (group.Items ?? []).Select(item => string.Join(
             "\u001f", item.Id, item.Label, item.TargetPath, item.Aumid, item.IconPath, item.FolderColor,
-            item.FolderSymbol, item.FolderText, item.FolderSymbolTone, item.UseIconNotThumbnail, item.HideDriveSpace, item.FileType, item.RunAsAdministrator)));
+            item.FolderSymbol, item.FolderText, item.FolderSymbolTone, item.UseIconNotThumbnail, item.HideDriveSpace, item.HideDriveLetter, item.FileType, item.RunAsAdministrator)));
 }

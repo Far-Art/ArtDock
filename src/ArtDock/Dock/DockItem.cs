@@ -137,6 +137,9 @@ public sealed class DockItem
     /// </summary>
     public bool HideDriveSpace { get; set; }
 
+    /// <summary>For a drive: leave out its letter on the icon, as chosen in the item editor. Settable, as <see cref="HideDriveSpace"/> is.</summary>
+    public bool HideDriveLetter { get; set; }
+
     /// <summary>
     /// The program this pin's launcher starts — <c>Battle.net.exe</c> for
     /// <c>Battle.net Launcher.exe</c> beside it — which is what runs under the pin, or null.

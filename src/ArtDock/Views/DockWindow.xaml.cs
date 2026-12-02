@@ -1362,6 +1362,7 @@ public sealed partial class DockWindow : Window
             pin.IconPath,
             pin.UseIconNotThumbnail ? "icon" : null,
             pin.HideDriveSpace ? "nodrivebar" : null,
+            pin.HideDriveLetter ? "nodriveletter" : null,
             pin.FileType,
             pin.FolderColor,
             pin.FolderSymbol,
@@ -2434,32 +2435,33 @@ public sealed partial class DockWindow : Window
     /// What items' looks were before the item editor's boxes were clicked, by id, to be put back
     /// when it closes without saving.
     /// </summary>
-    private readonly Dictionary<string, (bool UseIcon, FileTypeMark? Mark, bool HideDrive)> _looksBeforePreview = [];
+    private readonly Dictionary<string, (bool UseIcon, FileTypeMark? Mark, bool HideDrive, bool HideLetter)> _looksBeforePreview = [];
 
     /// <summary>
     /// Shows an item as the item editor has it — by its icon or its thumbnail, its file type as
-    /// chosen, a drive with or without its bar — as its boxes are clicked; a null
-    /// <paramref name="useIcon"/> or <paramref name="hideDrive"/> leaves that as saved, and a null
-    /// <paramref name="mark"/> is the item's own.
+    /// chosen, a drive with or without its bar and its letter — as its boxes are clicked; a null
+    /// <paramref name="useIcon"/>, <paramref name="hideDrive"/> or <paramref name="hideLetter"/>
+    /// leaves that as saved, and a null <paramref name="mark"/> is the item's own.
     /// </summary>
     /// <remarks>
     /// On the item itself, in place, as the Recycle Bin is redrawn: a save rebuilds the items
     /// anyway, and nothing else about the dock changes meanwhile. A thumbnail not yet made comes
     /// when it is, as one does for an item added.
     /// </remarks>
-    public void PreviewItemLook(string id, bool? useIcon, FileTypeMark? mark, bool? hideDrive)
+    public void PreviewItemLook(string id, bool? useIcon, FileTypeMark? mark, bool? hideDrive, bool? hideLetter)
     {
         foreach (var pin in _pins.Where(pin => pin.Id == id && !pin.IsGroup))
         {
             if (!_looksBeforePreview.TryGetValue(id, out var saved))
             {
-                saved = (pin.UseIconNotThumbnail, pin.FileTypeMark, pin.HideDriveSpace);
+                saved = (pin.UseIconNotThumbnail, pin.FileTypeMark, pin.HideDriveSpace, pin.HideDriveLetter);
                 _looksBeforePreview[id] = saved;
             }
 
             pin.UseIconNotThumbnail = useIcon ?? saved.UseIcon;
             pin.FileTypeMark = mark;
             pin.HideDriveSpace = hideDrive ?? saved.HideDrive;
+            pin.HideDriveLetter = hideLetter ?? saved.HideLetter;
             pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
             _dock.RefreshIcon(pin);
             _dock.RefreshDrives();
@@ -2479,6 +2481,7 @@ public sealed partial class DockWindow : Window
             pin.UseIconNotThumbnail = saved.UseIcon;
             pin.FileTypeMark = saved.Mark;
             pin.HideDriveSpace = saved.HideDrive;
+            pin.HideDriveLetter = saved.HideLetter;
             pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
             _dock.RefreshIcon(pin);
             _dock.RefreshDrives();
@@ -2637,7 +2640,7 @@ public sealed partial class DockWindow : Window
             if (GroupHolding(item) is null)
             {
                 _dock.PreviewLabel(editor.EditedLabel);
-                PreviewItemLook(item.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark, editor.PreviewedHideDriveSpace);
+                PreviewItemLook(item.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark, editor.PreviewedHideDriveSpace, editor.PreviewedHideDriveLetter);
             }
         };
 
@@ -2681,6 +2684,7 @@ public sealed partial class DockWindow : Window
         pin.IconPath = editor.EditedIconPath;
         pin.UseIconNotThumbnail = editor.EditedUseIconNotThumbnail;
         pin.HideDriveSpace = editor.EditedHideDriveSpace;
+        pin.HideDriveLetter = editor.EditedHideDriveLetter;
         pin.FileType = editor.EditedFileType;
         pin.FolderColor = editor.EditedFolderColor;
         pin.FolderSymbol = editor.EditedFolderSymbol;

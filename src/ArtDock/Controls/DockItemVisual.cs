@@ -657,6 +657,21 @@ public sealed class DockItemVisual : FrameworkElement
                 DrawDriveBar(drawingContext);
             }
 
+            if (_letterShown > 0 && Item.DriveRoot is { Length: > 0 } root)
+            {
+                var letterShown = Smooth(_letterShown);
+                if (letterShown < 1)
+                {
+                    drawingContext.PushOpacity(letterShown);
+                }
+
+                DrawDriveLetter(drawingContext, root[..1]);
+                if (letterShown < 1)
+                {
+                    drawingContext.Pop();
+                }
+            }
+
             // Giving way to the bin, which goes in the same corner: faded out as it fades in.
             var typeShown = 1 - Math.Clamp(RemoveBadge, 0, 1);
             if (typeShown > 0 && typeShown < 1)
@@ -972,9 +987,15 @@ public sealed class DockItemVisual : FrameworkElement
 
     private double DriveLowTarget => _driveTo >= DriveSpace.LowSpaceShare ? 1 : 0;
 
-    /// <summary>True while the drive's bar is still fading, filling or changing colour.</summary>
+    /// <summary>How far the drive's letter is shown, 0 to 1, before easing.</summary>
+    private double _letterShown;
+
+    private double LetterShownTarget => Item.DriveRoot is null || Item.HideDriveLetter || IsGhost ? 0 : 1;
+
+    /// <summary>True while the drive's bar is still fading, filling or changing colour, or its letter fading.</summary>
     public bool IsDriveMoving =>
-        _driveShown != DriveShownTarget || _driveStep < 1 || _driveLow != DriveLowTarget;
+        _driveShown != DriveShownTarget || _driveStep < 1 || _driveLow != DriveLowTarget
+        || _letterShown != LetterShownTarget;
 
     /// <summary>
     /// Sets the drive's bar on its way to the item's reading (<see cref="DockItem.DriveUsed"/>):
@@ -995,6 +1016,7 @@ public sealed class DockItemVisual : FrameworkElement
         if (instant)
         {
             _driveShown = DriveShownTarget;
+            _letterShown = LetterShownTarget;
             _driveLow = DriveLowTarget;
             _driveStep = 1;
             _driveFill = Math.Max(0, _driveTo);
@@ -1023,6 +1045,11 @@ public sealed class DockItemVisual : FrameworkElement
         _driveShown = shown > _driveShown
             ? Math.Min(shown, _driveShown + (deltaMs / DriveFadeInMs))
             : Math.Max(shown, _driveShown - (deltaMs / DriveFadeOutMs));
+
+        var letter = LetterShownTarget;
+        _letterShown = letter > _letterShown
+            ? Math.Min(letter, _letterShown + (deltaMs / DriveFadeInMs))
+            : Math.Max(letter, _letterShown - (deltaMs / DriveFadeOutMs));
 
         _driveStep = Math.Min(1, _driveStep + (deltaMs / DriveFillMs));
         _driveFill = _driveFrom + ((_driveTo - _driveFrom) * Smooth(_driveStep));
@@ -1087,6 +1114,43 @@ public sealed class DockItemVisual : FrameworkElement
             drawingContext.Pop();
         }
     }
+
+    /// <summary>
+    /// Draws the drive's letter on its item — "C" — in the corner nothing else uses, the top right:
+    /// the number badge has the top left, the type and the bin the bottom right.
+    /// </summary>
+    /// <remarks>Drawn as the file-type label is, a dark pill ringed in half-white, so the two read as one family.</remarks>
+    private void DrawDriveLetter(DrawingContext drawingContext, string letter)
+    {
+        var inset = RestingSize * IconInset;
+        var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
+        var height = square.Height * DriveLetterHeight;
+
+        var text = new FormattedText(
+            letter,
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            BadgeTypeface,
+            height * 0.64,
+            Brushes.White,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+        var width = Math.Max(height, text.Width + (height * 0.6));
+        var pill = new Rect(square.Right - width, square.Y, width, height);
+
+        var rim = new Pen(BadgeRimBrush, Math.Max(0.75, height * 0.06));
+        rim.Freeze();
+        drawingContext.DrawRoundedRectangle(TypeLabelFill, rim, pill, height / 2, height / 2);
+
+        // Centred by its ink, as the type label's letters are.
+        var bounds = text.BuildGeometry(default).Bounds;
+        drawingContext.DrawText(
+            text,
+            new Point(pill.X + ((pill.Width - bounds.Width) / 2) - bounds.X, pill.Y + ((pill.Height - bounds.Height) / 2) - bounds.Y));
+    }
+
+    /// <summary>The drive letter's pill's height, as a share of the item's square — the file-type label's.</summary>
+    public const double DriveLetterHeight = TypeLabelHeight;
 
     /// <summary>A nearly full drive's fill: Windows 11's critical red, from its lighter shade down.</summary>
     private static readonly Brush DriveLowFill = FrozenBrush(new LinearGradientBrush(

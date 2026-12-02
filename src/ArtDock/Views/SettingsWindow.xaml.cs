@@ -153,7 +153,7 @@ public sealed partial class SettingsWindow : Window
     /// its file type as chosen — as the item editor's boxes are clicked: a null thumbnail choice
     /// for a box not offered, a null mark for the item's own.
     /// </summary>
-    public event EventHandler<(string Id, bool? UseIcon, Dock.FileTypeMark? Mark, bool? HideDriveSpace)>? ItemLookPreviewed;
+    public event EventHandler<(string Id, bool? UseIcon, Dock.FileTypeMark? Mark, bool? HideDriveSpace, bool? HideDriveLetter)>? ItemLookPreviewed;
 
     /// <summary>Raised with an item's id when the item editor closes, for the dock to show the item as it is saved.</summary>
     public event EventHandler<string>? ItemLookPreviewEnded;

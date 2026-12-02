@@ -148,19 +148,47 @@ public class DriveItemTests
         Assert.True(visual.IsDriveMoving);
     });
 
-    /// <summary>Kept with the pin, carried by a copy, and left out of the file while off.</summary>
+    /// <summary>Turned off in the item editor, the letter fades out, and back in when turned on.</summary>
     [Fact]
-    public void TheChoice_IsKeptWithThePin()
+    public void TheLetter_LeavesWhenTurnedOff() => OnStaThread(() =>
     {
-        var hidden = new PinnedAppSetting { Id = "c", Label = "C", TargetPath = SystemRoot, HideDriveSpace = true };
+        var item = new DockItem { Id = "c", Label = "C", DriveRoot = @"C:\" };
+        var visual = new DockItemVisual(item, 64);
+        Assert.False(visual.IsDriveMoving);
+
+        item.HideDriveLetter = true;
+        visual.SyncDrive(instant: false);
+        Assert.True(visual.IsDriveMoving);
+        Assert.True(visual.AdvanceDrive(16, instant: false));
+        while (visual.AdvanceDrive(16, instant: false))
+        {
+        }
+
+        item.HideDriveLetter = false;
+        visual.SyncDrive(instant: false);
+        Assert.True(visual.IsDriveMoving);
+    });
+
+    /// <summary>Both choices kept with the pin, carried by a copy, and left out of the file while off.</summary>
+    [Fact]
+    public void TheChoices_AreKeptWithThePin()
+    {
+        var hidden = new PinnedAppSetting
+        {
+            Id = "c", Label = "C", TargetPath = SystemRoot, HideDriveSpace = true, HideDriveLetter = true
+        };
         Assert.True(hidden.Clone().HideDriveSpace);
+        Assert.True(hidden.Clone().HideDriveLetter);
         Assert.True(PinnedAppsService.ToDockItem(hidden).HideDriveSpace);
+        Assert.True(PinnedAppsService.ToDockItem(hidden).HideDriveLetter);
 
         var shown = System.Text.Json.JsonSerializer.Serialize(new PinnedAppSetting { Id = "c", Label = "C", TargetPath = SystemRoot });
         Assert.DoesNotContain(nameof(PinnedAppSetting.HideDriveSpace), shown);
+        Assert.DoesNotContain(nameof(PinnedAppSetting.HideDriveLetter), shown);
 
-        var written = System.Text.Json.JsonSerializer.Serialize(hidden);
-        Assert.True(System.Text.Json.JsonSerializer.Deserialize<PinnedAppSetting>(written)!.HideDriveSpace);
+        var read = System.Text.Json.JsonSerializer.Deserialize<PinnedAppSetting>(System.Text.Json.JsonSerializer.Serialize(hidden))!;
+        Assert.True(read.HideDriveSpace);
+        Assert.True(read.HideDriveLetter);
     }
 
     /// <summary>A drive read draws a bar at the foot of its icon; one not read draws none.</summary>
@@ -194,6 +222,28 @@ public class DriveItemTests
 
         Assert.Equal(0, AlphaAt(Render(null), x, y));
         Assert.True(AlphaAt(Render(0.5), x, y) > 200);
+
+        // The letter's pill, in the top right corner of the icon's square, read or not.
+        var corner = (int)(size - inset - 3);
+        Assert.True(AlphaAt(Render(null), corner, (int)(inset + (size * DockItemVisual.DriveLetterHeight / 4))) > 200);
+    });
+
+    /// <summary>Only a drive carries a letter: the top right corner of anything else's icon stays as the icon has it.</summary>
+    [Fact]
+    public void OnlyADrive_CarriesALetter() => OnStaThread(() =>
+    {
+        const int size = 64;
+        var item = new DockItem { Id = "w", Label = "W", Icon = BlankIcon() };
+        var visual = new DockItemVisual(item, size);
+        visual.Measure(new Size(size, size));
+        visual.Arrange(new Rect(0, 0, size, size));
+        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+
+        var inset = size * DockItemVisual.IconInset;
+        var pixel = new byte[4];
+        bitmap.CopyPixels(new Int32Rect((int)(size - inset - 3), (int)(inset + 3), 1, 1), pixel, 4, 0);
+        Assert.Equal(0, pixel[3]);
     });
 
     private static ImageSource BlankIcon()

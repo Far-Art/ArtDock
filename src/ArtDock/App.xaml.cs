@@ -502,7 +502,7 @@ public partial class App : Application
         _settingsWindow.ItemSelected += (_, id) => _dockWindow?.PreviewItem(id);
 
         _settingsWindow.ItemLabelPreviewed += (_, label) => _dockWindow?.PreviewItemLabel(label);
-        _settingsWindow.ItemLookPreviewed += (_, preview) => _dockWindow?.PreviewItemLook(preview.Id, preview.UseIcon, preview.Mark, preview.HideDriveSpace);
+        _settingsWindow.ItemLookPreviewed += (_, preview) => _dockWindow?.PreviewItemLook(preview.Id, preview.UseIcon, preview.Mark, preview.HideDriveSpace, preview.HideDriveLetter);
         _settingsWindow.ItemLookPreviewEnded += (_, id) => _dockWindow?.EndItemLookPreview(id);
 
         // While a box on the Hotkeys page records, the dock lets its hotkeys go, or pressing

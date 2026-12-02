@@ -94,6 +94,7 @@ public sealed partial class EditPinWindow : Window
         TargetBox.Text = item.TargetPath ?? item.Aumid ?? string.Empty;
         UseIconBox.IsChecked = item.UseIconNotThumbnail;
         ShowDriveSpaceBox.IsChecked = !item.HideDriveSpace;
+        ShowDriveLetterBox.IsChecked = !item.HideDriveLetter;
         _fileTypeChosen = item.FileTypeMark;
         foreach (var mark in Enum.GetValues<FileTypeMark>())
         {
@@ -166,6 +167,8 @@ public sealed partial class EditPinWindow : Window
         UseIconBox.Unchecked += (_, _) => { RefreshIcon(); RaisePreview(); };
         ShowDriveSpaceBox.Checked += (_, _) => RaisePreview();
         ShowDriveSpaceBox.Unchecked += (_, _) => RaisePreview();
+        ShowDriveLetterBox.Checked += (_, _) => RaisePreview();
+        ShowDriveLetterBox.Unchecked += (_, _) => RaisePreview();
 
         // Shown on the dock as it is chosen, as a name is as it is typed. Chosen only by a hand:
         // the list showing the item's own as its thumbnail comes and goes is not a choice.
@@ -273,6 +276,12 @@ public sealed partial class EditPinWindow : Window
 
     /// <summary>Whether the dock should leave out the drive's bar while the dialog is open: as the box is, or null while it is not offered.</summary>
     public bool? PreviewedHideDriveSpace => OpensDrive ? ShowDriveSpaceBox.IsChecked != true : null;
+
+    /// <summary>Whether a drive leaves out its letter on the icon, kept as <see cref="EditedHideDriveSpace"/> is.</summary>
+    public bool EditedHideDriveLetter => ShowDriveLetterBox.IsChecked != true && OpensDrive;
+
+    /// <summary>Whether the dock should leave out the drive's letter while the dialog is open: as the box is, or null while it is not offered.</summary>
+    public bool? PreviewedHideDriveLetter => OpensDrive ? ShowDriveLetterBox.IsChecked != true : null;
 
     /// <summary>Whether what the item opens, as it stands, is a whole drive, or a shortcut to one.</summary>
     private bool OpensDrive =>
@@ -744,7 +753,9 @@ public sealed partial class EditPinWindow : Window
         UseIconBox.IsEnabled = _iconPath is not { Length: > 0 };
 
         // Offered for a drive only.
-        ShowDriveSpaceBox.Visibility = OpensDrive ? Visibility.Visible : Visibility.Collapsed;
+        var drive = OpensDrive ? Visibility.Visible : Visibility.Collapsed;
+        ShowDriveSpaceBox.Visibility = drive;
+        ShowDriveLetterBox.Visibility = drive;
 
         // Offered for a file the dock would show the type of — the preview, asked as the dock
         // asks and with nothing chosen, has just said how: the type's icon on a thumbnail, the

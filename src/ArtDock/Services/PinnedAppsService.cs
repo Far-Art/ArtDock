@@ -389,6 +389,7 @@ public sealed class PinnedAppsService
             ExplorerFolder = explorerFolder,
             DriveRoot = drive,
             HideDriveSpace = app.HideDriveSpace,
+            HideDriveLetter = app.HideDriveLetter,
             LaunchedProgram = LaunchedProgram(app.TargetPath, linkTarget),
             AppId = ShortcutAppId(app.TargetPath),
             Document = explorerFolder is null && !app.IsSeparator ? DocumentTarget(app.TargetPath, linkTarget) : null,
