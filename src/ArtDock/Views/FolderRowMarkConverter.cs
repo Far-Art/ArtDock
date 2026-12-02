@@ -70,14 +70,21 @@ public sealed class FolderRowMarkConverter : IValueConverter
     {
         // A group of the dock's own is marked too, with a mark of its own (GroupGlyph): it holds
         // icons, as a folder holds files.
-        if (pin.IsGroup || pin.FolderColor is { Length: > 0 })
+        if (pin.IsGroup)
         {
             return true;
         }
 
-        if (pin.Aumid is { Length: > 0 } || pin.TargetPath is not { Length: > 0 } target)
+        // A drive is a drive, whatever was once drawn for it.
+        if (pin.Aumid is { Length: > 0 } || pin.TargetPath is not { Length: > 0 } target
+            || DriveSpace.RootOf(target) is not null)
         {
             return false;
+        }
+
+        if (pin.FolderColor is { Length: > 0 })
+        {
+            return true;
         }
 
         lock (Folders)

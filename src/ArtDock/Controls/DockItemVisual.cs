@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using ArtDock.Dock;
+using ArtDock.Interop;
 using ArtDock.Services;
 
 namespace ArtDock.Controls;
@@ -111,6 +112,7 @@ public sealed class DockItemVisual : FrameworkElement
         IsGhost = isGhost;
         RestingSize = restingSize;
         Pill = WantsPill ? 1 : 0;
+        SyncDrive(instant: true);
 
         if (isGhost)
         {
@@ -355,6 +357,7 @@ public sealed class DockItemVisual : FrameworkElement
         }
 
         Item = item;
+        SyncDrive(instant: false);
         InvalidateVisual();
     }
 
@@ -649,6 +652,11 @@ public sealed class DockItemVisual : FrameworkElement
                 drawingContext.DrawImage(Shown(icon), drawn);
             }
 
+            if (_driveShown > 0)
+            {
+                DrawDriveBar(drawingContext);
+            }
+
             // Giving way to the bin, which goes in the same corner: faded out as it fades in.
             var typeShown = 1 - Math.Clamp(RemoveBadge, 0, 1);
             if (typeShown > 0 && typeShown < 1)
@@ -931,6 +939,158 @@ public sealed class DockItemVisual : FrameworkElement
 
     /// <summary>The file-type label's fill: a dark grey, nearly solid.</summary>
     private static readonly Brush TypeLabelFill = Frozen(Color.FromArgb(0xEB, 0x3A, 0x3F, 0x45));
+
+    /// <summary>The drive's bar's width and height, as shares of the item's square.</summary>
+    public const double DriveBarWidth = 0.8;
+
+    public const double DriveBarHeight = 0.13;
+
+    /// <summary>How long the drive's bar takes to fade in and out, and to fill to a new reading.</summary>
+    private const double DriveFadeInMs = 120;
+
+    private const double DriveFadeOutMs = 160;
+
+    private const double DriveFillMs = 160;
+
+    /// <summary>How far the drive's bar is shown, 0 to 1, before easing.</summary>
+    private double _driveShown;
+
+    /// <summary>How full the bar is drawn, and the reading it is easing from and to.</summary>
+    private double _driveFill;
+
+    private double _driveFrom;
+
+    private double _driveTo = -1;
+
+    /// <summary>How far along its ease the fill is, 0 to 1.</summary>
+    private double _driveStep = 1;
+
+    /// <summary>How red the fill is drawn, 0 to 1: a drive nearly full (<see cref="DriveSpace.LowSpaceShare"/>).</summary>
+    private double _driveLow;
+
+    private double DriveShownTarget => Item.DriveUsed is null || Item.HideDriveSpace || IsGhost ? 0 : 1;
+
+    private double DriveLowTarget => _driveTo >= DriveSpace.LowSpaceShare ? 1 : 0;
+
+    /// <summary>True while the drive's bar is still fading, filling or changing colour.</summary>
+    public bool IsDriveMoving =>
+        _driveShown != DriveShownTarget || _driveStep < 1 || _driveLow != DriveLowTarget;
+
+    /// <summary>
+    /// Sets the drive's bar on its way to the item's reading (<see cref="DockItem.DriveUsed"/>):
+    /// fading in or out, filling from what it shows to what was read — or there at once.
+    /// </summary>
+    public void SyncDrive(bool instant)
+    {
+        if (Item.DriveUsed is { } used && Math.Abs(used - _driveTo) > 0.0005)
+        {
+            // A bar not yet shown comes in at the reading, rather than filling up from nothing.
+            var fills = !instant && _driveShown > 0;
+            _driveFrom = fills ? _driveFill : used;
+            _driveTo = used;
+            _driveStep = fills ? 0 : 1;
+            _driveFill = fills ? _driveFill : used;
+        }
+
+        if (instant)
+        {
+            _driveShown = DriveShownTarget;
+            _driveLow = DriveLowTarget;
+            _driveStep = 1;
+            _driveFill = Math.Max(0, _driveTo);
+        }
+
+        InvalidateVisual();
+    }
+
+    /// <summary>One frame of the drive's bar's fade, fill and colour.</summary>
+    /// <param name="instant">With motion reduced: there at once.</param>
+    /// <returns>Whether it is still moving.</returns>
+    public bool AdvanceDrive(double deltaMs, bool instant)
+    {
+        if (!IsDriveMoving)
+        {
+            return false;
+        }
+
+        if (instant)
+        {
+            SyncDrive(instant: true);
+            return false;
+        }
+
+        var shown = DriveShownTarget;
+        _driveShown = shown > _driveShown
+            ? Math.Min(shown, _driveShown + (deltaMs / DriveFadeInMs))
+            : Math.Max(shown, _driveShown - (deltaMs / DriveFadeOutMs));
+
+        _driveStep = Math.Min(1, _driveStep + (deltaMs / DriveFillMs));
+        _driveFill = _driveFrom + ((_driveTo - _driveFrom) * Smooth(_driveStep));
+
+        var low = DriveLowTarget;
+        _driveLow = low > _driveLow
+            ? Math.Min(low, _driveLow + (deltaMs / DriveFillMs))
+            : Math.Max(low, _driveLow - (deltaMs / DriveFillMs));
+
+        InvalidateVisual();
+        return IsDriveMoving;
+    }
+
+    private static double Smooth(double t) => t * t * (3 - (2 * t));
+
+    /// <summary>
+    /// Draws how full the drive is (<see cref="DockItem.DriveUsed"/>), as Explorer's This PC does:
+    /// a bar across the bottom of the icon, filled in the accent colour, and in red once the drive
+    /// is nearly full.
+    /// </summary>
+    /// <remarks>
+    /// In the icon's own frame, so the wave magnifies it with the icon; a dark track ringed in
+    /// half-white, as the badges are, so it reads on a light icon and a dark bar alike.
+    /// </remarks>
+    private void DrawDriveBar(DrawingContext drawingContext)
+    {
+        var inset = RestingSize * IconInset;
+        var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
+        var height = square.Height * DriveBarHeight;
+        var width = square.Width * DriveBarWidth;
+        var track = new Rect(square.X + ((square.Width - width) / 2), square.Bottom - height, width, height);
+
+        var shown = Smooth(_driveShown);
+        if (shown < 1)
+        {
+            drawingContext.PushOpacity(shown);
+        }
+
+        var rimWidth = Math.Max(0.75, height * 0.12);
+        var rim = new Pen(BadgeRimBrush, rimWidth);
+        rim.Freeze();
+        drawingContext.DrawRoundedRectangle(TypeLabelFill, rim, track, height / 2, height / 2);
+
+        var inner = Rect.Inflate(track, -rimWidth, -rimWidth);
+        if (inner is { Width: > 0, Height: > 0 } && _driveFill > 0)
+        {
+            drawingContext.PushClip(new RectangleGeometry(new Rect(inner.X, inner.Y, inner.Width * Math.Clamp(_driveFill, 0, 1), inner.Height)));
+            var radius = inner.Height / 2;
+            drawingContext.DrawRoundedRectangle(BadgeColours().Fill, pen: null, inner, radius, radius);
+            if (_driveLow > 0)
+            {
+                drawingContext.PushOpacity(Smooth(_driveLow));
+                drawingContext.DrawRoundedRectangle(DriveLowFill, pen: null, inner, radius, radius);
+                drawingContext.Pop();
+            }
+
+            drawingContext.Pop();
+        }
+
+        if (shown < 1)
+        {
+            drawingContext.Pop();
+        }
+    }
+
+    /// <summary>A nearly full drive's fill: Windows 11's critical red, from its lighter shade down.</summary>
+    private static readonly Brush DriveLowFill = FrozenBrush(new LinearGradientBrush(
+        Color.FromRgb(0xE8, 0x11, 0x23), Color.FromRgb(0xC4, 0x2B, 0x1C), 90));
 
     /// <summary>A group's picture part of the way to its open look, the one fading as the other comes.</summary>
     private void DrawOpening(DrawingContext drawingContext, ImageSource icon, Rect drawn)

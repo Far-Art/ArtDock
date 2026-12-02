@@ -148,6 +148,13 @@
                                 Content="{DynamicResource EditItem.UseIconNotThumbnail}"
                                 Visibility="Collapsed" />
 
+                            <!-- Only for a drive. -->
+                            <CheckBox
+                                x:Name="ShowDriveSpaceBox"
+                                Margin="0,12,0,0"
+                                Content="{DynamicResource EditItem.ShowDriveSpace}"
+                                Visibility="Collapsed" />
+
                             <!-- Only for a file the dock shows the type of. -->
                             <Grid x:Name="FileTypeRow" Margin="0,12,0,0" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>

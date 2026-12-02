@@ -31,10 +31,12 @@ public static class ShellNames
     /// and the user folder by their <c>shell:</c> names, which no <c>Directory.Exists</c> will
     /// recognise. The shell counts more as folders than a folder on disk, though: This PC and
     /// the Recycle Bin are folders with nothing on disk behind them, and a <c>.zip</c> is a
-    /// file it lets you browse — both ruled out by the other two attributes.
+    /// file it lets you browse — both ruled out by the other two attributes. A drive is not one
+    /// either: it keeps its own icon and shows how full it is (<see cref="DriveSpace"/>).
     /// </remarks>
     public static bool IsFileSystemFolder(string? parsingName) =>
-        Attributes(parsingName, SfgaoFolder | SfgaoFileSystem | SfgaoStream)
+        DriveSpace.RootOf(parsingName) is null
+        && Attributes(parsingName, SfgaoFolder | SfgaoFileSystem | SfgaoStream)
             == (SfgaoFolder | SfgaoFileSystem);
 
     /// <summary>

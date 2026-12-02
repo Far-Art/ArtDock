@@ -189,8 +189,8 @@ public sealed class PinnedAppsService
     }
 
     /// <summary>
-    /// What to call a pin: a folder's own name, an application's description, and for
-    /// anything else the file's name.
+    /// What to call a pin: a drive as Explorer names it, a folder's own name, an application's
+    /// description, and for anything else the file's name.
     /// </summary>
     /// <remarks>
     /// The version resource is asked of executables only. A document has none, so reading it
@@ -199,6 +199,12 @@ public sealed class PinnedAppsService
     /// </remarks>
     private static string LabelFor(string path, bool isDirectory, string? fallbackLabel)
     {
+        // "Local Disk (C:)", not "C:\".
+        if (DriveSpace.RootOf(path) is { } drive)
+        {
+            return ShellNames.DisplayName(drive) ?? drive;
+        }
+
         if (isDirectory)
         {
             return new DirectoryInfo(path).Name;
@@ -355,6 +361,10 @@ public sealed class PinnedAppsService
 
         var linkTarget = ResolveLinkTarget(app.TargetPath);
         var explorerFolder = ExplorerFolder(app.TargetPath, linkTarget);
+
+        // A drive keeps its own icon, whatever folder was once drawn for it.
+        var drive = app.IsSeparator ? null : DriveSpace.RootOf(linkTarget ?? app.TargetPath);
+        var drawsFolder = drive is null;
         return new DockItem
         {
             Id = id,
@@ -366,10 +376,10 @@ public sealed class PinnedAppsService
             IconPath = app.IconPath,
             UseIconNotThumbnail = app.UseIconNotThumbnail,
             FileTypeMark = FileTypeMarks.Parse(app.FileType),
-            FolderColor = app.FolderColor,
-            FolderSymbol = app.FolderSymbol,
-            FolderText = app.FolderText,
-            FolderSymbolTone = app.FolderSymbolTone,
+            FolderColor = drawsFolder ? app.FolderColor : null,
+            FolderSymbol = drawsFolder ? app.FolderSymbol : null,
+            FolderText = drawsFolder ? app.FolderText : null,
+            FolderSymbolTone = drawsFolder ? app.FolderSymbolTone : null,
             RunAsAdministrator = app.RunAsAdministrator,
             CanRunAsAdministrator = !app.IsSeparator
                 && (app.Aumid is { Length: > 0 } aumid
@@ -377,6 +387,8 @@ public sealed class PinnedAppsService
                     : CanRunAsAdministrator(app.TargetPath, linkTarget)),
             LinkTarget = linkTarget,
             ExplorerFolder = explorerFolder,
+            DriveRoot = drive,
+            HideDriveSpace = app.HideDriveSpace,
             LaunchedProgram = LaunchedProgram(app.TargetPath, linkTarget),
             AppId = ShortcutAppId(app.TargetPath),
             Document = explorerFolder is null && !app.IsSeparator ? DocumentTarget(app.TargetPath, linkTarget) : null,
@@ -1117,7 +1129,7 @@ public sealed class PinnedAppsService
         var isFolder = false;
         if (iconSet.MatchesFolders && item.TargetPath is { Length: > 0 } target)
         {
-            isFolder = Directory.Exists(target);
+            isFolder = DriveSpace.RootOf(target) is null && Directory.Exists(target);
         }
 
         bool? binEmpty = iconSet.MatchesRecycleBinState && DockPresets.IsRecycleBin(item.TargetPath)

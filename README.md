@@ -238,7 +238,7 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   folder is marked at the row's far end with Windows' folder outline, since
   a folder drawn in a colour or by an icon set does not always look like one. The mark is on
   exactly the items the editor offers *Customize* for: a folder on disk, `shell:Downloads`
-  included, and not This PC or the Recycle Bin. **An item added in the last day carries a
+  included, and not This PC, a drive or the Recycle Bin. **An item added in the last day carries a
   *New* pill** in the accent colour, before the folder mark — however it was added: dropped,
   from the dock's Add menu or a search, or on this page — and a screen reader hears it as
   *Recently added*. Each pin keeps when it was added (`PinnedAppSetting.AddedAt`); the ones from
@@ -312,7 +312,11 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   right-click from being undone. A file dropped on the bar is refused with a notice. Reordering is
   untouched: this closes the list, it does not fix the arrangement.
 - **Drag and drop**: drop a file or a folder onto the bar to pin it where you dropped it —
-  an application, a shortcut, or a document, which opens in whatever owns its type. **Places
+  an application, a shortcut, or a document, which opens in whatever owns its type. **A drive
+  is a drive, not a folder**: named as Explorer names it, *Local Disk (C:)*, with its own icon,
+  and a bar under it showing how full it is, as This PC shows — in the accent colour, red past
+  90 %, read again every half a minute (`Interop/DriveSpace`); the item editor's *Show how full
+  the drive is* turns it off for that drive. **Places
   with no file behind them drop too**: This PC, the Recycle Bin or Control Panel dragged off
   the desktop or Explorer's navigation pane becomes exactly the pin the Add menu makes for
   it, and any other place there — Network, Home, Gallery — is pinned by its shell name. **So

@@ -1565,7 +1565,7 @@ public sealed class DockBar : Canvas
     private void BeginSlotAnimation()
     {
         _slotsMoving = _items.Exists(visual => visual.IsSlotMoving);
-        _iconsGrowing = _items.Exists(visual => visual.IsEntering || visual.IsKeepFading);
+        _iconsGrowing = _items.Exists(visual => visual.IsEntering || visual.IsKeepFading || visual.IsDriveMoving);
 
         // The first row is placed rather than grown into.
         if (_barSlots < 0)
@@ -1602,6 +1602,7 @@ public sealed class DockBar : Canvas
             growing |= visual.AdvanceEntry(deltaMs);
             growing |= visual.AdvanceDrop(deltaMs, instant: !MagnificationEnabled);
             growing |= visual.AdvanceKeep(deltaMs, instant: !MagnificationEnabled);
+            growing |= visual.AdvanceDrive(deltaMs, instant: !MagnificationEnabled);
         }
 
         _slotsMoving = moving;
@@ -1782,6 +1783,21 @@ public sealed class DockBar : Canvas
         }
 
         _windowSlots = slots;
+    }
+
+    /// <summary>
+    /// Sets each drive's bar on its way to the reading its item now has
+    /// (<see cref="DockItem.DriveUsed"/>), on the dock's frames.
+    /// </summary>
+    public void RefreshDrives()
+    {
+        var instant = PresentationSource.FromVisual(this) is null || !MagnificationEnabled;
+        foreach (var visual in _items)
+        {
+            visual.SyncDrive(instant);
+        }
+
+        BeginSlotAnimation();
     }
 
     /// <summary>

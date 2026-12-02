@@ -82,6 +82,18 @@ public sealed partial class DockWindow : Window
     private readonly DispatcherTimer _liveWatch = new() { Interval = TimeSpan.FromSeconds(2) };
 
     /// <summary>
+    /// Reads again every half a minute how full the drives on the dock are; runs only while one is.
+    /// Nothing keeps time by it, so a Background tick held up by the wave costs nothing.
+    /// </summary>
+    private readonly DispatcherTimer _driveWatch = new() { Interval = TimeSpan.FromSeconds(30) };
+
+    /// <summary>How full each drive on the dock was at the last reading, by its root: null for one that could not be read.</summary>
+    private readonly Dictionary<string, double?> _driveUsed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether a reading of the drives is under way, off the dock's thread.</summary>
+    private bool _readingDrives;
+
+    /// <summary>
     /// The running apps' windows shown live on the dock, by the app's key: each drawn by Windows in
     /// the dock's window, in its item's place — see <see cref="SyncLiveWindows"/>.
     /// </summary>
@@ -324,6 +336,7 @@ public sealed partial class DockWindow : Window
             _runningApps.Dispose();
             _runningPins?.Dispose();
             _liveWatch.Stop();
+            _driveWatch.Stop();
             DropLiveWindows();
             _backdrop?.Dispose();
             _binWatch?.Dispose();
@@ -513,6 +526,7 @@ public sealed partial class DockWindow : Window
         _runningPins = new RunningAppPins(Dispatcher);
         _runningPins.Found += (_, _) => RefreshRunningState();
         _liveWatch.Tick += (_, _) => SyncLiveWindows();
+        _driveWatch.Tick += (_, _) => ReadDrives();
         _dock.LiveBoxesChanged += (_, _) => PlaceLiveWindows();
         _liveWatch.Start();
         _runningApps.Start();
@@ -539,6 +553,10 @@ public sealed partial class DockWindow : Window
             // Before the items are read: a group's picture is drawn as they are.
             GroupArt.Configure(settings.GroupFitsContents);
             _pins = ResolveItems(settings);
+
+            // The drives' bars as last read, so made again they are shown as they were; then read afresh.
+            SetDriveReadings();
+            ReadDrives();
 
             // Made again with the pins, in the icon set and the language they are made in now, and
             // counted again against them — in place, so the running apps keep their icons on the
@@ -1343,6 +1361,7 @@ public sealed partial class DockWindow : Window
             pin.Aumid,
             pin.IconPath,
             pin.UseIconNotThumbnail ? "icon" : null,
+            pin.HideDriveSpace ? "nodrivebar" : null,
             pin.FileType,
             pin.FolderColor,
             pin.FolderSymbol,
@@ -2415,32 +2434,35 @@ public sealed partial class DockWindow : Window
     /// What items' looks were before the item editor's boxes were clicked, by id, to be put back
     /// when it closes without saving.
     /// </summary>
-    private readonly Dictionary<string, (bool UseIcon, FileTypeMark? Mark)> _looksBeforePreview = [];
+    private readonly Dictionary<string, (bool UseIcon, FileTypeMark? Mark, bool HideDrive)> _looksBeforePreview = [];
 
     /// <summary>
     /// Shows an item as the item editor has it — by its icon or its thumbnail, its file type as
-    /// chosen — as its boxes are clicked; a null <paramref name="useIcon"/> leaves that as saved,
-    /// and a null <paramref name="mark"/> is the item's own.
+    /// chosen, a drive with or without its bar — as its boxes are clicked; a null
+    /// <paramref name="useIcon"/> or <paramref name="hideDrive"/> leaves that as saved, and a null
+    /// <paramref name="mark"/> is the item's own.
     /// </summary>
     /// <remarks>
     /// On the item itself, in place, as the Recycle Bin is redrawn: a save rebuilds the items
     /// anyway, and nothing else about the dock changes meanwhile. A thumbnail not yet made comes
     /// when it is, as one does for an item added.
     /// </remarks>
-    public void PreviewItemLook(string id, bool? useIcon, FileTypeMark? mark)
+    public void PreviewItemLook(string id, bool? useIcon, FileTypeMark? mark, bool? hideDrive)
     {
         foreach (var pin in _pins.Where(pin => pin.Id == id && !pin.IsGroup))
         {
             if (!_looksBeforePreview.TryGetValue(id, out var saved))
             {
-                saved = (pin.UseIconNotThumbnail, pin.FileTypeMark);
+                saved = (pin.UseIconNotThumbnail, pin.FileTypeMark, pin.HideDriveSpace);
                 _looksBeforePreview[id] = saved;
             }
 
             pin.UseIconNotThumbnail = useIcon ?? saved.UseIcon;
             pin.FileTypeMark = mark;
+            pin.HideDriveSpace = hideDrive ?? saved.HideDrive;
             pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
             _dock.RefreshIcon(pin);
+            _dock.RefreshDrives();
         }
     }
 
@@ -2456,8 +2478,10 @@ public sealed partial class DockWindow : Window
         {
             pin.UseIconNotThumbnail = saved.UseIcon;
             pin.FileTypeMark = saved.Mark;
+            pin.HideDriveSpace = saved.HideDrive;
             pin.Icon = PinnedAppsService.LoadIcon(pin, _iconSet);
             _dock.RefreshIcon(pin);
+            _dock.RefreshDrives();
         }
     }
 
@@ -2613,7 +2637,7 @@ public sealed partial class DockWindow : Window
             if (GroupHolding(item) is null)
             {
                 _dock.PreviewLabel(editor.EditedLabel);
-                PreviewItemLook(item.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark);
+                PreviewItemLook(item.Id, editor.PreviewedUseIcon, editor.PreviewedFileTypeMark, editor.PreviewedHideDriveSpace);
             }
         };
 
@@ -2656,6 +2680,7 @@ public sealed partial class DockWindow : Window
         pin.Label = editor.EditedLabel;
         pin.IconPath = editor.EditedIconPath;
         pin.UseIconNotThumbnail = editor.EditedUseIconNotThumbnail;
+        pin.HideDriveSpace = editor.EditedHideDriveSpace;
         pin.FileType = editor.EditedFileType;
         pin.FolderColor = editor.EditedFolderColor;
         pin.FolderSymbol = editor.EditedFolderSymbol;
@@ -4405,6 +4430,76 @@ public sealed partial class DockWindow : Window
             }));
 
         return items;
+    }
+
+    /// <summary>
+    /// Reads how full the drives on the dock are, off the dock's thread — a network drive can take
+    /// seconds to answer — and sets their bars to it once read. Keeps <see cref="_driveWatch"/>
+    /// running while there is a drive on the dock, and only then.
+    /// </summary>
+    private async void ReadDrives()
+    {
+        var roots = _pins.SelectMany(EveryItem)
+            .Select(item => item.DriveRoot)
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (roots.Count == 0)
+        {
+            _driveWatch.Stop();
+            return;
+        }
+
+        if (!_driveWatch.IsEnabled)
+        {
+            _driveWatch.Start();
+        }
+
+        if (_readingDrives)
+        {
+            return;
+        }
+
+        _readingDrives = true;
+        try
+        {
+            var readings = await Task.Run(() => roots.Select(root => (root, DriveSpace.UsedShare(root))).ToList());
+            foreach (var (root, used) in readings)
+            {
+                _driveUsed[root] = used;
+            }
+        }
+        finally
+        {
+            _readingDrives = false;
+        }
+
+        if (SetDriveReadings())
+        {
+            _dock.RefreshDrives();
+        }
+    }
+
+    /// <summary>Gives each drive on the dock its last reading.</summary>
+    /// <returns>Whether any changed.</returns>
+    private bool SetDriveReadings()
+    {
+        var changed = false;
+        foreach (var item in _pins.SelectMany(EveryItem))
+        {
+            if (item.DriveRoot is { } root)
+            {
+                var used = _driveUsed.GetValueOrDefault(root);
+                if (item.DriveUsed != used)
+                {
+                    item.DriveUsed = used;
+                    changed = true;
+                }
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>An item, and after a group what it holds.</summary>

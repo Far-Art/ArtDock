@@ -464,6 +464,7 @@
     "EditItem.UsingSetIcon": "From the {0} icon set",
     "EditItem.UsingThumbnail": "Showing a thumbnail of the file",
     "EditItem.UseIconNotThumbnail": "Use the file's icon instead of a thumbnail",
+    "EditItem.ShowDriveSpace": "Show how full the drive is",
     "EditItem.FileType": "File type",
     "EditItem.FileType.Hidden": "Hidden",
     "EditItem.FileType.Icon": "Icon",

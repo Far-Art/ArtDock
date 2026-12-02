@@ -93,6 +93,7 @@ public sealed partial class EditPinWindow : Window
         NameBox.Text = item.Label;
         TargetBox.Text = item.TargetPath ?? item.Aumid ?? string.Empty;
         UseIconBox.IsChecked = item.UseIconNotThumbnail;
+        ShowDriveSpaceBox.IsChecked = !item.HideDriveSpace;
         _fileTypeChosen = item.FileTypeMark;
         foreach (var mark in Enum.GetValues<FileTypeMark>())
         {
@@ -163,6 +164,8 @@ public sealed partial class EditPinWindow : Window
         CustomizeButton.Unchecked += (_, _) => CustomizePanel.Visibility = Visibility.Collapsed;
         UseIconBox.Checked += (_, _) => { RefreshIcon(); RaisePreview(); };
         UseIconBox.Unchecked += (_, _) => { RefreshIcon(); RaisePreview(); };
+        ShowDriveSpaceBox.Checked += (_, _) => RaisePreview();
+        ShowDriveSpaceBox.Unchecked += (_, _) => RaisePreview();
 
         // Shown on the dock as it is chosen, as a name is as it is typed. Chosen only by a hand:
         // the list showing the item's own as its thumbnail comes and goes is not a choice.
@@ -262,6 +265,20 @@ public sealed partial class EditPinWindow : Window
     /// </summary>
     public bool? PreviewedUseIcon => UseIconBox.Visibility == Visibility.Visible ? UseIconBox.IsChecked == true : null;
 
+    /// <summary>
+    /// Whether a drive leaves out the bar that shows how full it is. Kept only while the item opens
+    /// a drive, read against the target as it stands, as the thumbnail choice is.
+    /// </summary>
+    public bool EditedHideDriveSpace => ShowDriveSpaceBox.IsChecked != true && OpensDrive;
+
+    /// <summary>Whether the dock should leave out the drive's bar while the dialog is open: as the box is, or null while it is not offered.</summary>
+    public bool? PreviewedHideDriveSpace => OpensDrive ? ShowDriveSpaceBox.IsChecked != true : null;
+
+    /// <summary>Whether what the item opens, as it stands, is a whole drive, or a shortcut to one.</summary>
+    private bool OpensDrive =>
+        !IsStoreTarget
+        && DriveSpace.RootOf(PinnedAppsService.ResolveLinkTarget(EditedTargetPath) ?? EditedTargetPath) is not null;
+
     /// <summary>Whether the item's program is started as administrator.</summary>
     /// <remarks>
     /// Kept only for a program that can be, and read against the target as it stands, as the
@@ -312,7 +329,8 @@ public sealed partial class EditPinWindow : Window
 
         var drawnBefore = Item.FolderColor is { Length: > 0 }
             && string.Equals(target, Item.TargetPath, StringComparison.OrdinalIgnoreCase);
-        var isFolder = !IsStoreTarget && (drawnBefore || ShellNames.IsFileSystemFolder(target));
+        var isFolder = !IsStoreTarget && DriveSpace.RootOf(target) is null
+            && (drawnBefore || ShellNames.IsFileSystemFolder(target));
         _folderCheck = (target, isFolder);
         return isFolder;
     }
@@ -724,6 +742,9 @@ public sealed partial class EditPinWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         UseIconBox.IsEnabled = _iconPath is not { Length: > 0 };
+
+        // Offered for a drive only.
+        ShowDriveSpaceBox.Visibility = OpensDrive ? Visibility.Visible : Visibility.Collapsed;
 
         // Offered for a file the dock would show the type of — the preview, asked as the dock
         // asks and with nothing chosen, has just said how: the type's icon on a thumbnail, the

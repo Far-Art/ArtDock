@@ -83,6 +83,13 @@ public sealed class PinnedAppSetting
     public bool UseIconNotThumbnail { get; set; }
 
     /// <summary>
+    /// For a drive: leave out the bar that shows how full it is. Off by default, so a drive
+    /// shows it. Left out of the file while off.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HideDriveSpace { get; set; }
+
+    /// <summary>
     /// For a file: how it shows its type on the dock — <c>Hidden</c>, <c>Icon</c> or <c>Badge</c>
     /// (<see cref="Dock.FileTypeMark"/>) — or null, as most are, for its own: the type's icon on a
     /// thumbnail, the badge on a file shown by its icon. Left out of the file while null.
@@ -183,6 +190,7 @@ public sealed class PinnedAppSetting
         Aumid = Aumid,
         IconPath = IconPath,
         UseIconNotThumbnail = UseIconNotThumbnail,
+        HideDriveSpace = HideDriveSpace,
         FileType = FileType,
         FolderColor = FolderColor,
         FolderSymbol = FolderSymbol,

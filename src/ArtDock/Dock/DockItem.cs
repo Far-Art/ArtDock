@@ -120,6 +120,24 @@ public sealed class DockItem
     public string? ExplorerFolder { get; init; }
 
     /// <summary>
+    /// The drive this pin opens, as <c>C:\</c>, or null for a pin that opens no whole drive
+    /// (<c>Interop.DriveSpace.RootOf</c>). Such a pin shows how full the drive is.
+    /// </summary>
+    public string? DriveRoot { get; init; }
+
+    /// <summary>
+    /// How much of <see cref="DriveRoot"/> is used, 0 to 1, as last read; null until it has been,
+    /// or when it cannot be. Set by the dock's window, which reads every drive pin's now and then.
+    /// </summary>
+    public double? DriveUsed { get; set; }
+
+    /// <summary>
+    /// For a drive: leave out the bar, as chosen in the item editor. Settable, as
+    /// <see cref="UseIconNotThumbnail"/> is, so the editor's box shows on the dock as it is clicked.
+    /// </summary>
+    public bool HideDriveSpace { get; set; }
+
+    /// <summary>
     /// The program this pin's launcher starts — <c>Battle.net.exe</c> for
     /// <c>Battle.net Launcher.exe</c> beside it — which is what runs under the pin, or null.
     /// Found as the pin is read (<c>PinnedAppsService.LaunchedProgram</c>).
