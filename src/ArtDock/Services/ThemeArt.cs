@@ -4,14 +4,15 @@ using System.Windows.Media;
 namespace ArtDock.Services;
 
 /// <summary>
-/// The theme item's picture (<see cref="DockCommands.ThemeTarget"/>): a sun in light mode, a
-/// crescent moon with two stars in dark mode, and every step of the one turning into the other.
+/// The theme item's picture (<see cref="DockCommands.ThemeTarget"/>): a switch, its knob at the
+/// left with a small sun in light mode and at the right with a crescent moon in dark mode, and every
+/// step of the one sliding into the other.
 /// </summary>
 /// <remarks>
 /// <para>
-/// On the way to the moon the sun turns, its rays draw in, it pales and grows, and a shadow comes
-/// over it from the upper right to leave the crescent; the stars come out last. Back to the sun is
-/// the same in reverse.
+/// A switch rather than a sun and a moon on their own, because a sun on the dock beside the weather
+/// item was read as weather (asked for on 2026-12-02). On the way to dark the knob slides right, the
+/// track darkens, and the sun fades as the moon comes in; back to light is the same in reverse.
 /// </para>
 /// <para>
 /// Vector, so it is sharp at any size the wave draws it, and kept a step at a time: the icon's
@@ -22,7 +23,7 @@ namespace ArtDock.Services;
 /// </remarks>
 public static class ThemeArt
 {
-    /// <summary>How many steps the way from the sun to the moon is kept in.</summary>
+    /// <summary>How many steps the way from light to dark is kept in.</summary>
     public const int Steps = 64;
 
     private const double Box = 256;
@@ -33,7 +34,7 @@ public static class ThemeArt
     /// <summary>The picture at the resting point of a mode.</summary>
     public static ImageSource For(bool dark) => At(dark ? 1 : 0);
 
-    /// <summary>The picture <paramref name="phase"/> of the way from the sun (0) to the moon (1), before easing.</summary>
+    /// <summary>The picture <paramref name="phase"/> of the way from light (0) to dark (1), before easing.</summary>
     public static ImageSource At(double phase)
     {
         var step = (int)Math.Round(Math.Clamp(phase, 0, 1) * Steps);
@@ -41,8 +42,8 @@ public static class ThemeArt
     }
 
     /// <summary>
-    /// The Add menu's picture for the item: a sun and a crescent moon, either side of a slash —
-    /// both modes, since it is the switch between them that is being added.
+    /// The Add menu's picture for the item: the switch with a sun at one end of its track and a moon
+    /// at the other — both modes, since it is the switch between them that is being added.
     /// </summary>
     public static ImageSource Both => BothPicture.Value;
 
@@ -71,202 +72,95 @@ public static class ThemeArt
         (byte)Math.Round(Lerp(a.G, b.G, t)),
         (byte)Math.Round(Lerp(a.B, b.B, t)));
 
-    // The sun: a warm yellow, deeper toward the bottom right. The moon: a pale blue-white, deeper
-    // the same way, dark enough at its edge to read on the light bar as well as the dark one.
+    // The track: a pale sky blue in light mode, a night blue in dark, with a grey rim that reads on
+    // the light bar and the dark one. The knob is white in both. The sun and the moon in it keep the
+    // light and dark switch's colours from before.
+    private static readonly Color TrackLight = Color.FromRgb(0xCF, 0xE3, 0xF8);
+    private static readonly Color TrackDark = Color.FromRgb(0x2E, 0x34, 0x4A);
+    private static readonly Color Rim = Color.FromRgb(0x8C, 0x90, 0x99);
+    private static readonly Color Knob = Color.FromRgb(0xFF, 0xFF, 0xFF);
     private static readonly Color SunTop = Color.FromRgb(0xFF, 0xD8, 0x4D);
     private static readonly Color SunBottom = Color.FromRgb(0xF7, 0x9A, 0x0E);
-    private static readonly Color SunRim = Color.FromArgb(0x80, 0xD9, 0x79, 0x00);
-    private static readonly Color MoonTop = Color.FromRgb(0xEE, 0xF2, 0xFF);
-    private static readonly Color MoonBottom = Color.FromRgb(0x9C, 0xAD, 0xDB);
-    private static readonly Color MoonRim = Color.FromArgb(0x99, 0x5E, 0x70, 0xA8);
-    private static readonly Color Star = Color.FromRgb(0xFF, 0xE0, 0x7A);
-    private static readonly Color StarRim = Color.FromArgb(0x80, 0xC9, 0x93, 0x10);
+    private static readonly Color MoonTop = Color.FromRgb(0xB8, 0xC6, 0xF0);
+    private static readonly Color MoonBottom = Color.FromRgb(0x7D, 0x8F, 0xC9);
 
-    /// <summary>One step of the picture, <paramref name="t"/> of the way to the moon, eased.</summary>
+    // The switch's shape in the 256-unit box: a track the width of the box, the knob a circle inside
+    // it at either end.
+    private static readonly Rect Track = new(20, 78, 216, 100);
+    private const double KnobRadius = 40;
+    private const double KnobLeft = 70;
+    private const double KnobRight = 186;
+
+    /// <summary>One step of the picture, <paramref name="t"/> of the way to dark, eased.</summary>
     private static DrawingImage Draw(double t)
     {
-        var group = new DrawingGroup();
+        var group = Frame();
+        group.Children.Add(TrackDrawing(Mix(TrackLight, TrackDark, t)));
 
-        // The box, clear, so every step has the same bounds.
-        group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, Box, Box))));
+        var knob = new Point(Lerp(KnobLeft, KnobRight, t), Centre);
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Knob), new Pen(new SolidColorBrush(Rim), 4), new EllipseGeometry(knob, KnobRadius, KnobRadius)));
 
-        // A quarter turn over the way, which brings the eight rays back to where they started:
-        // the sun at rest looks the same either side of it, and the moon is drawn upright.
-        var turning = new DrawingGroup { Transform = new RotateTransform(90 * (1 - t), Centre, Centre) };
-
-        var radius = Lerp(54, 90, t);
-        var body = Mix(SunTop, MoonTop, t);
-        var deep = Mix(SunBottom, MoonBottom, t);
-        var rim = Mix(SunRim, MoonRim, t);
-
-        // The rays, drawing in toward the sun and fading as they go.
-        var rays = 1 - Within(t, 0, 0.55);
-        if (rays > 0.001)
+        // The sun goes in the first half of the way, the moon comes in the second.
+        var sun = 1 - Within(t, 0.15, 0.55);
+        if (sun > 0.001)
         {
-            var inner = radius + 18;
-            var outer = inner + (30 * rays);
-            var pen = new Pen(Fill(body, deep), 17 * Math.Max(rays, 0.4))
-            {
-                StartLineCap = PenLineCap.Round,
-                EndLineCap = PenLineCap.Round
-            };
-            var lines = new GeometryGroup();
-            for (var i = 0; i < 8; i++)
-            {
-                var angle = i * Math.PI / 4;
-                var (sin, cos) = Math.SinCos(angle);
-                lines.Children.Add(new LineGeometry(
-                    new Point(Centre + (cos * inner), Centre + (sin * inner)),
-                    new Point(Centre + (cos * outer), Centre + (sin * outer))));
-            }
-
-            var rayGroup = new DrawingGroup { Opacity = Math.Min(1, rays * 1.4) };
-            rayGroup.Children.Add(new GeometryDrawing(null, pen, lines));
-            turning.Children.Add(rayGroup);
+            group.Children.Add(new DrawingGroup { Children = { Sun(knob, 19) }, Opacity = sun });
         }
 
-        // The disc, less the shadow coming over it from the upper right. Far enough off at the
-        // start that it takes nothing; at the end it leaves the crescent.
-        var disc = new EllipseGeometry(new Point(Centre, Centre), radius, radius);
-        var biteRadius = radius * 0.8;
-        var (biteX, biteY) = (0.76, -0.65);
-        var reach = Lerp(radius + biteRadius + 6, radius * 0.6, Within(t, 0.12, 1));
-        var bite = new EllipseGeometry(
-            new Point(Centre + (biteX * reach), Centre + (biteY * reach)), biteRadius, biteRadius);
-        var shape = new CombinedGeometry(GeometryCombineMode.Exclude, disc, bite);
-        turning.Children.Add(new GeometryDrawing(Fill(body, deep), new Pen(new SolidColorBrush(rim), 4), shape));
-
-        // The stars, coming out last, where the shadow has left the sky clear.
-        var stars = Within(t, 0.55, 1);
-        if (stars > 0.001)
+        var moon = Within(t, 0.45, 0.85);
+        if (moon > 0.001)
         {
-            var starFill = new SolidColorBrush(Star);
-            var starPen = new Pen(new SolidColorBrush(StarRim), 2.5);
-            turning.Children.Add(new GeometryDrawing(starFill, starPen, Sparkle(new Point(178, 70), 30 * stars)));
-            turning.Children.Add(new GeometryDrawing(starFill, starPen, Sparkle(new Point(206, 128), 19 * Within(t, 0.7, 1))));
+            group.Children.Add(new DrawingGroup { Children = { Moon(knob, 23) }, Opacity = moon });
         }
 
-        group.Children.Add(turning);
-
-        var image = new DrawingImage(group);
-        image.Freeze();
-        return image;
+        return Keep(group);
     }
 
-    /// <summary>
-    /// One round picture cut along a slash: the sun's half at the upper left, its rays out that
-    /// side, and the moon's at the lower right, a crescent hugging the edge.
-    /// </summary>
+    /// <summary>The Add menu's switch: the knob between, a sun at the track's left and a moon at its right.</summary>
     private static DrawingImage DrawBoth()
     {
-        const double centre = 136;
-        const double radius = 78;
+        var group = Frame();
+        group.Children.Add(TrackDrawing(Mix(TrackLight, TrackDark, 0.5)));
+        group.Children.Add(Sun(new Point(KnobLeft, Centre), 19));
+        group.Children.Add(Moon(new Point(KnobRight, Centre), 23));
+        group.Children.Add(new GeometryDrawing(
+            new SolidColorBrush(Knob), new Pen(new SolidColorBrush(Rim), 4), new EllipseGeometry(new Point(Centre, Centre), 30, 30)));
+        return Keep(group);
+    }
 
-        // Each half stops short of the cut, so the slash has a clear gap to sit in.
-        const double gap = 17;
-        const double tips = gap;
-        const double thickness = 44;
-
+    private static DrawingGroup Frame()
+    {
         var group = new DrawingGroup();
         group.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, Box, Box))));
+        return group;
+    }
 
-        // The cut runs from lower left to upper right through the middle: x + y = 2 * centre.
-        var offset = gap * Math.Sqrt(2);
-        var sunSide = Side(2 * centre - offset, sunSide: true);
-        var moonSide = Side(2 * centre + offset, sunSide: false);
-        var disc = new EllipseGeometry(new Point(centre, centre), radius, radius);
-
-        // The sun: its half of the disc, and five rays fanned toward the upper left.
-        var sunFill = Fill(SunTop, SunBottom);
-        var rays = new GeometryGroup();
-        for (var i = 0; i < 5; i++)
-        {
-            var (sin, cos) = Math.SinCos(Math.PI * (1 + (i / 4.0 / 2)));
-            rays.Children.Add(new LineGeometry(
-                new Point(centre + (cos * (radius + 16)), centre + (sin * (radius + 16))),
-                new Point(centre + (cos * (radius + 38)), centre + (sin * (radius + 38)))));
-        }
-
-        group.Children.Add(new GeometryDrawing(
-            null, new Pen(sunFill, 15) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, rays));
-        group.Children.Add(new GeometryDrawing(
-            sunFill, new Pen(new SolidColorBrush(SunRim), 4),
-            new CombinedGeometry(GeometryCombineMode.Intersect, disc, sunSide)));
-
-        // The moon: what is left of its half once a larger circle, from the sun's side, has
-        // taken the middle — a crescent along the rim, ending in points at the cut.
-        var inner = radius - thickness;
-        var reach = ((radius * radius) - (inner * inner)) / (2 * (inner - tips));
-        var biteRadius = inner + reach;
-        var away = reach / Math.Sqrt(2);
-        var bite = new EllipseGeometry(new Point(centre - away, centre - away), biteRadius, biteRadius);
-        var crescent = new CombinedGeometry(
-            GeometryCombineMode.Exclude, new CombinedGeometry(GeometryCombineMode.Intersect, disc, moonSide), bite);
-        group.Children.Add(new GeometryDrawing(Fill(MoonTop, MoonBottom), new Pen(new SolidColorBrush(MoonRim), 4), crescent));
-
-        // The slash, in a grey that reads on a light menu and a dark one.
-        var arm = radius + 10;
-        group.Children.Add(new GeometryDrawing(
-            null,
-            new Pen(new SolidColorBrush(Color.FromRgb(0x8C, 0x90, 0x99)), 11) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round },
-            new LineGeometry(
-                new Point(centre - (arm / Math.Sqrt(2)), centre + (arm / Math.Sqrt(2))),
-                new Point(centre + (arm / Math.Sqrt(2)), centre - (arm / Math.Sqrt(2))))));
-
+    private static DrawingImage Keep(DrawingGroup group)
+    {
         var image = new DrawingImage(group);
         image.Freeze();
         return image;
     }
 
-    /// <summary>The part of the box on one side of the line x + y = <paramref name="sum"/>.</summary>
-    private static Geometry Side(double sum, bool sunSide)
-    {
-        var figure = new PathFigure { IsClosed = true };
-        if (sunSide)
-        {
-            figure.StartPoint = new Point(-Box, -Box);
-            figure.Segments.Add(new LineSegment(new Point(sum + Box, -Box), false));
-            figure.Segments.Add(new LineSegment(new Point(-Box, sum + Box), false));
-        }
-        else
-        {
-            figure.StartPoint = new Point(2 * Box, 2 * Box);
-            figure.Segments.Add(new LineSegment(new Point(sum - (2 * Box), 2 * Box), false));
-            figure.Segments.Add(new LineSegment(new Point(2 * Box, sum - (2 * Box)), false));
-        }
+    private static Drawing TrackDrawing(Color fill) => new GeometryDrawing(
+        new SolidColorBrush(fill),
+        new Pen(new SolidColorBrush(Rim), 8),
+        new RectangleGeometry(Track, Track.Height / 2, Track.Height / 2));
 
-        return new PathGeometry([figure]);
-    }
+    private static Drawing Sun(Point centre, double radius) => new GeometryDrawing(
+        Fill(SunTop, SunBottom), null, new EllipseGeometry(centre, radius, radius));
 
-    /// <summary>The picture's paint: lighter at the upper left than at the lower right.</summary>
+    /// <summary>A crescent, its shadow from the upper right.</summary>
+    private static Drawing Moon(Point centre, double radius) => new GeometryDrawing(
+        Fill(MoonTop, MoonBottom),
+        null,
+        new CombinedGeometry(
+            GeometryCombineMode.Exclude,
+            new EllipseGeometry(centre, radius, radius),
+            new EllipseGeometry(new Point(centre.X + (radius * 0.48), centre.Y - (radius * 0.4)), radius * 0.8, radius * 0.8)));
+
+    /// <summary>The paint: lighter at the upper left than at the lower right.</summary>
     private static LinearGradientBrush Fill(Color top, Color bottom) =>
         new(top, bottom, new Point(0.2, 0.1), new Point(0.85, 0.95));
-
-    /// <summary>A four-pointed star, its points curving in, <paramref name="size"/> across.</summary>
-    private static Geometry Sparkle(Point centre, double size)
-    {
-        var r = Math.Max(size / 2, 0.01);
-        var pinch = r * 0.18;
-        var figure = new PathFigure { StartPoint = new Point(centre.X, centre.Y - r), IsClosed = true };
-        Point[] tips =
-        [
-            new(centre.X + r, centre.Y),
-            new(centre.X, centre.Y + r),
-            new(centre.X - r, centre.Y),
-            new(centre.X, centre.Y - r)
-        ];
-        Point[] waists =
-        [
-            new(centre.X + pinch, centre.Y - pinch),
-            new(centre.X + pinch, centre.Y + pinch),
-            new(centre.X - pinch, centre.Y + pinch),
-            new(centre.X - pinch, centre.Y - pinch)
-        ];
-        for (var i = 0; i < 4; i++)
-        {
-            figure.Segments.Add(new QuadraticBezierSegment(waists[i], tips[i], isStroked: true));
-        }
-
-        return new PathGeometry([figure]);
-    }
 }

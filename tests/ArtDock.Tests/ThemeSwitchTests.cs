@@ -7,7 +7,7 @@ namespace ArtDock.Tests;
 
 /// <summary>
 /// The light and dark switch: a command pin (<see cref="DockCommands.ThemeTarget"/>) whose picture
-/// is the mode Windows is in, a sun turning into a moon (<see cref="ThemeArt"/>).
+/// is the mode Windows is in, a switch whose knob slides from a sun to a moon (<see cref="ThemeArt"/>).
 /// </summary>
 /// <remarks>
 /// Nothing here switches the mode: that writes the user's own registry.
@@ -96,19 +96,38 @@ public sealed class ThemeSwitchTests
     }
 
     [Fact]
-    public void TheSun_IsWarm_AndTheMoon_IsCool()
+    public void TheKnob_IsAtTheModesEnd_WithAWarmSunInLight_AndACoolMoonInDark()
     {
-        // Read at the middle of the picture, which the disc covers in both.
-        var sun = Middle(ThemeArt.For(dark: false));
-        var moon = Middle(ThemeArt.For(dark: true));
+        var light = ThemeArt.For(dark: false);
+        var dark = ThemeArt.For(dark: true);
 
+        // The knob's middle at the left end: the sun in light mode, the dark track in dark mode.
+        var sun = At(light, 70, 128);
+        var leftInDark = At(dark, 70, 128);
         Assert.Equal(255, sun.A);
-        Assert.Equal(255, moon.A);
         Assert.True(sun.R > sun.B + 80, $"sun {sun}");
-        Assert.True(moon.B > moon.R, $"moon {moon}");
+        Assert.True(leftInDark.R < 80 && leftInDark.G < 80, $"track {leftInDark}");
+
+        // The crescent's body at the right end in dark mode; the pale track there in light mode.
+        var moon = At(dark, 175, 134);
+        var rightInLight = At(light, 186, 128);
+        Assert.Equal(255, moon.A);
+        Assert.True(moon.B > moon.R + 30, $"moon {moon}");
+        Assert.True(rightInLight.B > 220 && rightInLight.R > 180, $"track {rightInLight}");
     }
 
-    private static Color Middle(ImageSource picture)
+    [Fact]
+    public void HalfwayThere_TheKnobIsInTheMiddle()
+    {
+        // The knob is white wherever it is, and nothing else in the picture is.
+        var middle = At(ThemeArt.At(0.5), 128, 128);
+        Assert.True(middle.R > 240 && middle.G > 240 && middle.B > 240, $"knob {middle}");
+        var start = At(ThemeArt.At(0), 128, 128);
+        Assert.False(start.R > 240 && start.G > 240 && start.B > 240, $"track {start}");
+    }
+
+    /// <summary>The colour at a point of the 256-unit box, drawn at that size.</summary>
+    private static Color At(ImageSource picture, int x, int y)
     {
         Color read = default;
         var thread = new Thread(() =>
@@ -116,13 +135,13 @@ public sealed class ThemeSwitchTests
             var visual = new DrawingVisual();
             using (var context = visual.RenderOpen())
             {
-                context.DrawImage(picture, new Rect(0, 0, 64, 64));
+                context.DrawImage(picture, new Rect(0, 0, 256, 256));
             }
 
-            var bitmap = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32);
+            var bitmap = new RenderTargetBitmap(256, 256, 96, 96, PixelFormats.Pbgra32);
             bitmap.Render(visual);
             var pixel = new byte[4];
-            bitmap.CopyPixels(new Int32Rect(28, 36, 1, 1), pixel, 4, 0);
+            bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
             read = Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
         });
         thread.SetApartmentState(ApartmentState.STA);

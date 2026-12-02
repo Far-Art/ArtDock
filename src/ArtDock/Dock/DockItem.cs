@@ -17,11 +17,13 @@ public sealed class DockItem
 
     /// <summary>
     /// Name shown in the tooltip and read out by screen readers — for the light and dark switch,
-    /// the mode Windows is in now, whatever was stored.
+    /// the mode Windows is in now, and for the weather, the weather now, whatever was stored.
     /// </summary>
     public required string Label
     {
-        get => Services.DockCommands.IsThemeSwitch(TargetPath) ? Services.DockCommands.ThemeLabel : _label;
+        get => Services.DockCommands.IsThemeSwitch(TargetPath)
+            ? Services.DockCommands.ThemeLabel
+            : Services.DockCommands.IsWeather(TargetPath) ? Services.DockCommands.WeatherLabel : _label;
         init => _label = value;
     }
 

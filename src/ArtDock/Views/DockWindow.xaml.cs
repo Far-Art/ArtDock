@@ -318,11 +318,16 @@ public sealed partial class DockWindow : Window
         // The light and dark switch shows the mode, whichever way it was changed.
         ThemeSwitch.Changed += OnThemeSwitched;
 
+        // And the weather item the weather now.
+        WeatherService.Changed += OnWeatherChanged;
+
         Closed += (_, _) =>
         {
             _closed = true;
             _coloursWatch?.Dispose();
             ThemeSwitch.Changed -= OnThemeSwitched;
+            WeatherService.Changed -= OnWeatherChanged;
+            WeatherService.Want(false);
             EndKeyboard(giveBack: false);
             _keys?.Close();
             _hotkeys?.Dispose();
@@ -557,6 +562,9 @@ public sealed partial class DockWindow : Window
             // The drives' bars as last read, so made again they are shown as they were; then read afresh.
             SetDriveReadings();
             ReadDrives();
+
+            // The weather is asked for only while an item shows it.
+            WeatherService.Want(_pins.SelectMany(EveryItem).Any(pin => DockCommands.IsWeather(pin.ShellTarget)));
 
             // Made again with the pins, in the icon set and the language they are made in now, and
             // counted again against them — in place, so the running apps keep their icons on the
@@ -1479,6 +1487,12 @@ public sealed partial class DockWindow : Window
             case NativeMethods.WM_LBUTTONDOWN:
                 _dock.BeginPress();
 
+                // Whether the Widgets board was open as the weather was pressed: it may close of
+                // itself on the press, before the click that would have closed it is seen.
+                _widgetsOpenAtPress = _dock.HoveredItem is { } pressed
+                    && DockCommands.IsWeather(pressed.ShellTarget)
+                    && WidgetsBoard.IsOpen();
+
                 // Held for the length of the gesture. Without it the button-up lands on
                 // whatever window the cursor has wandered onto, and a reorder drag that
                 // strayed off the bar would never be seen to finish — leaving the icon
@@ -1659,6 +1673,40 @@ public sealed partial class DockWindow : Window
         foreach (var group in _pins.Where(pin => pin.IsGroup))
         {
             var held = group.Children.Where(child => DockCommands.IsThemeSwitch(child.ShellTarget)).ToList();
+            if (held.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var child in held)
+            {
+                child.Icon = PinnedAppsService.LoadIcon(child, _iconSet);
+            }
+
+            group.Icon = PinnedAppsService.LoadIcon(group, _iconSet);
+            _dock.RefreshIcon(group);
+        }
+    }
+
+    /// <summary>
+    /// Shows the weather now on the weather item: the old picture fading into the new on the
+    /// dock's own item, and at once on a group's picture, which draws it small.
+    /// </summary>
+    private void OnWeatherChanged(object? sender, EventArgs e)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _dock.FadeWeather();
+
+        // Its name is the weather's too, and a label showing now is drawn from it.
+        _dock.InvalidateVisual();
+
+        foreach (var group in _pins.Where(pin => pin.IsGroup))
+        {
+            var held = group.Children.Where(child => DockCommands.IsWeather(child.ShellTarget)).ToList();
             if (held.Count == 0)
             {
                 continue;
@@ -2204,12 +2252,14 @@ public sealed partial class DockWindow : Window
             var holder = GroupHolding(item);
 
             // A separator has no name, no icon and nothing to launch, so it has nothing the
-            // edit dialog could act on; the light and dark switch's name and picture are the mode's.
-            if (!item.IsSeparator && !DockCommands.IsThemeSwitch(item.ShellTarget))
+            // edit dialog could act on; the light and dark switch's and the weather's names and
+            // pictures are kept up by the dock.
+            if (!item.IsSeparator && !DockCommands.IsLive(item.ShellTarget))
             {
                 menu.Items.Add(MenuHost.Item(
                     Localizer.Get("Menu.EditItem"), MenuGlyph.Edit, () => ShowEditDialog(item)));
             }
+
 
             foreach (var entry in GroupEntries(item, holder))
             {
@@ -5713,6 +5763,25 @@ public sealed partial class DockWindow : Window
             return true;
         }
 
+        // The weather opens the Widgets board, and a click with the board open puts it away, as
+        // the taskbar's button does. Open as the weather was pressed and gone by now, it has put
+        // itself away, and the click does nothing more.
+        if (DockCommands.IsWeather(item.ShellTarget))
+        {
+            var wasOpen = _widgetsOpenAtPress;
+            _widgetsOpenAtPress = false;
+            if (WidgetsBoard.IsOpen())
+            {
+                _ = Task.Run(WidgetsBoard.Close);
+                return true;
+            }
+
+            if (wasOpen)
+            {
+                return true;
+            }
+        }
+
         // ArtDock itself, pinned: it is this, running already, so its settings open instead.
         if (DockCommands.IsThisDock(item.TargetPath, item.Aumid))
         {
@@ -5773,6 +5842,9 @@ public sealed partial class DockWindow : Window
     /// the click asked for.
     /// </summary>
     private readonly Dictionary<string, DockClick> _waitingToOpen = [];
+
+    /// <summary>Whether the Widgets board was open when the weather item was last pressed.</summary>
+    private bool _widgetsOpenAtPress;
 
     /// <summary>
     /// Takes a held click again, once its program has finished closing — on the item as it is

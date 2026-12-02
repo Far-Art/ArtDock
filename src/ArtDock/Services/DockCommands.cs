@@ -60,6 +60,32 @@ public static class DockCommands
     /// </summary>
     public const string ThemeTarget = Scheme + "theme";
 
+    /// <summary>
+    /// Target for the entry that shows the weather now, as the taskbar's Widgets button does, and
+    /// opens the Widgets board — see <see cref="WeatherService"/>.
+    /// </summary>
+    public const string WeatherTarget = Scheme + "weather";
+
+    /// <summary>What opens the Widgets board.</summary>
+    private const string WidgetsUri = "ms-widgetboard:";
+
+    /// <summary>Whether a target is the weather's — see <see cref="WeatherTarget"/>.</summary>
+    public static bool IsWeather(string? target) =>
+        string.Equals(target?.Trim(), WeatherTarget, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What the weather item is called: the weather now, as the taskbar writes it, <c>14°C Cloudy</c>;
+    /// that the weather is not available; or just the item's name before the first look.
+    /// </summary>
+    public static string WeatherLabel => WeatherService.Current is { } now
+        ? now.Caption is { Length: > 0 } caption
+            ? Localization.Localizer.Format("Command.Weather.Now", now.DegreesWithUnit, caption)
+            : now.DegreesWithUnit
+        : Localization.Localizer.Get(WeatherService.Unavailable ? "Command.Weather.Unavailable" : "Preset.Weather");
+
+    /// <summary>Whether a pin's name and picture are its own, kept up by the dock, so the item editor has nothing to act on.</summary>
+    public static bool IsLive(string? target) => IsThemeSwitch(target) || IsWeather(target);
+
     /// <summary>Whether a target is the light and dark switch — see <see cref="ThemeTarget"/>.</summary>
     public static bool IsThemeSwitch(string? target) =>
         string.Equals(target?.Trim(), ThemeTarget, StringComparison.OrdinalIgnoreCase);
@@ -137,6 +163,11 @@ public static class DockCommands
             return ThemeSwitch.Toggle();
         }
 
+        if (IsWeather(target))
+        {
+            return Open(WidgetsUri);
+        }
+
         if (!string.Equals(target, StartTarget, StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -148,11 +179,13 @@ public static class DockCommands
                 taskbar, NativeMethods.WM_SYSCOMMAND, NativeMethods.SC_TASKLIST, 0);
     }
 
-    private static bool OpenTaskView()
+    private static bool OpenTaskView() => Open(TaskViewShellName);
+
+    private static bool Open(string name)
     {
         try
         {
-            Process.Start(new ProcessStartInfo { FileName = TaskViewShellName, UseShellExecute = true });
+            Process.Start(new ProcessStartInfo { FileName = name, UseShellExecute = true });
             return true;
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)
@@ -181,7 +214,9 @@ public static class DockCommands
                     ? GroupArt.Empty
                     : IsThemeSwitch(target)
                         ? ThemeArt.For(ThemeSwitch.IsDark)
-                        : null;
+                        : IsWeather(target)
+                            ? WeatherArt.For(WeatherService.Shown)
+                            : null;
 
     private static readonly Lazy<ImageSource?> StartMark = new(() => Load("start.png"));
 

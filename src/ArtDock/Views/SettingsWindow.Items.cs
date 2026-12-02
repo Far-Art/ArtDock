@@ -1195,6 +1195,22 @@ public sealed partial class SettingsWindow
     }
 
     /// <summary>
+    /// Reads the icon again of each row that is the weather, or holds it in a group, when the
+    /// weather has changed — see <see cref="WeatherService"/>.
+    /// </summary>
+    public void RefreshWeatherRows()
+    {
+        static bool Shows(PinnedAppSetting pin) => DockCommands.IsWeather(pin.TargetPath);
+        RefreshRows(pin => Shows(pin) || pin.Items?.Any(Shows) == true);
+
+        // Its name is the weather's as well.
+        foreach (var row in _rows.Where(row => Shows(row.Pin)))
+        {
+            row.Relabel();
+        }
+    }
+
+    /// <summary>
     /// Reads the icon again of each row that shows a file, or holds it in a group, when the dock
     /// has drawn the file's thumbnail (<see cref="PinnedAppsService.ThumbnailDrawn"/>) — or, for
     /// null, of every row, when file associations have changed.

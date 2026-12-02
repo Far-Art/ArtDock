@@ -80,10 +80,10 @@ public sealed class ItemRow : INotifyPropertyChanged
     public bool IsSeparator => _pin.IsSeparator;
 
     /// <summary>
-    /// Whether the item editor has anything to act on: not for a separator, and not for the light
-    /// and dark switch, whose name and picture are the mode's.
+    /// Whether the item editor has anything to act on: not for a separator, nor for the light
+    /// and dark switch or the weather, whose names and pictures are kept up by the dock.
     /// </summary>
-    public bool IsEditable => !IsSeparator && !DockCommands.IsThemeSwitch(_pin.TargetPath);
+    public bool IsEditable => !IsSeparator && !DockCommands.IsLive(_pin.TargetPath);
 
     /// <summary>Whether a group's row has its items showing beneath it.</summary>
     public bool IsExpanded

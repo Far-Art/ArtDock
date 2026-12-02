@@ -354,6 +354,9 @@ public sealed class DockBar : Canvas
     /// <summary>True while the light and dark switch's picture is on its way from one mode to the other.</summary>
     private bool _themeMorphing;
 
+    /// <summary>True while the weather item's picture is fading from one reading to the next.</summary>
+    private bool _weatherFading;
+
     /// <summary>
     /// How many slots wide the bar is currently drawn, which lags the row's real count while
     /// the bar opens up for a new icon or closes over a departed one. Negative until the
@@ -1608,6 +1611,7 @@ public sealed class DockBar : Canvas
         _slotsMoving = moving;
         _iconsGrowing = growing;
         _themeMorphing = AdvanceThemeArt();
+        _weatherFading = AdvanceWeatherArt();
 
         AdvanceBarWidth(deltaMs);
     }
@@ -1646,6 +1650,43 @@ public sealed class DockBar : Canvas
         }
 
         return !instant && Services.ThemeSwitch.IsMorphing;
+    }
+
+    /// <summary>
+    /// Sets the weather item's picture fading from the last reading to the new one
+    /// (<see cref="Services.WeatherArt"/>), on the dock's frames.
+    /// </summary>
+    public void FadeWeather()
+    {
+        _weatherFading = true;
+        EnsureRendering();
+    }
+
+    /// <summary>
+    /// Gives each item drawn by the weather's picture the step of the fade it is at now — at once
+    /// under reduced motion.
+    /// </summary>
+    /// <returns>Whether it is still fading.</returns>
+    private bool AdvanceWeatherArt()
+    {
+        if (!_weatherFading)
+        {
+            return false;
+        }
+
+        var instant = !MagnificationEnabled;
+        var picture = Services.WeatherArt.Between(
+            Services.WeatherService.Previous, Services.WeatherService.Shown, Services.WeatherService.Fade(instant));
+        foreach (var visual in _items)
+        {
+            if (Services.WeatherArt.Draws(visual.Item.Icon) && !ReferenceEquals(visual.Item.Icon, picture))
+            {
+                visual.Item.Icon = picture;
+                visual.InvalidateVisual();
+            }
+        }
+
+        return !instant && Services.WeatherService.IsFading;
     }
 
     /// <summary>Eases the bar toward the width its contents now ask for.</summary>
@@ -3813,7 +3854,7 @@ public sealed class DockBar : Canvas
         // shape drawn has been announced, which takes a frame after it.
         if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0 && !_labelFading
             && !_pillsMoving && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
-            && !BarIsResizing && !_sweeping && _announceAt is null && !_themeMorphing)
+            && !BarIsResizing && !_sweeping && _announceAt is null && !_themeMorphing && !_weatherFading)
         {
             UnhookRendering();
         }

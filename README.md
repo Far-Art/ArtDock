@@ -475,7 +475,7 @@ lands; bring it back into the
 - **The Add menu offers places and actions, not only apps**: alongside *Browse…*, the two
   searches (below, with the scans they share) and a few
   of the machine's own applications, **This PC**, the **User folder**, **Downloads**, the
-  **Recycle Bin**, **Start**, **Task View** and **Dark / light mode**. They are there because nothing else can supply them, or not as well. This
+  **Recycle Bin**, **Start**, **Task View**, **Dark / light mode** and **Weather**. They are there because nothing else can supply them, or not as well. This
   PC and the Recycle Bin are shell namespace extensions rather than shortcuts, so the file
   dialog cannot pick them, and they can be dropped only from somewhere they are shown —
   Windows 11 puts only the Recycle Bin on a new desktop. Once pinned they
@@ -498,11 +498,23 @@ lands; bring it back into the
   exposes no Start icon anywhere — see *Known gaps*.
   **Dark / light mode switches Windows between the two**, apps and taskbar together, as
   Settings' *Choose your mode* does: it writes the same two values and sends the same
-  announcement. Its icon is the mode Windows is in — a sun in light mode, a crescent moon with
-  stars in dark — and a click turns the one into the other, the sun spinning as its rays draw in
-  and a shadow sweeping over it. Its name is the mode too, *Light mode* or *Dark mode*, and it
-  has nothing to edit. It follows a change made anywhere else as well. In the Add menu it shows
-  both, a sun and a moon either side of a slash.
+  announcement. Its icon is a switch showing the mode Windows is in — its knob at the left with a
+  small sun in light mode, at the right with a crescent moon in dark — and a click slides the knob
+  across as the track darkens or lightens, so it is not taken for the weather. Its name is the
+  mode too, *Light mode* or *Dark mode*, and it has nothing to edit. It follows a change made
+  anywhere else as well. In the Add menu it shows both, a sun and a moon at the two ends.
+  **Weather shows the weather now**, the same weather the taskbar's Widgets button shows, and a
+  click opens the Widgets board and, with it open, closes it, as that button does. It asks no weather service: every minute, and on a wake, it reads
+  the button by UI Automation — the temperature, and the conditions in the language the Widgets
+  use — and tells which of Windows' 32 weather icons the button's picture is by drawing each at the
+  picture's size and taking the closest. Its icon is that one, with the temperature and its unit,
+  *16°C*, on a dark tab that reads on either bar, and its name is the button's two lines, *16°C
+  Cloudy*; one reading fades into the next. The icons are Windows' own files, fetched once from
+  Microsoft's file server and kept in the settings folder, never shipped; until then the dock draws
+  its own sky. The picture is drawn for the dock by Windows from the taskbar window, so it is read
+  whatever is in front of the taskbar, a full-screen game included. When the taskbar shows no weather — Widgets
+  off, or the button showing news — the last reading stays for three minutes, and then the item
+  shows a red mark and *Weather not available*. It has nothing to edit.
 - **Run as administrator**: right-click a program — an `.exe`, a shortcut to one, a `.bat`,
   `.cmd` or `.msc`, whatever Windows' own associations give the `runas` verb — and the entry
   is at the top, above the ones that act on the pin. It is greyed while the program is open,
@@ -1556,7 +1568,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand five hundred and thirty-five tests cover the cosine falloff (peak, range boundary,
+One thousand five hundred and ninety-two tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the

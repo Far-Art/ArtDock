@@ -22,11 +22,13 @@ public sealed class PinnedAppSetting
     /// What the item is called, never longer than <see cref="MaxLabelLength"/>: a longer name,
     /// however it arrives — typed, read off a program, or from a settings file written before
     /// the limit — is cut to it here, so nothing else has to. The light and dark switch is called
-    /// by the mode Windows is in now, whatever was stored.
+    /// by the mode Windows is in now, and the weather by the weather now, whatever was stored.
     /// </summary>
     public string Label
     {
-        get => DockCommands.IsThemeSwitch(TargetPath) ? DockCommands.ThemeLabel : _label;
+        get => DockCommands.IsThemeSwitch(TargetPath)
+            ? DockCommands.ThemeLabel
+            : DockCommands.IsWeather(TargetPath) ? DockCommands.WeatherLabel : _label;
         set => _label = ClampLabel(value);
     }
 

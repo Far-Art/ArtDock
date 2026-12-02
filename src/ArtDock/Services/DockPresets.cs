@@ -278,7 +278,8 @@ public static class DockPresets
     [
         ("start", DockCommands.StartTarget, Localization.Localizer.Get("Preset.Start")),
         ("taskview", DockCommands.TaskViewTarget, Localization.Localizer.Get("Preset.TaskView")),
-        ("theme", DockCommands.ThemeTarget, Localization.Localizer.Get("Preset.Theme"))
+        ("theme", DockCommands.ThemeTarget, Localization.Localizer.Get("Preset.Theme")),
+        ("weather", DockCommands.WeatherTarget, Localization.Localizer.Get("Preset.Weather"))
     ];
 
     /// <summary>

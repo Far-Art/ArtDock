@@ -166,6 +166,15 @@ public partial class App : Application
             }
         };
 
+        // Nor on the weather, which the weather item's row shows.
+        WeatherService.Changed += (_, _) =>
+        {
+            if (_settingsWindow is { IsLoaded: true })
+            {
+                _settingsWindow.RefreshWeatherRows();
+            }
+        };
+
         // And whether it has had to shrink to stay on its display, under the dock's size.
         _dockWindow.FitChanged += (_, _) =>
         {
