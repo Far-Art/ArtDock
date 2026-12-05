@@ -2931,6 +2931,50 @@ public sealed class DockBar : Canvas
         IsInsideHoverZone(local) && IsCoveredAt?.Invoke(_screenCursor.X, _screenCursor.Y) != true;
 
     /// <summary>
+    /// Whether the pointer is close enough to the dock, on its way in, for the frame loop to be
+    /// running before it arrives: the hover zone grown by <see cref="NearReach"/> each way.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// WPF posts each frame of a loop like the dock's at Render priority — unless its own marker
+    /// for input having been seen has not run for half a second, when it posts it at Input
+    /// priority instead, behind any mouse input waiting (<c>MediaContext.ScheduleNextRenderOp</c>,
+    /// <c>MaxTicksWithoutInput</c>). A loop woken by the pointer arriving was always in that state,
+    /// having slept, and the pointer moving over the dock is a stream of mouse input: recorded
+    /// 2026-12-05 at 120 Hz, the wave's second frame came 11 to 39 ms after its first, always as an
+    /// Input render, with the dock's thread idle in between — a fifth to two fifths of the wave's
+    /// growth in one step, at the start of every entry and nowhere else.
+    /// </para>
+    /// <para>
+    /// Running ahead of the pointer lets the marker run while nothing is waiting, so the wave's
+    /// first frames go out at Render priority. A loop with nothing to draw costs a cursor read a
+    /// frame and no drawing, and only while the pointer is this close to a dock it can reach.
+    /// </para>
+    /// </remarks>
+    private bool IsNearDock(Point local)
+    {
+        if (_items.Count == 0 || !IsOnScreen(local.X))
+        {
+            return false;
+        }
+
+        var (left, right) = _layout.HoverSpan(_items.Count, WaveAmplitude, RestingBarLeft());
+        var reach = NearReach;
+
+        return local.X >= left - reach
+            && local.X <= right + reach
+            && local.Y >= HoverTop - reach
+            && local.Y <= ActualHeight
+            && IsCoveredAt?.Invoke(_screenCursor.X, _screenCursor.Y) != true;
+    }
+
+    /// <summary>
+    /// How far outside the hover zone the frame loop starts, in DIPs: two icons, a little over the
+    /// way a quick pointer travels between two of the cursor watch's looks.
+    /// </summary>
+    private double NearReach => 2 * Metrics.BaseSize;
+
+    /// <summary>
     /// Places every icon at its resting position once. Magnification only ever adjusts the
     /// transforms from here, so these coordinates stay put for the life of the dock.
     /// </summary>
@@ -3013,6 +3057,11 @@ public sealed class DockBar : Canvas
         if (_pressedIndex >= 0 || IsPointingAtDock(local))
         {
             BeginGesture();
+        }
+        else if (IsNearDock(local))
+        {
+            // Frames run ahead of the pointer, so the wave's first ones are drawn on time.
+            EnsureRendering();
         }
     }
 
@@ -3854,7 +3903,8 @@ public sealed class DockBar : Canvas
         // shape drawn has been announced, which takes a frame after it.
         if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0 && !_labelFading
             && !_pillsMoving && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
-            && !BarIsResizing && !_sweeping && _announceAt is null && !_themeMorphing && !_weatherFading)
+            && !BarIsResizing && !_sweeping && _announceAt is null && !_themeMorphing && !_weatherFading
+            && !(TryGetLocalCursor(out var near) && IsNearDock(near)))
         {
             UnhookRendering();
         }

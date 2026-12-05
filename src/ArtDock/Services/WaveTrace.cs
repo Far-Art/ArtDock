@@ -70,6 +70,43 @@ internal static class WaveTrace
         Pending.Append(string.Create(CultureInfo.InvariantCulture, $"# {what}\t{Now:F2}\n"));
     }
 
+    /// <summary>
+    /// Notes, as events, every piece of work the dock's thread runs for a millisecond or more:
+    /// its priority, what it called, and how long it took — what holds a frame up.
+    /// </summary>
+    public static void WatchDispatcher(System.Windows.Threading.Dispatcher dispatcher)
+    {
+        if (Path is null)
+        {
+            return;
+        }
+
+        var method = typeof(System.Windows.Threading.DispatcherOperation)
+            .GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .FirstOrDefault(field => typeof(Delegate).IsAssignableFrom(field.FieldType));
+        var started = new Dictionary<System.Windows.Threading.DispatcherOperation, long>();
+
+        dispatcher.Hooks.OperationStarted += (_, e) => started[e.Operation] = System.Diagnostics.Stopwatch.GetTimestamp();
+        dispatcher.Hooks.OperationCompleted += (_, e) =>
+        {
+            if (!started.Remove(e.Operation, out var at))
+            {
+                return;
+            }
+
+            var ms = System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds;
+            if (ms < 1)
+            {
+                return;
+            }
+
+            var called = method?.GetValue(e.Operation) is Delegate d
+                ? $"{d.Method.DeclaringType?.Name}.{d.Method.Name}"
+                : "?";
+            Event(string.Create(CultureInfo.InvariantCulture, $"op {e.Operation.Priority} {called} {ms:F2}ms"));
+        };
+    }
+
     public static void Flush()
     {
         if (Path is null || Pending.Length == 0)

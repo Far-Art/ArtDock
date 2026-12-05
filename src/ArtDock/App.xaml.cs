@@ -22,6 +22,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        WaveTrace.WatchDispatcher(Dispatcher);
 
         // The dock has no main window in the usual sense; it lives in the tray.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
