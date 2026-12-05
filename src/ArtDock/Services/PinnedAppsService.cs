@@ -31,6 +31,20 @@ public sealed class PinnedAppsService
     private static readonly Dictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
+    /// The same for an item on a path that may be slow to answer (<see cref="SlowPaths"/>), with
+    /// the count of answers it was made at: such an icon is made from answers read behind the
+    /// dock's back, and is out of date when any of them changes.
+    /// </summary>
+    private static readonly Dictionary<string, (long Version, ImageSource? Icon)> SlowIconCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a pin on such a path is drawn as until its own icon is read, or if it cannot be: a document, a folder.</summary>
+    private static readonly ConcurrentDictionary<bool, ImageSource?> StandIns = new();
+
+    /// <summary>Where the questions go that may be slow to answer.</summary>
+    private static SlowPaths Slow => SlowPaths.Shared;
+
+    /// <summary>
     /// What each pinned shortcut points at, keyed by the shortcut's own path.
     /// </summary>
     /// <remarks>
@@ -450,17 +464,74 @@ public sealed class PinnedAppsService
         }
 
         var launched = Path.Combine(folder, stem + ".exe");
-        return File.Exists(launched) ? launched : null;
+        return FileExists(launched) ? launched : null;
     }
+
+    /// <summary>
+    /// Whether a file is there — for one on a path that may be slow to answer, as last read
+    /// behind the dock's back, and not until it has been (<see cref="SlowPaths"/>).
+    /// </summary>
+    private static bool FileExists(string path) =>
+        SlowPaths.IsSlow(path) ? Slow.Ask("file", path, File.Exists, false) : File.Exists(path);
+
+    /// <summary>Whether a path is a folder's, answered as <see cref="FileExists"/> is.</summary>
+    private static bool IsFolder(string path) =>
+        SlowPaths.IsSlow(path) ? StampOf(path)?.Folder ?? false : Directory.Exists(path);
+
+    /// <summary>
+    /// When a file on a path that may be slow to answer was last written, and whether it is a
+    /// folder — the two things asked of the disk before a thumbnail — as last read, or null
+    /// until they have been, or for a file that cannot be asked about.
+    /// </summary>
+    private static (DateTime Written, bool Folder)? StampOf(string path) =>
+        Slow.Ask<(DateTime Written, bool Folder)?>("stamp", path, ReadStamp, null);
+
+    /// <summary>What Windows gives as the time a file that is not there was written: the start of 1601.</summary>
+    private static readonly DateTime NotThere = DateTime.FromFileTimeUtc(0);
+
+    private static (DateTime Written, bool Folder)? ReadStamp(string path)
+    {
+        try
+        {
+            return (File.GetLastWriteTimeUtc(path), Directory.Exists(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The shell's icon for a target — read behind the dock's back, and null until it has been,
+    /// for one on a path that may be slow to answer, or a shortcut that points at one.
+    /// </summary>
+    /// <param name="target">What the shell is asked about.</param>
+    /// <param name="opens">Where it points, for a shortcut.</param>
+    private static ImageSource? ShellIcon(string target, string? opens = null) =>
+        SlowPaths.IsSlow(target) || SlowPaths.IsSlow(opens)
+            ? Slow.AskOnce("icon", target, path => ShellIcons.Load(path, IconPixelSize), opens)
+            : ShellIcons.Load(target, IconPixelSize);
+
+    /// <summary>
+    /// What a pin on a path that may be slow to answer is drawn as while its icon is not known,
+    /// and when it cannot be read — the share not there: Windows' plain document, or its folder
+    /// for a target with no extension. Windows' own files, so nothing is asked of the path.
+    /// </summary>
+    private static ImageSource? StandInFor(string target) =>
+        StandIns.GetOrAdd(
+            Path.GetExtension(Path.TrimEndingDirectorySeparator(target)).Length == 0,
+            folder => ShellIcons.LoadFromLocation(
+                folder ? @"%SystemRoot%\System32\imageres.dll,-3" : @"%SystemRoot%\System32\imageres.dll,-2",
+                IconPixelSize));
 
     /// <summary>
     /// The app ID a pinned shortcut gives what it starts (<see cref="ShellLink.AppId"/>), or null
     /// for a pin that is not a shortcut, or a shortcut that gives none.
     /// </summary>
     public static string? ShortcutAppId(string? target) =>
-        target is { Length: > 0 } path && Path.GetExtension(path).Equals(".lnk", StringComparison.OrdinalIgnoreCase)
-            ? ShortcutAppIdCache.GetOrAdd(path, ShellLink.AppId)
-            : null;
+        target is not { Length: > 0 } path || !Path.GetExtension(path).Equals(".lnk", StringComparison.OrdinalIgnoreCase) ? null
+        : SlowPaths.IsSlow(path) ? Slow.Ask<string?>("app id", path, ShellLink.AppId, null)
+        : ShortcutAppIdCache.GetOrAdd(path, ShellLink.AppId);
 
     /// <summary>
     /// Which windows are a document pin's: those whose title names the document, among the windows
@@ -486,7 +557,7 @@ public sealed class PinnedAppsService
             || Path.GetExtension(path) is not { Length: > 1 } extension
             || extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase)
-            || !File.Exists(path))
+            || !FileExists(path))
         {
             return null;
         }
@@ -516,11 +587,11 @@ public sealed class PinnedAppsService
             ? linkTarget
             : target;
 
-        return opens is { Length: > 0 } path
-            && !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            && !DockCommands.IsCommand(path)
-                ? ExplorerFolderCache.GetOrAdd(path, ShellNames.FolderName)
-                : null;
+        return opens is not { Length: > 0 } path
+            || path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            || DockCommands.IsCommand(path) ? null
+            : SlowPaths.IsSlow(path) ? Slow.Ask<string?>("folder", path, ShellNames.FolderName, null)
+            : ExplorerFolderCache.GetOrAdd(path, ShellNames.FolderName);
     }
 
     /// <summary>
@@ -539,6 +610,12 @@ public sealed class PinnedAppsService
             || !Path.GetExtension(path).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
         {
             return null;
+        }
+
+        // A shortcut that is itself on a share: read behind the dock's back, and not known until it is.
+        if (SlowPaths.IsSlow(path))
+        {
+            return Slow.Ask<string?>("link", path, ShellLink.ResolveTarget, null);
         }
 
         if (LinkTargetCache.TryGetValue(path, out var cached))
@@ -634,7 +711,21 @@ public sealed class PinnedAppsService
         // The set's key carries when its files last changed, so an edited set is not served
         // from what was cached for the old one.
         var key = $"{iconSet?.Key}{item.IconPath}{item.ShellTarget}{item.FolderColor}{item.FolderSymbol}{item.FolderText}{item.FolderSymbolTone}";
-        if (IconCache.TryGetValue(key, out var cached))
+
+        // What the shell is asked about, or the image chosen, may be on a share: such an icon
+        // is made from answers read behind the dock's back, kept only for as long as they stand,
+        // and drawn as a plain document or folder while its own is not known.
+        var slowTarget = SlowPaths.IsSlow(item.ShellTarget) || SlowPaths.IsSlow(item.LinkTarget);
+        var slow = slowTarget || SlowPaths.IsSlow(item.IconPath);
+        var version = slow ? Slow.Version : 0;
+        if (slow)
+        {
+            if (SlowIconCache.TryGetValue(key, out var made) && made.Version == version)
+            {
+                return made.Icon ?? (slowTarget ? StandInFor(item.ShellTarget) : null);
+            }
+        }
+        else if (IconCache.TryGetValue(key, out var cached))
         {
             return cached;
         }
@@ -656,7 +747,15 @@ public sealed class PinnedAppsService
             ? DockCommands.IconFor(item.ShellTarget)
             : DockPresets.IsRecycleBin(item.ShellTarget)
                 ? RecycleBinIcon()
-                : ShellIcons.Load(item.ShellTarget, IconPixelSize);
+                : ShellIcon(item.ShellTarget, item.LinkTarget);
+
+        // Kept with the count of answers it was made at, and a stand-in drawn where the
+        // target's own icon is not known, or cannot be read: see above.
+        if (slow)
+        {
+            SlowIconCache[key] = (version, icon);
+            return icon ?? (slowTarget ? StandInFor(item.ShellTarget) : null);
+        }
 
         // The Recycle Bin is drawn full or empty and changes between the two by itself, so it
         // is the one icon read afresh every time. A cached copy is wrong from the moment the
@@ -873,16 +972,41 @@ public sealed class PinnedAppsService
         }
 
         var path = item.TargetPath!;
+
+        // On a share, the disk is asked behind the dock's back, and there is no thumbnail until
+        // it has answered: the file's icon meanwhile, as for one still being made.
+        var slow = SlowPaths.IsSlow(path);
+        bool? folder = null;
         DateTime written;
-        try
+        if (slow)
         {
-            // A file that is not there reads as written in 1601, which is as good a stamp as
-            // any: the miss is kept until the file appears.
-            written = File.GetLastWriteTimeUtc(path);
+            if (StampOf(path) is not { } stamp)
+            {
+                return null;
+            }
+
+            (written, folder) = stamp;
+
+            // Not there, as far as could be told — a share that does not answer says the same —
+            // so there is nothing to draw, and the thread that draws thumbnails is not sent to
+            // wait on it. It is asked again as any old answer is, and drawn once it is there.
+            if (written == NotThere)
+            {
+                return null;
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        else
         {
-            return null;
+            try
+            {
+                // A file that is not there reads as written in 1601, which is as good a stamp as
+                // any: the miss is kept until the file appears.
+                written = File.GetLastWriteTimeUtc(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
         }
 
         if (ThumbnailCache.TryGetValue(path, out var cached) && cached.Written == written)
@@ -900,15 +1024,16 @@ public sealed class PinnedAppsService
         {
             // A folder has a thumbnail too, of what it holds, but a folder named like a file
             // keeps the folder's icon. Asked only on a miss, so a pin already read costs nothing more.
-            if (Directory.Exists(path))
+            if (folder ?? Directory.Exists(path))
             {
                 ThumbnailCache[path] = (written, null);
                 return null;
             }
 
             // What Windows has made already is taken at once, so a dock coming up shows its
-            // pictures from the start; what it would have to make is made off this thread.
-            if (ShellIcons.LoadCachedThumbnail(path, IconPixelSize) is { } image)
+            // pictures from the start; what it would have to make is made off this thread —
+            // as is every thumbnail of a file on a share, which even to look for is to ask it.
+            if (!slow && ShellIcons.LoadCachedThumbnail(path, IconPixelSize) is { } image)
             {
                 ThumbnailCache[path] = (written, image);
                 return image;
@@ -918,7 +1043,10 @@ public sealed class PinnedAppsService
         // Nothing is kept for it yet, so it is asked again once drawn. A folder the dock looks
         // into is turned away by the drawing.
         DrawLater(path, written, source);
-        return null;
+
+        // A file on a share heard to have changed is read again whole, where any other has its
+        // picture swapped in place: the one it had stays up until the new one is made.
+        return slow && ThumbnailCache.TryGetValue(path, out var old) ? old.Image : null;
     }
 
     /// <summary>
@@ -1100,7 +1228,7 @@ public sealed class PinnedAppsService
         }
 
         var extension = Path.GetExtension(path);
-        if (extension.Length < 2 || IsProgramType(extension) || Directory.Exists(path))
+        if (extension.Length < 2 || IsProgramType(extension) || IsFolder(path))
         {
             return null;
         }
@@ -1113,8 +1241,29 @@ public sealed class PinnedAppsService
     /// The icon of a file's type, for an item drawn by the file's thumbnail to put over it
     /// (<see cref="DockItem.TypeIcon"/>): read once a type, the shell's for the first file of it met.
     /// </summary>
-    private static ImageSource? TypeIconOf(string path) =>
-        BadgeCache.GetOrAdd(Path.GetExtension(path), _ => ShellIcons.Load(path, IconPixelSize));
+    private static ImageSource? TypeIconOf(string path)
+    {
+        var extension = Path.GetExtension(path);
+        if (BadgeCache.TryGetValue(extension, out var known))
+        {
+            return known;
+        }
+
+        if (!SlowPaths.IsSlow(path))
+        {
+            return BadgeCache.GetOrAdd(extension, _ => ShellIcons.Load(path, IconPixelSize));
+        }
+
+        // Of a file on a share, kept only once it is read: the next file of the type is asked
+        // again rather than given nothing for good.
+        var icon = ShellIcon(path);
+        if (icon is not null)
+        {
+            BadgeCache[extension] = icon;
+        }
+
+        return icon;
+    }
 
     /// <summary>
     /// What an icon set is told about an item.
@@ -1131,7 +1280,7 @@ public sealed class PinnedAppsService
         var isFolder = false;
         if (iconSet.MatchesFolders && item.TargetPath is { Length: > 0 } target)
         {
-            isFolder = DriveSpace.RootOf(target) is null && Directory.Exists(target);
+            isFolder = DriveSpace.RootOf(target) is null && IsFolder(target);
         }
 
         bool? binEmpty = iconSet.MatchesRecycleBinState && DockPresets.IsRecycleBin(item.TargetPath)
@@ -1148,6 +1297,7 @@ public sealed class PinnedAppsService
     public static void ClearIconCache()
     {
         IconCache.Clear();
+        SlowIconCache.Clear();
         ThumbnailCache.Clear();
         DrawnCache.Clear();
         BadgeCache.Clear();
@@ -1155,6 +1305,9 @@ public sealed class PinnedAppsService
         ExplorerFolderCache.Clear();
         ShortcutAppIdCache.Clear();
         HandlerCache.Clear();
+
+        // What is on a share is read again behind the dock's back, and shown as it was meanwhile.
+        Slow.ReadAgain();
     }
 
     /// <summary>
@@ -1166,11 +1319,15 @@ public sealed class PinnedAppsService
     public static void ForgetAssociations()
     {
         IconCache.Clear();
+        SlowIconCache.Clear();
         BadgeCache.Clear();
         ThumbnailCache.Clear();
         ThumbnailTypes.Clear();
         RunAsTypes.Clear();
         HandlerCache.Clear();
+
+        // The icons of files on a share are the shell's too, and are read again behind the dock's back.
+        Slow.ReadAgain();
     }
 
     /// <summary>
@@ -1182,7 +1339,14 @@ public sealed class PinnedAppsService
     /// so the file is not left locked — a dock holding a handle on someone's PNG would stop
     /// them moving or deleting it.
     /// </remarks>
-    public static ImageSource? LoadImageFile(string path)
+    /// <remarks>
+    /// A file on a share is read behind the dock's back (<see cref="SlowPaths"/>), and is null
+    /// until it has been.
+    /// </remarks>
+    public static ImageSource? LoadImageFile(string path) =>
+        SlowPaths.IsSlow(path) ? Slow.AskOnce("image", path, ReadImageFile) : ReadImageFile(path);
+
+    private static ImageSource? ReadImageFile(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {

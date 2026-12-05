@@ -17,20 +17,45 @@ namespace ArtDock.Services;
 /// watched — gone, offline, refused — is left unwatched, and its files are redrawn as before,
 /// when the dock next reads its items.
 /// </para>
+/// <para>
+/// A folder on a share is taken up, and let go, off the caller's thread
+/// (<see cref="SlowPaths.IsSlow(string?)"/>): to watch it is to open it, and a share that does
+/// not answer keeps whoever opens it waiting for as long as Windows takes to give up.
+/// </para>
 /// </remarks>
 public sealed class PinnedFileWatch : IDisposable
 {
     private readonly Action<string> _changed;
-    private readonly Dictionary<string, FileSystemWatcher> _folders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<string, bool> _isSlow;
+
+    /// <summary>
+    /// The folders watched, each with its watch — null while one on a share is still being
+    /// taken up. Locked, since such a watch arrives from another thread.
+    /// </summary>
+    private readonly Dictionary<string, FileSystemWatcher?> _folders = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The files watched for, replaced whole, so the system's threads read one set or the next.</summary>
     private volatile HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="changed">Told the path of a watched file that changed, on a thread of the system's.</param>
-    public PinnedFileWatch(Action<string> changed) => _changed = changed;
+    /// <param name="isSlow">Which folders are taken up off the caller's thread; null for those on a share or a disc.</param>
+    public PinnedFileWatch(Action<string> changed, Func<string, bool>? isSlow = null)
+    {
+        _changed = changed;
+        _isSlow = isSlow ?? SlowPaths.IsSlow;
+    }
 
-    /// <summary>The folders watched now, for the tests.</summary>
-    public IReadOnlyCollection<string> Folders => _folders.Keys;
+    /// <summary>The folders watched now — those still being taken up among them — for the tests.</summary>
+    public IReadOnlyCollection<string> Folders
+    {
+        get
+        {
+            lock (_folders)
+            {
+                return [.. _folders.Keys];
+            }
+        }
+    }
 
     /// <summary>
     /// Watches these files, and no others: folders that hold none of them any more are let go,
@@ -50,33 +75,93 @@ public sealed class PinnedFileWatch : IDisposable
         _files = wanted;
 
         var folders = wanted.Select(file => Path.GetDirectoryName(file)!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var gone in _folders.Keys.Where(folder => !folders.Contains(folder)).ToList())
+        List<string> taken;
+        lock (_folders)
         {
-            _folders[gone].Dispose();
-            _folders.Remove(gone);
+            foreach (var gone in _folders.Keys.Where(folder => !folders.Contains(folder)).ToList())
+            {
+                LetGo(gone, _folders[gone]);
+                _folders.Remove(gone);
+            }
+
+            taken = [.. folders.Where(folder => !_folders.ContainsKey(folder))];
+            foreach (var folder in taken)
+            {
+                _folders[folder] = null;
+            }
         }
 
-        foreach (var folder in folders.Where(folder => !_folders.ContainsKey(folder)))
+        foreach (var folder in taken)
         {
-            try
+            if (_isSlow(folder))
             {
-                var watcher = new FileSystemWatcher(folder)
-                {
-                    IncludeSubdirectories = false,
-                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName
-                };
-                watcher.Changed += (_, e) => Heard(e.FullPath);
-                watcher.Created += (_, e) => Heard(e.FullPath);
+                Task.Run(() => TakeUp(folder));
+            }
+            else
+            {
+                TakeUp(folder);
+            }
+        }
+    }
 
-                // An app that saves by writing a new file and renaming it over the old.
-                watcher.Renamed += (_, e) => Heard(e.FullPath);
-                watcher.EnableRaisingEvents = true;
-                _folders[folder] = watcher;
-            }
-            catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+    /// <summary>Starts a folder's watch, and keeps it if the folder is still wanted once it has started.</summary>
+    private void TakeUp(string folder)
+    {
+        FileSystemWatcher? watcher = null;
+        try
+        {
+            watcher = new FileSystemWatcher(folder)
             {
-                // Not watchable: its files are drawn again when the items are next read.
+                IncludeSubdirectories = false,
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName
+            };
+            watcher.Changed += (_, e) => Heard(e.FullPath);
+            watcher.Created += (_, e) => Heard(e.FullPath);
+
+            // An app that saves by writing a new file and renaming it over the old.
+            watcher.Renamed += (_, e) => Heard(e.FullPath);
+            watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            // Not watchable: its files are drawn again when the items are next read.
+            watcher?.Dispose();
+            watcher = null;
+        }
+
+        lock (_folders)
+        {
+            // Let go, or let go and taken up again, while this was starting: not this one's to keep.
+            if (_folders.TryGetValue(folder, out var kept) && kept is null && watcher is not null)
+            {
+                _folders[folder] = watcher;
+                return;
             }
+
+            if (watcher is null && _folders.TryGetValue(folder, out kept) && kept is null)
+            {
+                _folders.Remove(folder);
+            }
+        }
+
+        watcher?.Dispose();
+    }
+
+    /// <summary>Ends a folder's watch — off this thread for one on a share, which closing may wait on too.</summary>
+    private void LetGo(string folder, FileSystemWatcher? watcher)
+    {
+        if (watcher is null)
+        {
+            return;
+        }
+
+        if (_isSlow(folder))
+        {
+            Task.Run(watcher.Dispose);
+        }
+        else
+        {
+            watcher.Dispose();
         }
     }
 
@@ -90,12 +175,16 @@ public sealed class PinnedFileWatch : IDisposable
 
     public void Dispose()
     {
-        foreach (var watcher in _folders.Values)
+        lock (_folders)
         {
-            watcher.Dispose();
+            foreach (var (folder, watcher) in _folders)
+            {
+                LetGo(folder, watcher);
+            }
+
+            _folders.Clear();
         }
 
-        _folders.Clear();
         _files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 }

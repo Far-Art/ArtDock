@@ -140,6 +140,17 @@ public partial class App : Application
             }
         });
 
+        // What is asked about a pin on a share is read behind the dock's back, and arrives the
+        // same way: the dock reads its items again, and the dialog's list its icons.
+        SlowPaths.Shared.Read += () => Dispatcher.BeginInvoke(() =>
+        {
+            _dockWindow?.NoteSlowPathsRead();
+            if (_settingsWindow is { IsLoaded: true })
+            {
+                _settingsWindow.RefreshRowsShowing(null);
+            }
+        });
+
         // Nor on file associations: a default app changed shows in its list's icons too.
         _dockWindow.AssociationsChanged += (_, _) =>
         {
@@ -223,6 +234,11 @@ public partial class App : Application
         // is up and off its thread: it asks Task Scheduler, and nothing on screen waits for it.
         Dispatcher.BeginInvoke(
             () => Task.Run(Interop.Autostart.Refresh), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+
+        // And the Start menu's shortcuts read, on a thread of their own, before a drag out of
+        // Start or a look at the taskbar's pins wants them — either would read them on this one.
+        Dispatcher.BeginInvoke(
+            StartMenuIndex.Shared.Warm, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
         // Lets a shortcut open the dialog straight away, rather than making the tray icon
         // the only route to it.

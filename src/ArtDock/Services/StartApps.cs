@@ -18,9 +18,9 @@ namespace ArtDock.Services;
 /// under the name Start shows it by.
 /// </para>
 /// <para>
-/// Start does not say where that shortcut is, only what it opens, so it is looked for
-/// (<see cref="Shortcut"/>): first among the shortcuts named as Start names the app, which is
-/// nearly always one file, and only then among all of them. A program with no shortcut to be
+/// Start does not say where that shortcut is, only what it opens, so it is looked for: first
+/// among the shortcuts named as Start names the app, which is nearly always one file, and only
+/// then among all of them. A program with no shortcut to be
 /// found is pinned as the program itself, and one with no file at all by its app ID, which
 /// opens it as Start does.
 /// </para>
@@ -42,8 +42,9 @@ public static class StartApps
     /// <summary>Builds the pin for an app, named as <see cref="TargetOf"/> names it.</summary>
     /// <param name="target"><c>shell:AppsFolder\</c> and the app's ID.</param>
     /// <param name="shortcuts">
-    /// The Start menu's shortcut files, for finding a desktop program's. Null looks where
-    /// <see cref="InstalledApps.ShortcutFiles"/> does; asked for only if the app is one.
+    /// The Start menu's shortcut files, for finding a desktop program's, asked for only if the
+    /// app is one. Null looks among the Start menu's own, as <see cref="StartMenuIndex"/> has
+    /// read them.
     /// </param>
     /// <returns>A pin, or <see langword="null"/> when Start has no app by that ID.</returns>
     /// <remarks>Asks the shell, and reads shortcuts through it, so call it on an STA thread.</remarks>
@@ -88,10 +89,7 @@ public static class StartApps
             return ById(appId, name);
         }
 
-        var files = (shortcuts ?? InstalledApps.ShortcutFiles)().ToList();
-        if ((Shortcut(name, opens, appId, files.Where(file => IsNamed(file, name)).Select(Read))
-                ?? Shortcut(name, opens, appId, files.Where(file => !IsNamed(file, name)).Select(Read)))
-            is { } link)
+        if (Shortcut(name, opens, appId, shortcuts) is { } link)
         {
             return new PinnedAppSetting
             {
@@ -108,6 +106,34 @@ public static class StartApps
         }
 
         return ById(appId, name);
+    }
+
+    /// <summary>
+    /// The shortcut Start's entry stands for, wherever it is, or null when there is none.
+    /// </summary>
+    /// <remarks>
+    /// Among the shortcuts already read (<see cref="StartMenuIndex"/>), which is nearly always,
+    /// and costs nothing. Before they have been — a drag in the dock's first moments — the files
+    /// are read here as they always were: those named as Start names the app first, nearly
+    /// always one file, and only then the rest, which is the best part of a second on the dock's
+    /// thread; the reading is asked for meanwhile, for the next drag.
+    /// </remarks>
+    private static string? Shortcut(string name, string opens, string appId, Func<IEnumerable<string>>? files)
+    {
+        if (files is null && StartMenuIndex.Shared.Current is { } read)
+        {
+            return Shortcut(name, opens, appId, read.Where(shortcut => IsNamed(shortcut.Link, name)))
+                ?? Shortcut(name, opens, appId, read.Where(shortcut => !IsNamed(shortcut.Link, name)));
+        }
+
+        if (files is null)
+        {
+            StartMenuIndex.Shared.Warm();
+        }
+
+        var found = (files ?? InstalledApps.ShortcutFiles)().ToList();
+        return Shortcut(name, opens, appId, found.Where(file => IsNamed(file, name)).Select(Read))
+            ?? Shortcut(name, opens, appId, found.Where(file => !IsNamed(file, name)).Select(Read));
     }
 
     /// <summary>

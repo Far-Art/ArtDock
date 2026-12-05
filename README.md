@@ -378,7 +378,10 @@ lands; bring it back into the
   corner on the dock; a file with no thumbnail keeps its icon and carries its extension
   (*PDF*, *TXT*) in a pill in the same place, so it is not taken for its program — or either
   mark, or none, as the item editor's *File type* chooses for that item. Unless the editor's *Use the file's icon instead of a thumbnail* is
-  ticked; an image chosen for the item wins over both. **A folder can be drawn by the dock
+  ticked; an image chosen for the item wins over both. **A pin on a network share or drive, or
+  on a disc, never holds the dock up**: what the dock needs to know of it is read behind the
+  dock's back, the pin drawn as a plain document or folder until it is — and for as long as the
+  share does not answer — and as itself from then on. **A folder can be drawn by the dock
   instead of with Windows' folder icon**, in the manner of Windows 11's own folders:
   *Customize* draws it, and opens under it a colour of its own — from swatches, a colour wheel
   or hex — and on its front either one of 32 symbols from Windows' own symbol font or up to six
@@ -866,7 +869,9 @@ src/ArtDock/
                FolderArt (the folders the dock draws, from Assets/folder.svg),
                IconShadow (the shadow an icon casts onto the bar), SvgBlur (the blur
                both of those use), RunningAppsService, DockPresets, DockCommands, DroppedItems,
-               StartApps (the pin for an app dragged out of the Start menu), TrayIcon, Screens,
+               StartApps (the pin for an app dragged out of the Start menu), StartMenuIndex
+               (the Start menu's shortcuts, read once and ahead), SlowPaths (what is asked of
+               a share, read off the dock's thread), TrayIcon, Screens,
                SingleInstance, MemoryTrim, FullscreenApps, ProgramScan,
                GameLibraries, InstalledApps, AppUpdater (the dock's own updates)
   Program.cs   the entry point, which hands Velopack's installer launches over first
@@ -1222,6 +1227,30 @@ turned away once, on the
 reasoning that a dock of documents is not what anyone means by pinning — a judgement made on
 the user's behalf and enforced by doing nothing at all when they dropped one.
 
+**What is on a share is asked about behind the dock's back** (`Services/SlowPaths`). Reading a
+pin asks the disk and the shell several things — whether the file is there, where a shortcut
+points, which folder it opens, its icon — and of a share that does not answer each takes Windows
+many seconds to give up on: measured at 21 s for one `File.Exists` of an address nothing is at,
+on the dock's thread, with the dock stopped for all of it. So for a path on another machine, on
+a network drive or on a disc — told from Windows' table of drive letters, which asks nothing of
+the drive — each question is answered at once with what was last read, or with "not known yet"
+the first time, and read on a thread of its own, one a server or drive so that a dead share
+holds up only what is asked of it. The pin is a plain document or folder meanwhile; when an
+answer comes that is not the one given out, the dock reads its items again, from the answers
+kept. Measured the same way after: the pin made and drawn in a tenth of a second the first time,
+most of it the first of anything, and a fifth of a millisecond after. Paths on this machine's
+own drives are read as they always were, at once. The folder of a pinned file on a share is
+opened for watching off the dock's thread too. Not covered: a click on such a pin, which is the
+shell's to open and waits on the share as Explorer would.
+
+**The Start menu's shortcuts are read once, ahead** (`Services/StartMenuIndex`). Matching a
+running app, a taskbar pin or an app dragged out of Start to its shortcut means knowing what
+every shortcut in the Start menu and on the desktop opens — two questions of the shell for each,
+0.3 to 0.7 s for the 148 here — and it was read where it was wanted: on the dock's thread, for a
+drag out of Start and for *Add from taskbar*. It is read on a thread of its own once the dock is
+up, kept, and handed to whoever asks; the folders are watched, so a shortcut added or removed
+puts the reading out of date and has it made again, two seconds after the last change.
+
 **The sheet's shape is set once, not twice.** `BackdropWindow.Place` used to end by clipping
 the sheet to its own window, which `SyncBackdrop` then immediately replaced with the bar's
 rectangle. The first clip never survived to be seen on purpose — but it was seen by accident,
@@ -1569,7 +1598,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand five hundred and ninety-one tests cover the cosine falloff (peak, range boundary,
+One thousand six hundred and thirty tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -2206,6 +2235,16 @@ files read only from a record of a known version and length. A list written thro
 own interface and read back as written, under a name of each length, its recent groups gone when recent files are off, and
 deleted afterwards; and *End task* never offered on the shell's processes, the dock, or a
 process it cannot name.
+
+Thirty-nine cover what is read off the dock's thread (`SlowPathsTests`, `StartMenuIndexTests`,
+`PinnedFileWatchTests`). Which paths count as slow — a share, a network drive, a disc, and
+nothing on this machine or that is no path; a question answered "not known yet" at once, read on
+another thread and told of when the answer differs; one share that never answers holding up
+none of another's; an answer read again once old, a picture kept, a changed file read again at
+once; and a pin and a shortcut on a share made with nothing asked of the share on the caller's
+thread, where a pin on this machine is still read at once. The Start menu's shortcuts read once,
+ahead and on another thread, and again after a shortcut is added; and a folder on a share
+watched once it has been opened behind the caller.
 
 ## Licence
 

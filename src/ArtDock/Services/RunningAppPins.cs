@@ -11,10 +11,11 @@ namespace ArtDock.Services;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Worked out on a thread of its own: finding the Start menu's shortcut reads every shortcut
+/// Worked out on a thread of its own: finding the Start menu's shortcut may read every shortcut
 /// there through the shell, which is too slow for the dock's thread, and an app the dock has
-/// just seen open can wait a moment to appear. The shortcuts are read once and again only
-/// after a while, so an app installed since is found by its shortcut too.
+/// just seen open can wait a moment to appear. The shortcuts are <see cref="StartMenuIndex"/>'s,
+/// read once and again when the Start menu changes, so an app installed since is found by its
+/// shortcut too.
 /// </para>
 /// <para>
 /// Each app is asked about once for as long as it runs; the answer, null included — the dock
@@ -24,9 +25,6 @@ namespace ArtDock.Services;
 /// </remarks>
 public sealed class RunningAppPins : IDisposable
 {
-    /// <summary>How long the Start menu's shortcuts are trusted before they are read again.</summary>
-    private static readonly TimeSpan ShortcutsAge = TimeSpan.FromMinutes(2);
-
     private readonly Dispatcher _dock;
     private readonly BlockingCollection<(string Key, string Path, string? AppId)> _asked = new();
     private readonly ConcurrentDictionary<string, PinnedAppSetting?> _found = new(StringComparer.Ordinal);
@@ -83,8 +81,6 @@ public sealed class RunningAppPins : IDisposable
 
     private void Work()
     {
-        IReadOnlyList<TaskbarPins.StartShortcut>? shortcuts = null;
-        var read = DateTime.MinValue;
         try
         {
             foreach (var (key, path, appId) in _asked.GetConsumingEnumerable())
@@ -92,17 +88,7 @@ public sealed class RunningAppPins : IDisposable
                 PinnedAppSetting? pin = null;
                 try
                 {
-                    var start = new Lazy<IReadOnlyList<TaskbarPins.StartShortcut>>(() =>
-                    {
-                        if (shortcuts is null || DateTime.UtcNow - read > ShortcutsAge)
-                        {
-                            shortcuts = TaskbarPins.StartShortcuts();
-                            read = DateTime.UtcNow;
-                        }
-
-                        return shortcuts;
-                    });
-
+                    var start = new Lazy<IReadOnlyList<TaskbarPins.StartShortcut>>(StartMenuIndex.Shared.Get);
                     pin = TaskbarPins.OpenPin(path, appId, start);
                 }
                 catch (Exception)

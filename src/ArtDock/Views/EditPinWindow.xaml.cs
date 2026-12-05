@@ -203,6 +203,10 @@ public sealed partial class EditPinWindow : Window
         PinnedAppsService.ThumbnailDrawn += OnThumbnailDrawn;
         Closed += (_, _) => PinnedAppsService.ThumbnailDrawn -= OnThumbnailDrawn;
 
+        // As does the icon of a target on a share, which is read behind the dialog's back.
+        SlowPaths.Shared.Read += OnSlowPathsRead;
+        Closed += (_, _) => SlowPaths.Shared.Read -= OnSlowPathsRead;
+
         Loaded += (_, _) =>
         {
             // The dock never takes the foreground, so its process has no foreground
@@ -701,6 +705,14 @@ public sealed partial class EditPinWindow : Window
     private void OnThumbnailDrawn(string path) => Dispatcher.BeginInvoke(() =>
     {
         if (IsLoaded && string.Equals(path, EditedTargetPath, StringComparison.OrdinalIgnoreCase))
+        {
+            RefreshIcon();
+        }
+    });
+
+    private void OnSlowPathsRead() => Dispatcher.BeginInvoke(() =>
+    {
+        if (IsLoaded && (SlowPaths.IsSlow(EditedTargetPath) || SlowPaths.IsSlow(_iconPath)))
         {
             RefreshIcon();
         }

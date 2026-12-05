@@ -102,4 +102,32 @@ public sealed class PinnedFileWatchTests : IDisposable
         watch.Watch([second, Path.Combine(_folder, "gone", "lost.txt")]);
         Assert.Equal([other], watch.Folders, StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// A folder on a share is opened off the caller's thread, since a share that does not answer
+    /// keeps whoever opens it waiting: it counts as watched from the start, is heard once it has
+    /// been opened, and is let go like any other.
+    /// </summary>
+    [Fact]
+    public void AFolderOnAShare_TakenUpBehindTheCaller_IsStillHeard_AndLetGo()
+    {
+        var pinned = FileIn("shared.txt");
+        var heard = new ConcurrentQueue<string>();
+
+        using var watch = new PinnedFileWatch(heard.Enqueue, isSlow: _ => true);
+        watch.Watch([pinned]);
+        Assert.Equal([_folder], watch.Folders, StringComparer.OrdinalIgnoreCase);
+
+        // Taken up on its own time: a save is heard once it has been.
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < until && !HeardWithin(heard, pinned, 200))
+        {
+            File.WriteAllText(pinned, Guid.NewGuid().ToString());
+        }
+
+        Assert.Contains(pinned, heard, StringComparer.OrdinalIgnoreCase);
+
+        watch.Watch([]);
+        Assert.Empty(watch.Folders);
+    }
 }

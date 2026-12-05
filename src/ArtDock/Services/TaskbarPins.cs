@@ -48,8 +48,8 @@ public static class TaskbarPins
     /// The taskbar's pins that <paramref name="existing"/> does not have.
     /// </summary>
     /// <remarks>
-    /// Reads shortcuts through the shell, so call it on an STA thread. The Start menu is walked
-    /// only if a shortcut needs it, and only once.
+    /// Reads shortcuts through the shell, so call it on an STA thread. The Start menu's are asked
+    /// for only if a shortcut needs them, and are mostly read already (<see cref="StartMenuIndex"/>).
     /// </remarks>
     public static TaskbarImport Find(IEnumerable<PinnedAppSetting> existing)
     {
@@ -59,7 +59,7 @@ public static class TaskbarPins
             return new TaskbarImport([], 0);
         }
 
-        var start = new Lazy<IReadOnlyList<StartShortcut>>(StartShortcuts);
+        var start = new Lazy<IReadOnlyList<StartShortcut>>(StartMenuIndex.Shared.Get);
         var have = new HashSet<string>(
             existing.Select(KeyOf).OfType<string>(), StringComparer.OrdinalIgnoreCase);
 
@@ -97,7 +97,7 @@ public static class TaskbarPins
         IEnumerable<ShellIdList.Item> pinned,
         IEnumerable<(string Path, string? AppId)> open)
     {
-        var start = new Lazy<IReadOnlyList<StartShortcut>>(StartShortcuts);
+        var start = new Lazy<IReadOnlyList<StartShortcut>>(StartMenuIndex.Shared.Get);
         var have = new HashSet<string>(
             existing.Select(KeyOf).OfType<string>(), StringComparer.OrdinalIgnoreCase);
         var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -379,6 +379,10 @@ public static class TaskbarPins
     }
 
     /// <summary>Every shortcut in the Start menu and on the desktop, and what each opens.</summary>
+    /// <remarks>
+    /// Read afresh, which takes the best part of a second: ask <see cref="StartMenuIndex"/>, which
+    /// has it read already, rather than this.
+    /// </remarks>
     public static IReadOnlyList<StartShortcut> StartShortcuts() =>
     [
         .. InstalledApps.ShortcutFiles().Select(link => new StartShortcut(link, ShellLink.ResolveTarget(link), ShellLink.AppId(link)))

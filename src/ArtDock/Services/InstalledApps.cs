@@ -116,7 +116,8 @@ public static class InstalledApps
     public static IEnumerable<string> ShortcutFiles() =>
         Places().SelectMany(place => Shortcuts(place.Folder, place.Deep));
 
-    private static IEnumerable<(string Folder, bool Deep)> Places() =>
+    /// <summary>The folders looked through, and whether each is looked through all the way down.</summary>
+    internal static IEnumerable<(string Folder, bool Deep)> Places() =>
     [
         (Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), true),
         (Environment.GetFolderPath(Environment.SpecialFolder.Programs), true),

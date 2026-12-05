@@ -138,6 +138,13 @@ public sealed partial class DockWindow : Window
     /// chosen, can announce several in a row.
     /// </summary>
     private readonly DispatcherTimer _associationsSettle = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
+    /// <summary>
+    /// Gathers the answers about pins on a share, read behind the dock's back and arriving one
+    /// by one (<see cref="SlowPaths"/>), into one reading of the items. Started by the first and
+    /// not by the ones after, so a share that answers slowly still shows what it has answered.
+    /// </summary>
+    private readonly DispatcherTimer _slowPathsSettle = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly MenuHost _menus;
     private readonly ForegroundApp _foreground = new();
 
@@ -349,6 +356,7 @@ public sealed partial class DockWindow : Window
             _associationsSettle.Stop();
             _fileWatch?.Dispose();
             _filesSettle.Stop();
+            _slowPathsSettle.Stop();
             _frontWatch.Stop();
             UnhookForeground();
         };
@@ -504,6 +512,7 @@ public sealed partial class DockWindow : Window
             }
         }));
         _filesSettle.Tick += (_, _) => RedrawChangedFiles();
+        _slowPathsSettle.Tick += (_, _) => RedrawAfterSlowPathsRead();
 
         // Against this window, which is where WM_HOTKEY arrives; registered by ApplySettings.
         _hotkeys = new HotkeyRegistry(source.Handle);
@@ -1616,6 +1625,15 @@ public sealed partial class DockWindow : Window
         foreach (var path in _filesChanged.ToList())
         {
             _filesChanged.Remove(path);
+
+            // A file on a share is asked about behind the dock's back, and the dock is told when
+            // the answer is in (NoteSlowPathsRead); its thumbnail as it was, meanwhile.
+            if (SlowPaths.IsSlow(path))
+            {
+                SlowPaths.Shared.ReadAgain(path);
+                continue;
+            }
+
             var shown = _pins.SelectMany(EveryItem).Concat(_dropGhosts).FirstOrDefault(pin =>
                 string.Equals(pin.TargetPath, path, StringComparison.OrdinalIgnoreCase)
                 && !pin.UseIconNotThumbnail
@@ -1630,6 +1648,37 @@ public sealed partial class DockWindow : Window
 
     /// <summary>Raised once the dock has drawn its items again after file associations changed.</summary>
     public event EventHandler? AssociationsChanged;
+
+    /// <summary>
+    /// Told that something has been read about a pin on a share — whether its file is there,
+    /// where its shortcut points, its icon — that the dock was not given when it read its items
+    /// (<see cref="SlowPaths.Read"/>): the items are read again, once the answers have settled.
+    /// </summary>
+    public void NoteSlowPathsRead()
+    {
+        if (!_closed && !_slowPathsSettle.IsEnabled)
+        {
+            _slowPathsSettle.Start();
+        }
+    }
+
+    /// <summary>
+    /// Reads the items again with what has now been read about the ones on a share: each is made
+    /// from the answers kept, so nothing is asked of the share on the dock's thread this time
+    /// either.
+    /// </summary>
+    /// <remarks>From the settings in force, as <see cref="RedrawAfterAssociationsChanged"/> is.</remarks>
+    private void RedrawAfterSlowPathsRead()
+    {
+        _slowPathsSettle.Stop();
+        if (_closed)
+        {
+            return;
+        }
+
+        _itemsSignature = null;
+        ApplySettings(_applied);
+    }
 
     /// <summary>
     /// Redraws the Recycle Bin with the icon the shell has for it now.
