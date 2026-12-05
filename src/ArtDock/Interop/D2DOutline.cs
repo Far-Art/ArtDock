@@ -8,8 +8,8 @@ namespace ArtDock.Interop;
 
 /// <summary>
 /// A shape the compositor cannot draw for itself, handed to it as a Direct2D path — what a
-/// <c>CompositionPath</c> is made from: the bar's outline, or a rounded rectangle with the bar's
-/// outline taken out of it.
+/// <c>CompositionPath</c> is made from: the bar's outline, or everything round the bar with the
+/// bar's outline taken out of it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,22 +30,13 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
 
     private const int Ok = 0;
 
-    /// <summary>
-    /// <c>D2D1_COMBINE_MODE_EXCLUDE</c>: the first shape, less the second. Three, after union,
-    /// intersect and xor — 1, tried first, is intersect, and drew every ring as the bar itself.
-    /// </summary>
-    private const int Exclude = 3;
-
-    /// <summary>
-    /// How closely a combined shape's curves follow the originals, in device pixels: a tenth of
-    /// one, finer than Direct2D's default quarter, so the hole's rounded edge does not facet.
-    /// </summary>
-    private const float Tolerance = 0.1f;
-
     private static readonly StrategyBasedComWrappers Wrappers = new();
 
     private readonly Shape _shape;
-    private readonly Shape[] _holes;
+
+    /// <summary>What <see cref="_shape"/> is taken out of, or null for the shape itself.</summary>
+    private readonly Rect? _around;
+
     private readonly Source _source;
 
     /// <summary>A rounded rectangle, of a corner shape or, for null, plain quarter circles.</summary>
@@ -53,34 +44,24 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
 
     /// <summary>The bar's outline, or a plain rounded rectangle for null corners.</summary>
     public D2DOutline(Rect bounds, double radius, BarCorners? corners)
-        : this(new Shape(bounds, radius, corners))
+        : this(new Shape(bounds, radius, corners), around: null)
     {
     }
 
-    private D2DOutline(Shape shape, params Shape[] holes)
+    private D2DOutline(Shape shape, Rect? around)
     {
         _shape = shape;
-        _holes = holes;
+        _around = around;
         _source = new Source(this);
     }
 
     /// <summary>
-    /// A plain rounded rectangle with a shape taken out of it — a ring of the bar's shadow with
-    /// the bar itself taken out, wherever the two overlap.
+    /// A rectangle with a shape taken out of it: everywhere round the bar but the bar itself —
+    /// what the bar's shadow is clipped to, where nothing may lie under the bar.
     /// </summary>
-    public static D2DOutline Holed(Rect bounds, double radius, Rect hole, double holeRadius, BarCorners? holeCorners) =>
-        new(new Shape(bounds, radius, null), new Shape(hole, holeRadius, holeCorners));
-
-    /// <summary>
-    /// A band of the bar's shadow: a plain rounded rectangle less the next one in, and less the
-    /// bar wherever the two overlap.
-    /// </summary>
-    public static D2DOutline Band(
-        Rect bounds, double radius, Rect inner, double innerRadius, Rect hole, double holeRadius, BarCorners? holeCorners) =>
-        new(
-            new Shape(bounds, radius, null),
-            new Shape(inner, innerRadius, null),
-            new Shape(hole, holeRadius, holeCorners));
+    /// <param name="bounds">The rectangle, which must hold the whole of the hole.</param>
+    public static D2DOutline Around(Rect bounds, Rect hole, double holeRadius, BarCorners? holeCorners) =>
+        new(new Shape(hole, holeRadius, holeCorners), bounds);
 
     CustomQueryInterfaceResult ICustomQueryInterface.GetInterface(ref Guid iid, out nint ppv)
     {
@@ -142,81 +123,19 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
 
     /// <summary>Builds the whole shape as a new geometry in <paramref name="factory"/>, owned by the caller.</summary>
     /// <remarks>
-    /// A hole is taken out by Direct2D's own combine, not by tracing both shapes into one path:
-    /// the shadow's rings are pushed down, so the bar reaches past the top of the innermost, and
-    /// filled by winding or alternation a hole reaching past its ring is filled back in there.
+    /// A shape taken out of a rectangle is one path of two figures, filled by alternation: the
+    /// rectangle holds the whole of the shape, so what is inside both is inside neither. Until
+    /// 2026-12-05 each of the shadow's rings had the bar taken out of it by Direct2D's own combine
+    /// instead — thirty-eight paths and twice as many combines on every frame the bar changed
+    /// shape, measured at 2.8 ms a frame against 0.14 for everything else here.
     /// </remarks>
-    private unsafe int Build(nint factory, out nint geometry)
-    {
-        geometry = 0;
-        var hr = BuildPath(factory, _shape, out var shape);
-        if (hr < 0)
-        {
-            return hr;
-        }
+    private int Build(nint factory, out nint geometry) => BuildPath(factory, _shape, _around, out geometry);
 
-        // Each hole taken out of what the last left, in turn.
-        foreach (var hole in _holes)
-        {
-            nint inner = 0, result = 0, sink = 0;
-            try
-            {
-                hr = BuildPath(factory, hole, out inner);
-                if (hr < 0)
-                {
-                    return hr;
-                }
-
-                hr = Direct2D.CreatePathGeometry(factory, &result);
-                if (hr < 0)
-                {
-                    return hr;
-                }
-
-                hr = Direct2D.Open(result, &sink);
-                if (hr < 0)
-                {
-                    return hr;
-                }
-
-                hr = Direct2D.CombineWithGeometry(shape, inner, Exclude, Tolerance, sink);
-                var closed = Direct2D.Close(sink);
-                hr = hr < 0 ? hr : closed;
-                if (hr < 0)
-                {
-                    return hr;
-                }
-
-                (shape, result) = (result, shape);
-            }
-            finally
-            {
-                Release(sink);
-                Release(result);
-                Release(inner);
-
-                // Every failure above returns, and nothing is handed back.
-                if (hr < 0)
-                {
-                    Release(shape);
-                }
-            }
-        }
-
-        geometry = shape;
-        return Ok;
-    }
-
-    private static void Release(nint unknown)
-    {
-        if (unknown != 0)
-        {
-            Marshal.Release(unknown);
-        }
-    }
-
-    /// <summary>Traces one shape into a new path geometry in <paramref name="factory"/>, owned by the caller.</summary>
-    private static unsafe int BuildPath(nint factory, Shape shape, out nint geometry)
+    /// <summary>
+    /// Traces one shape into a new path geometry in <paramref name="factory"/>, owned by the
+    /// caller — after the rectangle it is taken out of, where it is taken out of one.
+    /// </summary>
+    private static unsafe int BuildPath(nint factory, Shape shape, Rect? around, out nint geometry)
     {
         geometry = 0;
         nint path = 0;
@@ -234,8 +153,18 @@ internal sealed partial class D2DOutline : IGeometrySource2D, ICustomQueryInterf
             return hr;
         }
 
-        Direct2D.SetFillMode(sink, 1); // D2D1_FILL_MODE_WINDING
+        // D2D1_FILL_MODE_WINDING, or D2D1_FILL_MODE_ALTERNATE for a hole.
+        Direct2D.SetFillMode(sink, around is null ? 1 : 0);
         var tracer = new Sink(sink);
+        if (around is { } frame)
+        {
+            tracer.Begin(frame.TopLeft);
+            tracer.LineTo(frame.TopRight);
+            tracer.LineTo(frame.BottomRight);
+            tracer.LineTo(frame.BottomLeft);
+            Direct2D.EndFigure(sink, 1); // D2D1_FIGURE_END_CLOSED
+        }
+
         if (shape.Corners is { } corners)
         {
             BarOutline.Trace(shape.Bounds, shape.Radius, corners, ref tracer);
@@ -310,14 +239,6 @@ internal static unsafe class Direct2D
     /// <summary><c>ID2D1Factory::CreatePathGeometry</c>, slot 10.</summary>
     public static int CreatePathGeometry(nint factory, nint* path) =>
         ((delegate* unmanaged[Stdcall]<nint, nint*, int>)Vtable(factory)[10])(factory, path);
-
-    /// <summary>
-    /// <c>ID2D1Geometry::CombineWithGeometry</c>, slot 11: this geometry combined with another
-    /// by <paramref name="mode"/>, untransformed, written into <paramref name="sink"/>.
-    /// </summary>
-    public static int CombineWithGeometry(nint geometry, nint input, int mode, float tolerance, nint sink) =>
-        ((delegate* unmanaged[Stdcall]<nint, nint, int, void*, float, nint, int>)Vtable(geometry)[11])(
-            geometry, input, mode, null, tolerance, sink);
 
     /// <summary><c>ID2D1PathGeometry::Open</c>, slot 17.</summary>
     public static int Open(nint path, nint* sink) =>

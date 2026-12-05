@@ -19,7 +19,9 @@ namespace ArtDock.Services;
 /// <para>
 /// One override at a time, each a candidate for a step of a performance setting:
 /// <c>ARTDOCK_BENCH_FPS</c> caps the frame loop, <c>ARTDOCK_BENCH_BLUR=0</c> makes the bar
-/// solid with no sheet behind it, <c>ARTDOCK_BENCH_SHADOWS=0</c> drops the icons' shadows.
+/// solid with no sheet behind it, <c>ARTDOCK_BENCH_SHADOWS=0</c> drops the icons' shadows,
+/// <c>ARTDOCK_BENCH_BEAT</c> turns the beat that keeps WPF to the display's frames off or
+/// always on, and <c>ARTDOCK_BENCH_LOOP=1</c> keeps the frame loop running with nothing to do.
 /// The settings file is not saved while this is on.
 /// </para>
 /// </remarks>
@@ -41,6 +43,25 @@ internal static class Bench
     /// keeping the blur and shadows that No GPU would also drop, so each can still be measured.
     /// </summary>
     public static bool Software { get; } = On && Read("ARTDOCK_BENCH_SOFTWARE") == "1";
+
+    /// <summary>
+    /// The frame loop kept running with nothing to do (<c>ARTDOCK_BENCH_LOOP=1</c>), as it runs
+    /// with the pointer at rest on the dock: for timing the frames WPF raises when nothing is
+    /// drawn, and what keeping it to the display's costs (<see cref="Beat"/>).
+    /// </summary>
+    public static bool KeepLoop { get; } = On && Read("ARTDOCK_BENCH_LOOP") == "1";
+
+    /// <summary>
+    /// The beat that keeps WPF to the display's frames (<c>DockBar.KeepPace</c>): never, for
+    /// <c>ARTDOCK_BENCH_BEAT=0</c>; on every frame of the loop, for <c>1</c>; null for as the
+    /// dock has it.
+    /// </summary>
+    public static bool? Beat { get; } = !On ? null : Read("ARTDOCK_BENCH_BEAT") switch
+    {
+        "0" => false,
+        "1" => true,
+        _ => null
+    };
 
     public static int WarmupSeconds { get; } = ReadInt("ARTDOCK_BENCH_WARMUP", 5);
 

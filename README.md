@@ -997,8 +997,12 @@ laid out for — the whole of it was tried on the dock and was too heavy. In WPF
 bits once rather than ring by ring, where a fraction of a step on each would be lost. With the
 blur off the dock draws them, clipping the bar out, because a shadow is not visible through the
 object casting it; with it on the sheet draws the same rings under the blur, which is opaque and
-hides them where the bar is. The window previews' cards cast the same shadow, at the strength a
-dock starts with whatever the bar's is set to.
+hides them where the bar is. Under the taskbar's material, which is not opaque, the sheet clips
+its shadow to everything round the bar but the bar — one shape a frame. Until 2026-12-05 it took
+the bar out of each of the 38 rings instead, a Direct2D path apiece on every frame the bar changed
+width: measured at 2.8 ms of the dock's thread a frame against 0.18 now, and enough garbage to have
+the collector stop the dock twice a second through a wave's entry. The window previews' cards cast
+the same shadow, at the strength a dock starts with whatever the bar's is set to.
 
 **The icons' shadow is a picture, worked out once.** An icon's shadow is made from its own
 outline the first time the icon is drawn with one — moved down, drawn in a little so that it
@@ -1359,6 +1363,18 @@ row still settling from a reorder magnifies correctly while it settles, and a se
 adds exactly nothing — the slide term is zero and the geometry is the same as it ever was.
 The dragged icon is the one exception: it is snapped to the cursor rather than eased toward
 it, so it tracks the pointer exactly, and it slides into its slot only once it is dropped.
+
+**Every frame draws something while the pointer is moving** (`DockBar.KeepPace`). WPF raises its
+frames on the display's only for as long as each one draws; after a frame that drew nothing the
+next comes late, at no frame in particular — and a frame draws nothing whenever the pointer has
+not moved since the last, which with a slow pointer is every second or third. Measured on a
+120 Hz display with the loop running and nothing to draw: 62 frames a second, 17 ms apart and
+sometimes 34. So on such a frame the dock changes one pixel inside its bar, by an amount no eye
+can see — WPF draws and hands over only what changed — and the loop is back at 120 a second,
+every frame 8.3 ms after the last; the sweep's late frames went from 1.4 a second to one in
+fifteen seconds. It costs about a twentieth of a core while it runs, so it is kept up for a
+quarter of a second after the pointer last moved or the dock last changed, and a pointer left
+resting on the dock costs what it did.
 
 **Input is polled, not evented.** The window is transparent and hit-tests only where the dock
 draws, so WPF's mouse events cut out over the gaps between magnified icons. A `GetCursorPos`

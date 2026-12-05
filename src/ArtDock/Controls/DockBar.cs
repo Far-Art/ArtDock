@@ -635,6 +635,15 @@ public sealed class DockBar : Canvas
         // the wave: snapped text visibly steps as it moves.
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
 
+        // The beat: one pixel of what the dock already paints over its bar to be clickable
+        // there, which no eye can tell from nothing — see KeepPace.
+        using (var drawing = _beat.RenderOpen())
+        {
+            drawing.DrawRectangle(StandInBrush, pen: null, new Rect(0, 0, 1, 1));
+        }
+
+        AddVisualChild(_beat);
+
         _cursorWatch.Tick += OnCursorWatchTick;
         Loaded += (_, _) =>
         {
@@ -3043,9 +3052,96 @@ public sealed class DockBar : Canvas
     // ---- input ---------------------------------------------------------------
 
     /// <summary>Wakes the wave as soon as the cursor is over the dock.</summary>
+    /// <summary>The beat's pixel, after the icons: a visual of the dock's own, not one of its children.</summary>
+    protected override int VisualChildrenCount => base.VisualChildrenCount + 1;
+
+    protected override Visual GetVisualChild(int index) =>
+        index == base.VisualChildrenCount ? _beat : base.GetVisualChild(index);
+
+    /// <summary>
+    /// A pixel inside the bar, redrawn on the frames that draw nothing else — see
+    /// <see cref="KeepPace"/>.
+    /// </summary>
+    private readonly DrawingVisual _beat = new();
+
+    private bool _beatDimmed;
+
+    /// <summary>Until when the beat is kept up, as a <see cref="System.Diagnostics.Stopwatch"/> timestamp.</summary>
+    private long _beatUntil;
+
+    /// <summary>Where the pointer was at the last frame, for telling that it has moved.</summary>
+    private NativeMethods.NativePoint _beatCursor;
+
+    /// <summary>Set by a frame that painted the dock anew.</summary>
+    private bool _framePainted;
+
+    /// <summary>How long after the pointer last moved, or the dock last changed, the beat is kept up.</summary>
+    private static readonly TimeSpan BeatHold = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Keeps WPF raising a frame for each of the display's while the pointer is moving on the
+    /// dock, by drawing something on every one of them: a single pixel, inside the bar, changed
+    /// by an amount that cannot be seen.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// WPF raises <c>Rendering</c> on the display's frames only for as long as each frame draws
+    /// something. After one that drew nothing it raises the next 12 to 26 ms on, at no frame in
+    /// particular (measured 2026-11-28, 120 Hz; see <see cref="FramePacing"/>) — and a frame
+    /// draws nothing whenever the pointer has not moved since the one before, which with a
+    /// pointer moving slowly is every second or third. So the wave followed a slow pointer on an
+    /// uneven beat, a step late here and there. Until 2026-12-05 nothing was done about it,
+    /// since drawing the whole dock again on every frame the pointer rests would be paid for by
+    /// a layered window's update each time.
+    /// </para>
+    /// <para>
+    /// One pixel is not the whole dock: WPF draws and hands over only what changed. And it is
+    /// kept up only for <see cref="BeatHold"/> after the pointer last moved or the dock last
+    /// changed, so a pointer left resting on the dock costs what it did.
+    /// </para>
+    /// <para>
+    /// The pixel is the stand-in's own (<see cref="StandInBrush"/>), over the bar, where the
+    /// dock's window already takes the pointer: nowhere else, or it would be one more pixel of
+    /// the desktop that clicks do not reach.
+    /// </para>
+    /// </remarks>
+    private void KeepPace()
+    {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var moved = _screenCursor.X != _beatCursor.X || _screenCursor.Y != _beatCursor.Y;
+        _beatCursor = _screenCursor;
+        if (moved || _framePainted || (_sweeping && !_sweepYielded))
+        {
+            _beatUntil = now + (long)(BeatHold.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+        }
+
+        _framePainted = false;
+        if (!(ArtDock.Services.Bench.Beat ?? now < _beatUntil))
+        {
+            return;
+        }
+
+        // In the middle of the bar, on a whole pixel, and moved only when the bar has.
+        var bar = BarRect;
+        var at = new Vector(Math.Floor(bar.Left + (bar.Width / 2)), Math.Floor(bar.Top + (bar.Height / 2)));
+        if (_beat.Offset != at)
+        {
+            _beat.Offset = at;
+        }
+
+        _beatDimmed = !_beatDimmed;
+        _beat.Opacity = _beatDimmed ? 0.5 : 1;
+    }
+
     private void OnCursorWatchTick(object? sender, EventArgs e)
     {
         RaisePolled();
+
+        // A measuring run that wants the loop's frames with nothing to draw on them.
+        if (ArtDock.Services.Bench.KeepLoop)
+        {
+            EnsureRendering();
+        }
 
         // A drop preview holds the dock flat and drives its own redraws; waking the wave
         // here would only start a ramp the next tick immediately cancels.
@@ -3880,6 +3976,9 @@ public sealed class DockBar : Canvas
             AdvanceIcons(deltaMs);
             ApplyWave();
             NoteLiveBoxes();
+
+            // Last, once it is known whether this frame drew anything.
+            KeepPace();
         }
         finally
         {
@@ -3904,6 +4003,7 @@ public sealed class DockBar : Canvas
         if (!_rampRunning && _progress <= 0 && _pointer is null && _flashIndex < 0 && !_labelFading
             && !_pillsMoving && !_dragging && _focusIndex < 0 && !_slotsMoving && !_iconsGrowing
             && !BarIsResizing && !_sweeping && _announceAt is null && !_themeMorphing && !_weatherFading
+            && !ArtDock.Services.Bench.KeepLoop
             && !(TryGetLocalCursor(out var near) && IsNearDock(near)))
         {
             UnhookRendering();
@@ -4621,6 +4721,7 @@ public sealed class DockBar : Canvas
         _paintedSizes = (double[])_sizes.Clone();
         ApplyWaveTransforms();
         InvalidateVisual();
+        _framePainted = true;
         System.Threading.Interlocked.Increment(ref ArtDock.Services.Bench.FramesPainted);
     }
 

@@ -63,13 +63,21 @@ internal sealed class CompositionBackdrop : IDisposable
     /// <summary>Where the rings were last put, in device pixels, for drawing them again holed or whole.</summary>
     private readonly BarShadow.Ring[] _ringLayout;
 
-    /// <summary>
-    /// The rings with the bar taken out of them, for under the material — see
-    /// <see cref="HoleShadow"/>. Made the first time they are wanted.
-    /// </summary>
-    private readonly CompositionPathGeometry?[] _ringPaths;
+    /// <summary>How wide each ring's band was last stroked, so one that has not changed is not set again.</summary>
+    private readonly float[] _ringStrokes;
 
-    /// <summary>True while the rings are drawn with the bar taken out of them.</summary>
+    /// <summary>
+    /// Everything round the bar but the bar, which the shadow is clipped to under the material —
+    /// see <see cref="HoleShadow"/>. Made the first time it is wanted.
+    /// </summary>
+    private CompositionPathGeometry? _aroundBar;
+
+    private CompositionGeometricClip? _shadowClip;
+
+    /// <summary>True while <see cref="_shadowClip"/> is on the shadow.</summary>
+    private bool _shadowClipped;
+
+    /// <summary>True while the shadow is drawn with the bar taken out of it.</summary>
     private bool _holed;
 
     /// <summary>Holds the blur and its wash, sized to the bar and clipped to its shape.</summary>
@@ -145,7 +153,7 @@ internal sealed class CompositionBackdrop : IDisposable
         _target = target;
         _shadowAs = shadowAs;
         _ringLayout = new BarShadow.Ring[shadowAs.RingCount];
-        _ringPaths = new CompositionPathGeometry?[shadowAs.RingCount];
+        _ringStrokes = new float[shadowAs.RingCount];
 
         _root = compositor.CreateContainerVisual();
         _root.RelativeSizeAdjustment = Vector2.One;
@@ -165,8 +173,9 @@ internal sealed class CompositionBackdrop : IDisposable
         _ringBrushes = new CompositionColorBrush[shadowAs.RingCount];
 
         // Each ring a band at the alpha the stack comes to there, faded to the shadow's strength,
-        // with no opacity over the visual — see BarShadow.Profile.BandAlphas. Drawn as bands by
-        // DrawRings, once the bar is known.
+        // with no opacity over the visual — see BarShadow.Profile.BandAlphas. A band is a stroke
+        // and the innermost ring of a pass a fill, which is the layout's and never changes: set
+        // here, once. Where and how wide is DrawRings', once the bar is known.
         shadowAs.Rings(default, 0, 1, _ringLayout);
         var faded = shadowAs.BandAlphas(BarShadow.Opacity(BarShadow.DefaultStrength));
         for (var i = 0; i < _rings.Length; i++)
@@ -174,7 +183,15 @@ internal sealed class CompositionBackdrop : IDisposable
             _rings[i] = compositor.CreateRoundedRectangleGeometry();
             _ringShapes[i] = compositor.CreateSpriteShape(_rings[i]);
             _ringBrushes[i] = compositor.CreateColorBrush(Color.FromArgb(faded[i], 0, 0, 0));
-            _ringShapes[i].FillBrush = _ringBrushes[i];
+            if (Inside(i) is null)
+            {
+                _ringShapes[i].FillBrush = _ringBrushes[i];
+            }
+            else
+            {
+                _ringShapes[i].StrokeBrush = _ringBrushes[i];
+            }
+
             _shadow.Shapes.Add(_ringShapes[i]);
         }
 
@@ -321,8 +338,8 @@ internal sealed class CompositionBackdrop : IDisposable
     /// Draws the clip and the face as paths of the corners' shape, or puts the rounded rectangles
     /// back for none. The shadow's rings stay rounded rectangles, of a size that keeps them inside
     /// the shape (<see cref="BarOutline.RoundedInside"/>): soft as the shadow is, the difference
-    /// does not show, and a path for each ring on every frame of the wave would — except under the
-    /// material, where each ring has the bar taken out of it (<see cref="HoleShadow"/>).
+    /// does not show, and a path for each ring on every frame of the wave would — under the
+    /// material too, where the bar is taken out of all of them at once (<see cref="HoleShadow"/>).
     /// </summary>
     private void SetCorners(BarCorners? shape, double x, double y, double width, double height, double radius, double inset, double rim)
     {
@@ -614,17 +631,20 @@ internal sealed class CompositionBackdrop : IDisposable
     /// material the shadow has a hole the shape of the bar.
     /// </para>
     /// <para>
-    /// Each ring is drawn with the bar taken out of it, as a path Direct2D combines
-    /// (<see cref="D2DOutline.Holed"/>), in the one batch with everything else, so the hole
-    /// cannot be a frame behind the bar.
+    /// The rings are drawn whole, and the shadow clipped to everything round the bar but the bar
+    /// (<see cref="D2DOutline.Around"/>) — a clip of a shape, as the blur has always had — in the
+    /// one batch with everything else, so the hole cannot be a frame behind the bar.
     /// </para>
     /// <para>
-    /// The hole used to be cut by flattening the shadow and the bar's shape into a layer whose
+    /// The hole was first cut by flattening the shadow and the bar's shape into a layer whose
     /// effect took one from the other. Found on 2026-11-28: on a 10-bit display with Windows'
     /// automatic colour management, the monitor showed that layer a couple of pixels off — a
     /// second outline below and left of the bar, there to the eye and in a photograph, never in
-    /// a screenshot, which the display is composed afresh for. Drawn as plain shapes there is no
-    /// layer to misplace.
+    /// a screenshot, which the display is composed afresh for. Then, until 2026-12-05, each ring
+    /// was a path with the bar taken out of it by Direct2D: plain shapes, with no layer to
+    /// misplace, but thirty-eight paths built on every frame the bar changed shape — 2.8 ms of
+    /// the dock's thread a frame, and enough garbage to have the collector stop the dock twice a
+    /// second through the wave's entry. The clip is one path a frame, and no layer either.
     /// </para>
     /// </remarks>
     private bool HoleShadow(bool hole)
@@ -647,9 +667,9 @@ internal sealed class CompositionBackdrop : IDisposable
 
     /// <summary>
     /// Puts each ring's band where <see cref="_ringLayout"/> says — the ring less the next one in
-    /// its pass, or the whole of the innermost — with the bar taken out of it while
-    /// <see cref="_holed"/>. False when a holed band could not be built, and the caller draws
-    /// them whole.
+    /// its pass, or the whole of the innermost — and takes the bar out of them all while
+    /// <see cref="_holed"/>. False when the hole could not be made, and the caller draws the
+    /// shadow whole.
     /// </summary>
     /// <remarks>
     /// Bands, so that nowhere is a pass laid down more than once: see
@@ -661,60 +681,70 @@ internal sealed class CompositionBackdrop : IDisposable
     /// </remarks>
     private bool DrawRings()
     {
+        var reach = System.Windows.Rect.Empty;
         for (var i = 0; i < _rings.Length; i++)
         {
             var ring = _ringLayout[i];
-            var shape = _ringShapes[i];
+            reach.Union(ring.Bounds);
             if (Inside(i) is { } next)
             {
                 var gap = Gap(ring, next);
                 SetRoundedRect(
                     _rings[i], ring.Bounds.X + (gap / 2), ring.Bounds.Y + (gap / 2),
                     ring.Bounds.Width - gap, ring.Bounds.Height - gap, ring.Radius - (gap / 2));
-                shape.FillBrush = null;
-                shape.StrokeBrush = _ringBrushes[i];
-                shape.StrokeThickness = (float)gap;
+
+                // The gap is the layout's at this scale, and the same on every frame of the wave.
+                if ((float)gap != _ringStrokes[i])
+                {
+                    _ringStrokes[i] = (float)gap;
+                    _ringShapes[i].StrokeThickness = (float)gap;
+                }
             }
             else
             {
                 SetRoundedRect(_rings[i], ring.Bounds.X, ring.Bounds.Y, ring.Bounds.Width, ring.Bounds.Height, ring.Radius);
-                shape.FillBrush = _ringBrushes[i];
-                shape.StrokeBrush = null;
             }
         }
 
         if (!_holed || _noPaths)
         {
-            for (var i = 0; i < _rings.Length; i++)
-            {
-                _ringShapes[i].Geometry = _rings[i];
-            }
-
+            ClipShadow(false);
             return !_holed;
         }
 
         try
         {
+            // Everything the rings reach, and the bar, which they are pushed down from under:
+            // the hole has to be wholly inside what it is taken out of. A pixel more all round,
+            // for the rings' soft edges.
             var bar = new System.Windows.Rect(_bar.X, _bar.Y, Math.Max(0, _bar.Width), Math.Max(0, _bar.Height));
-            for (var i = 0; i < _rings.Length; i++)
-            {
-                var ring = _ringLayout[i];
-                var path = _ringPaths[i] ??= _compositor.CreatePathGeometry();
-                path.Path = new CompositionPath(Inside(i) is { } next
-                    ? D2DOutline.Band(ring.Bounds, ring.Radius, next.Bounds, next.Radius, bar, _bar.Radius, _corners)
-                    : D2DOutline.Holed(ring.Bounds, ring.Radius, bar, _bar.Radius, _corners));
-                _ringShapes[i].Geometry = path;
-                _ringShapes[i].FillBrush = _ringBrushes[i];
-                _ringShapes[i].StrokeBrush = null;
-            }
+            reach.Union(bar);
+            reach.Inflate(1, 1);
 
+            _aroundBar ??= _compositor.CreatePathGeometry();
+            _aroundBar.Path = new CompositionPath(D2DOutline.Around(reach, bar, _bar.Radius, _corners));
+            _shadowClip ??= _compositor.CreateGeometricClip(_aroundBar);
+            ClipShadow(true);
             return true;
         }
         catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException
             or NotSupportedException or UnauthorizedAccessException)
         {
+            ClipShadow(false);
             return false;
         }
+    }
+
+    /// <summary>Puts the clip round the bar on the shadow, or takes it off: only when that is a change.</summary>
+    private void ClipShadow(bool clip)
+    {
+        if (clip == _shadowClipped)
+        {
+            return;
+        }
+
+        _shadowClipped = clip;
+        _shadow.Clip = clip ? _shadowClip : null;
     }
 
     /// <summary>The next ring in from ring <paramref name="index"/> in its pass, or null for the innermost.</summary>
@@ -824,10 +854,9 @@ internal sealed class CompositionBackdrop : IDisposable
             ring.Dispose();
         }
 
-        foreach (var path in _ringPaths)
-        {
-            path?.Dispose();
-        }
+        _shadow.Clip = null;
+        _shadowClip?.Dispose();
+        _aroundBar?.Dispose();
 
         foreach (var brush in _ringBrushes)
         {
