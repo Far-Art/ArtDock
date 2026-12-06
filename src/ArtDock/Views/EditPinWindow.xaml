@@ -317,6 +317,74 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Only for a file: the apps it opens with, in order. None is Windows' own;
+                     one opens it; two to four are offered round its icon on a click. -->
+                <Border x:Name="OpenWithCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="80" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            VerticalAlignment="Top"
+                            Text="{DynamicResource EditItem.OpenWith}" />
+
+                        <StackPanel Grid.Column="1">
+                            <!-- A row per app, filled in code. With none, one row says what
+                                 Windows opens the file with. -->
+                            <StackPanel x:Name="OpenWithList" AutomationProperties.Name="{DynamicResource EditItem.OpenWith}" />
+
+                            <StackPanel Margin="0,4,0,0" Orientation="Horizontal">
+                                <!-- Opens the apps Windows offers for the file's type, and Browse.
+                                     Its words take the colour the theme gives the button's content,
+                                     grey while the button is: content of its own inherits from the
+                                     button, not from where the theme sets that colour, and the
+                                     window's text style would hold it to the ordinary colour. -->
+                                <Button
+                                    x:Name="AddOpenWithButton"
+                                    AutomationProperties.Name="{DynamicResource EditItem.OpenWith.Add}">
+                                    <StackPanel
+                                        Orientation="Horizontal"
+                                        TextElement.Foreground="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=ContentPresenter}}">
+                                        <TextBlock
+                                            x:Name="AddOpenWithGlyph"
+                                            Margin="0,0,8,0"
+                                            VerticalAlignment="Center"
+                                            FontFamily="{DynamicResource SymbolThemeFontFamily}"
+                                            FontSize="12"
+                                            Style="{x:Null}" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Style="{x:Null}"
+                                            Text="{DynamicResource EditItem.OpenWith.Add}" />
+                                        <TextBlock
+                                            x:Name="AddOpenWithChevron"
+                                            Margin="8,0,0,0"
+                                            VerticalAlignment="Center"
+                                            FontFamily="{DynamicResource SymbolThemeFontFamily}"
+                                            FontSize="10"
+                                            Style="{x:Null}" />
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- The most a file can have, said beside the button that adds them. -->
+                                <TextBlock
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource Hint}"
+                                    Text="{DynamicResource EditItem.OpenWith.Limit}" />
+                            </StackPanel>
+
+                            <!-- What a click on the item does, with the apps as they stand. -->
+                            <TextBlock
+                                x:Name="OpenWithHint"
+                                Margin="0,8,0,0"
+                                Style="{StaticResource Hint}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
                 <!-- The label's lettering is not here: it is the whole dock's, and is set on
                      the settings dialog's Icons page. The hint says where, for anyone who
                      comes looking for it in the place it used to be. -->

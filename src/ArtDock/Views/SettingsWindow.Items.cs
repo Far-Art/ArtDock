@@ -1005,6 +1005,7 @@ public sealed partial class SettingsWindow
             FolderText = editor.EditedFolderText,
             FolderSymbolTone = editor.EditedFolderSymbolTone,
             RunAsAdministrator = editor.EditedRunAsAdministrator,
+            OpenWith = editor.EditedOpenWith,
             IsSeparator = source.IsSeparator,
 
             // Edited is not added: a pin stays as new, or as old, as it was.
@@ -2282,5 +2283,6 @@ public sealed partial class SettingsWindow
     private static string ContentsKey(PinnedAppSetting group) =>
         string.Join("\u001e", (group.Items ?? []).Select(item => string.Join(
             "\u001f", item.Id, item.Label, item.TargetPath, item.Aumid, item.IconPath, item.FolderColor,
-            item.FolderSymbol, item.FolderText, item.FolderSymbolTone, item.UseIconNotThumbnail, item.HideDriveSpace, item.HideDriveLetter, item.FileType, item.RunAsAdministrator)));
+            item.FolderSymbol, item.FolderText, item.FolderSymbolTone, item.UseIconNotThumbnail, item.HideDriveSpace, item.HideDriveLetter, item.FileType, item.RunAsAdministrator,
+            OpenWithApp.KeyOf(item.OpenWith))));
 }

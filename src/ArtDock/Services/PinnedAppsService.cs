@@ -375,6 +375,7 @@ public sealed class PinnedAppsService
 
         var linkTarget = ResolveLinkTarget(app.TargetPath);
         var explorerFolder = ExplorerFolder(app.TargetPath, linkTarget);
+        var document = explorerFolder is null && !app.IsSeparator ? DocumentFile(app.TargetPath, linkTarget) : null;
 
         // A drive keeps its own icon, whatever folder was once drawn for it.
         var drive = app.IsSeparator ? null : DriveSpace.RootOf(linkTarget ?? app.TargetPath);
@@ -395,6 +396,8 @@ public sealed class PinnedAppsService
             FolderText = drawsFolder ? app.FolderText : null,
             FolderSymbolTone = drawsFolder ? app.FolderSymbolTone : null,
             RunAsAdministrator = app.RunAsAdministrator,
+            OpensDocument = document,
+            OpenWith = document is null ? [] : [.. (app.OpenWith ?? []).Select(chosen => chosen.Clone())],
             CanRunAsAdministrator = !app.IsSeparator
                 && (app.Aumid is { Length: > 0 } aumid
                     ? RunAsApps.TryGetValue(aumid, out var elevates) && elevates
@@ -406,7 +409,7 @@ public sealed class PinnedAppsService
             HideDriveLetter = app.HideDriveLetter,
             LaunchedProgram = LaunchedProgram(app.TargetPath, linkTarget),
             AppId = ShortcutAppId(app.TargetPath),
-            Document = explorerFolder is null && !app.IsSeparator ? DocumentTarget(app.TargetPath, linkTarget) : null,
+            Document = document is null ? null : DocumentTarget(app.TargetPath, linkTarget),
             IsSeparator = app.IsSeparator
         };
     }
@@ -547,25 +550,40 @@ public sealed class PinnedAppsService
     /// <param name="linkTarget">Where it points, when it is a shortcut: see <see cref="ResolveLinkTarget"/>.</param>
     public static RunningTarget? DocumentTarget(string? target, string? linkTarget)
     {
-        var opens = string.Equals(Path.GetExtension(target), ".lnk", StringComparison.OrdinalIgnoreCase)
-            ? linkTarget
-            : target;
-
-        if (opens is not { Length: > 0 } path
-            || DockCommands.IsCommand(path)
-            || !Path.IsPathFullyQualified(path)
-            || Path.GetExtension(path) is not { Length: > 1 } extension
-            || extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)
-            || extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase)
-            || !FileExists(path))
+        if (DocumentFile(target, linkTarget) is not { } path)
         {
             return null;
         }
 
         var (appId, program) = HandlerCache.GetOrAdd(
-            extension, type => (ShellVerbs.HandlerAppId(type), ShellVerbs.HandlerProgram(type)));
+            Path.GetExtension(path), type => (ShellVerbs.HandlerAppId(type), ShellVerbs.HandlerProgram(type)));
 
         return new RunningTarget { Document = Path.GetFileName(path), AppId = appId, Program = program };
+    }
+
+    /// <summary>
+    /// The file a pin opens as a document — the pin's own, or what its shortcut points at — or
+    /// null for a pin that opens none: a program, a folder, a command, a web address, a file with
+    /// no extension, or one that is not there. The file <see cref="DocumentTarget"/> looks for in
+    /// windows' titles, and the one the item editor's <em>Open with</em> apps are given.
+    /// </summary>
+    /// <param name="target">The pin's target.</param>
+    /// <param name="linkTarget">Where it points, when it is a shortcut: see <see cref="ResolveLinkTarget"/>.</param>
+    public static string? DocumentFile(string? target, string? linkTarget)
+    {
+        var opens = string.Equals(Path.GetExtension(target), ".lnk", StringComparison.OrdinalIgnoreCase)
+            ? linkTarget
+            : target;
+
+        return opens is { Length: > 0 } path
+            && !DockCommands.IsCommand(path)
+            && Path.IsPathFullyQualified(path)
+            && Path.GetExtension(path) is { Length: > 1 } extension
+            && !extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase)
+            && FileExists(path)
+                ? path
+                : null;
     }
 
     /// <summary>
@@ -694,6 +712,7 @@ public sealed class PinnedAppsService
         // Only a thumbnail has one; whatever the item showed before, it shows what it is given now.
         item.TypeIcon = null;
         item.TypeLabel = null;
+        item.OpenWithIcons = [];
 
         if (item.IsGroup)
         {
@@ -771,6 +790,17 @@ public sealed class PinnedAppsService
 
         return icon;
     }
+
+    /// <summary>
+    /// The icons of the apps a file is set to open with, in their order — those there is an icon
+    /// for — or none, for a file opening as Windows opens it and for anything else
+    /// (<see cref="DockItem.OpenWithIcons"/>). Each read once (<see cref="OpenWithApps.IconOf(OpenWithApp, string?)"/>).
+    /// </summary>
+    private static IReadOnlyList<ImageSource> OpenWithIconsOf(DockItem item) =>
+        item.OpensDocument is { } document && item.OpenWith.Count > 0
+            ? [.. OpenWithApps.Effective(item.OpenWith, Path.GetExtension(document))
+                .Select(app => OpenWithApps.IconOf(app, Path.GetExtension(document))).OfType<ImageSource>()]
+            : [];
 
     /// <summary>
     /// A group's icon: the first four of what it holds, two by two on a tile
@@ -1159,9 +1189,15 @@ public sealed class PinnedAppsService
 
     /// <summary>
     /// Sets how a file shows its type, for <see cref="LoadIcon"/>: as chosen for the item, or its
-    /// own — the type's icon on a thumbnail, the badge on a file shown by its icon. Nothing for
-    /// what is no plain file (<see cref="TypeLabelOf"/>), unless it has a thumbnail.
+    /// own — what opens it where apps are chosen for it or it has a thumbnail, the badge on a file
+    /// shown by its icon. What opens it is the chosen apps' icons, or, with none chosen, the type's
+    /// icon. Nothing for what is no plain file (<see cref="TypeLabelOf"/>), unless it has a thumbnail.
     /// </summary>
+    /// <remarks>
+    /// The apps' icons are the type's icon's place and choice, not a mark of their own, so a mark
+    /// chosen in the item editor holds for a file with apps too: drawn whatever was chosen, they had
+    /// left the choice doing nothing (reported 2026-12-05).
+    /// </remarks>
     private static void MarkFileType(DockItem item, bool thumbnail)
     {
         if (item.IsGroup)
@@ -1175,10 +1211,15 @@ public sealed class PinnedAppsService
             return;
         }
 
-        switch (item.FileTypeMark ?? (thumbnail ? FileTypeMark.Icon : FileTypeMark.Badge))
+        var chosen = item.FileTypeMark;
+        IReadOnlyList<ImageSource> apps = chosen is null or FileTypeMark.Icon ? OpenWithIconsOf(item) : [];
+        switch (chosen ?? (apps.Count > 0 || thumbnail ? FileTypeMark.Icon : FileTypeMark.Badge))
         {
+            case FileTypeMark.Icon when apps.Count > 0:
+                item.OpenWithIcons = apps;
+                break;
             case FileTypeMark.Icon:
-                item.TypeIcon = TypeIconOf(item.TargetPath!);
+                item.TypeIcon = DefaultAppIconOf(item.TargetPath!) ?? TypeIconOf(item.TargetPath!);
                 break;
             case FileTypeMark.Badge:
                 item.TypeLabel = label;
@@ -1236,6 +1277,19 @@ public sealed class PinnedAppsService
         var label = extension[1..].ToUpperInvariant();
         return label.Length > 5 ? label[..5] : label;
     }
+
+    /// <summary>
+    /// The icon of the app Windows opens a file's type with — its program's own, as Windows' <em>Open
+    /// with</em> list has it — for what opens a file with none chosen (<see cref="FileTypeMark.Icon"/>,
+    /// <em>App</em> in the item editor); null where Windows has no app for the type.
+    /// </summary>
+    /// <remarks>
+    /// Not the type's own icon, which is the document an app draws for its files — KMPlayer's
+    /// <c>.mkv</c> a page with its logo on it. Beside a file with apps chosen, which shows the apps'
+    /// own, the same app was drawn two ways on the dock (reported 2026-12-05).
+    /// </remarks>
+    private static ImageSource? DefaultAppIconOf(string path) =>
+        OpenWithApps.DefaultFor(Path.GetExtension(path)) is { } windows ? OpenWithApps.IconOf(windows) : null;
 
     /// <summary>
     /// The icon of a file's type, for an item drawn by the file's thumbnail to put over it
@@ -1308,6 +1362,7 @@ public sealed class PinnedAppsService
 
         // What is on a share is read again behind the dock's back, and shown as it was meanwhile.
         Slow.ReadAgain();
+        OpenWithApps.Forget();
     }
 
     /// <summary>
@@ -1328,6 +1383,7 @@ public sealed class PinnedAppsService
 
         // The icons of files on a share are the shell's too, and are read again behind the dock's back.
         Slow.ReadAgain();
+        OpenWithApps.Forget();
     }
 
     /// <summary>

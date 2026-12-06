@@ -374,7 +374,8 @@ lands; bring it back into the
   at its indent and length: Windows'
   thumbnail where it has one, otherwise one the dock finds in the file by what it starts with,
   drawn off the dock's thread and swapped in after the icon (not for a file OneDrive keeps only
-  online), and drawn again a moment after the file is saved. Fitted to keep its shape, with the file type's icon hanging off its bottom-right
+  online), and drawn again a moment after the file is saved. Fitted to keep its shape, with the icon of the app Windows opens it with — the type's own icon
+  where Windows has none — hanging off its bottom-right
   corner on the dock; a file with no thumbnail keeps its icon and carries its extension
   (*PDF*, *TXT*) in a pill in the same place, so it is not taken for its program — or either
   mark, or none, as the item editor's *File type* chooses for that item. Unless the editor's *Use the file's icon instead of a thumbnail* is
@@ -529,6 +530,31 @@ lands; bring it back into the
   when the answer was yes. Not for Store apps. **An app running as administrator has an amber
   dot** rather than a white one — however it was started, from the dock or not. Either dot has
   a dark rim, so it stands out on a pale bar as well as a dark one.
+- **Opens a file with the app you choose**: the item editor's *Open with* sets up to four apps
+  for a pinned file. The list starts with *Windows default*: whichever app Windows opens the type
+  with, read from Windows each time, so setting another there changes it here too. *Add app* puts
+  another beside it — and *Windows default* back, once taken off — from those Windows offers for the type,
+  the default app itself left to *Windows default* — the ones it recommends first,
+  the rest under *More apps* — or any program, by *Browse*; *Up to four apps* beside it says
+  the most. A click on a row opens the same list, to put another app in its place. In order,
+  each with its place, dragged to another — the others sliding aside — or
+  moved up or down by the buttons on its row, the two sliding past each other, and taken off by
+  the remove, in red; Windows'
+  own as much as any, so long as one is left. A button that can do nothing is drawn faded. Left as only Windows' own, the file opens as Windows would, and follows it if its
+  default changes; with one other, a click opens it with that; with two to four, a click
+  flies them out of the icon's middle onto the top of an oval over it, wider than it is tall,
+  the first at the left — the ones at the sides drawn closer round it, where they would come
+  down onto the bar, so they stand clear above it — and a name above
+  says which app the pointer is on. A click on one opens the file with it; Escape or a click on
+  the icon folds them back, and a click anywhere else closes them. The arrow keys move along them, Enter opens, and
+  1 to 4 picks one straight away. A file already open in a window is brought forward
+  instead, as for any item. Its right-click menu has *Open with* too: the apps chosen,
+  Windows' default, and *Choose another app…*, which is Windows' own dialog. On the dock the
+  apps chosen show on the file's icon, in the corner its type's mark takes otherwise and in
+  place of it: one there, two to four in a row leftwards from it, a little smaller — four smaller still, to fit — and
+  overlapping, the first on top: they say what opens it, as the default app's icon does without them,
+  and the editor's *File type* calls that choice *App* — *Apps* with two or more; *Badge* or
+  *Hidden* chosen there shows that instead.
 - **An app's own entries**, as the taskbar's right-click menu has them: its pinned files, its
   own groups (Claude's *New Code Session*, say), its recent or frequent files, and its tasks
   (*New Incognito window*, *New Chat*), at the top of its menu under greyed headings. They are
@@ -858,13 +884,15 @@ src/ArtDock/
                images, and the same glyphs on the settings dialog's buttons),
                PopupShadows (room for the shadows under drop-down lists and tooltips),
                SettingsWindow, EditPinWindow,
+               OpenWithFan (the apps a file opens with, round its icon),
                AlreadyRunningWindow, ScanWindow
   Interop/     WindowChrome, NativeMethods, DesktopComposition, CompositionBackdrop,
                WindowsApi, ShellIcons, ShellLink, AppLauncher, Autostart, MonitorDpi,
                TaskbarColour, TaskbarAcrylic, CompositionEffects, RecycleBin, RecycleBinWatch, ForegroundApp,
                ShellIdList (what Explorer drags besides paths), AppsFolder (what the
                Start menu's folder says of an app), ExplorerWindows (which
-               folder each File Explorer window shows, for the folders' dots)
+               folder each File Explorer window shows, for the folders' dots),
+               OpenWithApps (Windows' Open with list, and opening a file with one)
   Services/    SettingsStore, DockSettings, AppTheme, PinnedAppsService,
                FolderArt (the folders the dock draws, from Assets/folder.svg),
                IconShadow (the shadow an icon casts onto the bar), SvgBlur (the blur
@@ -891,7 +919,7 @@ tests/ArtDock.Tests/   DockMagnify, DockLayout, DockItemVisual, DockBar focus, m
                        dropping shell places, the menus' glyphs, the updater's
                        install folder, the shell's images' transparency, the
                        folders the dock draws, the icons' shadow, which windows
-                       light a folder
+                       light a folder, the apps a file opens with
 LICENSE                MIT with the Commons Clause: free to use and change, not to sell
 docs/step-2-transparency.md
 docs/packs.md          the language-pack and icon-set formats
@@ -1614,7 +1642,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand six hundred and thirty tests cover the cosine falloff (peak, range boundary,
+One thousand six hundred and ninety-nine tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -1623,7 +1651,9 @@ stand-in that keeps it clickable, the shape the sheet is told once it has been d
 the fraction of a pixel in a window the twin of the dock's, and a sheet made on any thread),
 what counts as click-through, held against Windows' own hit-testing off every display, the
 sheet left directly under the dock when it is told the band it is in already — a band asserted
-again lifted it over the icons on every tick of a slider — and the tuning values
+again lifted it over the icons on every tick of a slider — a menu's sheet put back under its
+menu when a window comes between them, and, held by the menu's owner, not parted from it at all
+when a submenu coming up lifts the dialog the menu is from — and the tuning values
 being relative — that the wave is identical at any icon size, that the gap keeps its
 proportions, and that a settings file written in pixels is carried over as the count and
 share it always meant.
@@ -1760,6 +1790,23 @@ the dock asks them: a program, a batch file and a console, by path or by a bare 
 `PATH`; a shortcut by what it points at, and one that cannot be resolved not at all; and not a
 folder, a document, a picture, a `shell:` place, a web address ending in `.exe`, or a Store
 app. And that a pin is not run that way unless it asks to be, and one that asks is launched so.
+
+Sixty-seven cover the apps a file can be set to open with: that a pin keeps four at most, in
+order, none twice and none with nothing to start, through the settings file and a copy; that the
+editor's list starts with Windows' own, kept as that and not as the app it is now, and a list of
+only that is kept as none; that Windows' own follows the app Windows has, an app chosen by name
+that Windows has since made its default offered once; where a row
+dragged in it lands, and how far the rows it passes make way; that an
+app is found again on Windows' list by its program, a Store app after an update has moved it by
+its name and its program's file name, and one with no program by its name alone; that the list
+puts Windows' default first; which pins are files that can be offered them, and that such a file
+carries their icons — and, with none chosen, the icon of the app Windows opens it with — which run
+left from its type icon's corner, smaller and overlapping, four
+kept within the icon, and in place of its type's mark only as *File type* has it; and that the fan's
+buttons stand on the top of an oval — four closer round it than three, no lower at the sides — clear
+of the icon and of each other, the ones at the sides
+raised clear of the bar where they would come down onto it, and are not see-through to
+a click, nor is the icon under them.
 
 Two more cover the bin's icon following the bin: that it is read afresh every time rather
 than served from the cache every other icon comes from, and that an icon swapped in place is

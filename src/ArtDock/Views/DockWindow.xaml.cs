@@ -1386,6 +1386,7 @@ public sealed partial class DockWindow : Window
             pin.FolderText,
             pin.FolderSymbolTone,
             pin.RunAsAdministrator ? "admin" : null,
+            OpenWithApp.KeyOf(pin.OpenWith),
             pin.IsSeparator ? "sep" : null,
             pin.Items is { } items ? '' + string.Join('', items.Select(PinSignature)) : null);
 
@@ -2131,6 +2132,63 @@ public sealed partial class DockWindow : Window
     }
 
     /// <summary>
+    /// A file's menu's <em>Open with</em>: the apps it is set to open with, in their order, then
+    /// the one Windows opens it with if that is not among them, and Windows' own dialog for any
+    /// other app.
+    /// </summary>
+    private MenuItem OpenWithEntry(DockItem item, string document)
+    {
+        var entry = new MenuEntry
+        {
+            Header = Localizer.Get("Menu.OpenWith"),
+            Icon = MenuIcons.Glyph(MenuGlyph.Open)
+        };
+
+        var extension = System.IO.Path.GetExtension(document);
+        // As they stand: Windows' own read from Windows now, and once.
+        var apps = OpenWithApps.Effective(item.OpenWith, extension).ToList();
+        if (!apps.Any(app => app.Default)
+            && OpenWithApps.Resolve(OpenWithApp.WindowsDefault(), extension) is { } windows
+            && !apps.Any(app => OpenWithApps.Matches(app, windows.Name, windows.Program)))
+        {
+            apps.Add(windows);
+        }
+
+        foreach (var app in apps)
+        {
+            // The name as a text block, so an app's own underscore is not taken for an access key.
+            var choice = MenuHost.Item(
+                new TextBlock { Text = app.Name },
+                (object?)MenuIcons.Picture(OpenWithApps.IconOf(app, extension)) ?? MenuIcons.Glyph(MenuGlyph.Apps),
+                () => OpenFileWith(item, document, app));
+            System.Windows.Automation.AutomationProperties.SetName(choice, app.Name);
+            entry.Items.Add(choice);
+        }
+
+        if (entry.Items.Count > 0)
+        {
+            entry.Items.Add(new Separator());
+        }
+
+        entry.Items.Add(MenuHost.Item(
+            Localizer.Get("Menu.OpenWith.Other"),
+            MenuGlyph.Apps,
+            () => OpenWithApps.ShowWindowsDialog(document, 0)));
+
+        return entry;
+    }
+
+    /// <summary>Opens a file with an app, from its menu, and flashes its item as a launch does.</summary>
+    private void OpenFileWith(DockItem item, string document, OpenWithApp app)
+    {
+        NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY);
+        if (OpenWithApps.Open(document, app))
+        {
+            _dock.FlashItem(GroupHolding(item) is { } group ? Shown(group) : Shown(item));
+        }
+    }
+
+    /// <summary>
     /// What stands in the menu where the dock's own commands would be, while they are
     /// locked away. One word, because it is a state and not a command.
     /// </summary>
@@ -2239,6 +2297,14 @@ public sealed partial class DockWindow : Window
             menu.Items.Add(item.IsRunning || item.IsClosing
                 ? MenuHost.Note(header, MenuGlyph.Administrator)
                 : MenuHost.Item(header, MenuGlyph.Administrator, () => OpenAsAdministrator(item)));
+            acts = true;
+        }
+
+        // Open with, for a file: the apps it is set to open with, the one Windows opens it with,
+        // and Windows' own dialog for any other.
+        if (item is { IsLaunchable: true, IsGroup: false, OpensDocument: { } document })
+        {
+            menu.Items.Add(OpenWithEntry(item, document));
             acts = true;
         }
 
@@ -2790,6 +2856,7 @@ public sealed partial class DockWindow : Window
         pin.FolderText = editor.EditedFolderText;
         pin.FolderSymbolTone = editor.EditedFolderSymbolTone;
         pin.RunAsAdministrator = editor.EditedRunAsAdministrator;
+        pin.OpenWith = editor.EditedOpenWith;
         if (!pin.IsGroup)
         {
             pin.TargetPath = editor.EditedTargetPath;
@@ -5717,7 +5784,8 @@ public sealed partial class DockWindow : Window
     /// over the dock and behind the card.
     /// </remarks>
     private bool PreviewsAllowed() =>
-        !_closed && IsSettled && !_keyboard && !_dock.IsHoldingLabel && _flyout is not { IsOpen: true };
+        !_closed && IsSettled && !_keyboard && !_dock.IsHoldingLabel && _flyout is not { IsOpen: true }
+        && _fan is not { IsOpen: true };
 
     /// <summary>
     /// Where an item's window previews go: over the icon as the wave holds it, above the dock's
@@ -5866,6 +5934,27 @@ public sealed partial class DockWindow : Window
             return true;
         }
 
+        // A file set to open with apps of the user's choosing: with one, it opens with that, and
+        // with more they are offered round its icon to choose from — once the dock has let the
+        // mouse go, which the fan would otherwise lose, as an open group would (ShowGroup). An app
+        // that cannot be started any more leaves the file to the one Windows opens it with.
+        if (item.OpensDocument is { } document
+            && OpenWithApps.Effective(item.OpenWith, System.IO.Path.GetExtension(document)) is { Count: > 0 } apps)
+        {
+            if (apps.Count > 1)
+            {
+                var fromKeys = _keyboard;
+                Dispatcher.BeginInvoke(() => ShowOpenWith(item, document, fromKeys), DispatcherPriority.Input);
+                return true;
+            }
+
+            if (OpenWithApps.Open(document, apps[0]))
+            {
+                _dock.FlashItem(Shown(item));
+                return true;
+            }
+        }
+
         // Flash only on a real launch. Raising a window that was already open is not
         // something the dock needs to announce — and macOS does not bounce for it either.
         var launched = click == DockClick.AsAdministrator && item.CanRunAsAdministrator
@@ -5884,6 +5973,92 @@ public sealed partial class DockWindow : Window
         }
 
         return false;
+    }
+
+    /// <summary>The apps a file opens with, up round its icon to choose from, or null (<see cref="ShowOpenWith"/>).</summary>
+    private OpenWithFan? _fan;
+
+    /// <summary>
+    /// Offers the apps a file is set to open with round its icon, as a half circle of buttons over
+    /// it (<see cref="OpenWithFan"/>), and opens the file with the one chosen.
+    /// </summary>
+    /// <remarks>
+    /// The icon is held as an open group's is — magnified, its label not showing, the name over
+    /// the fan saying the same — and the dock kept up while the fan is out. For a file in a group,
+    /// or behind the overflow item, the fan stands over that.
+    /// </remarks>
+    /// <param name="item">The file's item.</param>
+    /// <param name="document">The file.</param>
+    /// <param name="fromKeys">Whether the dock was being used from the keyboard, when the fan's name follows the keys from the start.</param>
+    private void ShowOpenWith(DockItem item, string document, bool fromKeys)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _fan?.CloseNow();
+        var shown = GroupHolding(item) is { } group ? Shown(group) : Shown(item);
+        var magnified = _dock.MagnificationEnabled;
+        var iconSize = magnified ? _dock.Metrics.MaxSize : _dock.Metrics.BaseSize;
+        var extension = System.IO.Path.GetExtension(document);
+
+        // As they stand: Windows' own read from Windows now, and once.
+        var apps = OpenWithApps.Effective(item.OpenWith, extension);
+        if (apps.Count == 0)
+        {
+            return;
+        }
+
+        if (PresentationSource.FromVisual(_dock) is null
+            || (magnified ? _dock.HeldCentreX(shown) : _dock.RestingCentreX(shown)) is not { } centre)
+        {
+            // Nowhere to put it: the first app, as a click on a file set to only that one opens it.
+            if (OpenWithApps.Open(document, apps[0]))
+            {
+                _dock.FlashItem(shown);
+            }
+
+            return;
+        }
+
+        // The buttons stand clear of the bar: its top, from the icon's middle.
+        var floor = _dock.RestingBarRect.Top - (_dock.IconFoot - (iconSize / 2));
+        var fan = new OpenWithFan(
+            [.. apps.Select(app => (app, OpenWithApps.IconOf(app, extension)))],
+            iconSize,
+            animate: magnified,
+            fromKeys,
+            floor);
+
+        _previews?.Dismiss();
+        HoldRevealed(true);
+        var claim = _dock.FocusItem(shown, showLabel: false);
+
+        // Its foot, under the middle of the icon as the dock holds it.
+        var foot = _dock.PointToScreen(new Point(centre, _dock.IconFoot - (iconSize / 2) + fan.BelowMiddle));
+
+        fan.Chosen += (_, app) =>
+        {
+            NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY);
+            if (OpenWithApps.Open(document, app))
+            {
+                _dock.FlashItem(shown);
+            }
+        };
+        fan.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_fan, fan))
+            {
+                _fan = null;
+            }
+
+            _dock.ReleaseFocus(claim);
+            HoldRevealed(false);
+        };
+
+        _fan = fan;
+        _menus.ShowPopup(fan.Popup, (int)Math.Round(foot.X), (int)Math.Round(foot.Y));
     }
 
     /// <summary>

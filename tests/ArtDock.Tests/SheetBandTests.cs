@@ -118,6 +118,96 @@ public class SheetBandTests
         }
     });
 
+    /// <summary>
+    /// A window come between a menu and its sheet — a dialog raised with the menu it owns, as one
+    /// was when a submenu opened from it — is put back under the sheet, and a sheet already under
+    /// its menu is left there.
+    /// </summary>
+    [Fact]
+    public void ASheetCutOffFromItsMenu_GoesBackUnderIt() => OnStaThread(() =>
+    {
+        var menu = MakeDock(topmost: true);
+        var dialog = MakeDock(topmost: true);
+        using var sheet = new BackdropWindow();
+        try
+        {
+            ShowUnder(sheet, menu, topmost: true);
+
+            // The dialog between them.
+            Assert.True(SetWindowPos(dialog, menu, 0, 0, 0, 0, NoMove | NoSize | NoActivateFlag));
+            Assert.True(GetWindow(sheet.Hwnd, Above) == dialog, "the dialog could not be put between them");
+
+            sheet.KeepUnder(menu);
+            Assert.True(GetWindow(sheet.Hwnd, Above) == menu, "the sheet was left under the dialog");
+
+            sheet.KeepUnder(menu);
+            Assert.True(GetWindow(sheet.Hwnd, Above) == menu);
+        }
+        finally
+        {
+            DestroyWindow(dialog);
+            DestroyWindow(menu);
+        }
+    });
+
+    /// <summary>
+    /// A submenu coming up lifts the dialog its menu belongs to, and the menu, over everything
+    /// else: a sheet given to the dialog as the menu is goes up with them and stays straight under
+    /// the menu, where one that is nobody's was left under the dialog — the menu blinking.
+    /// </summary>
+    [Fact]
+    public void ASheetInItsMenusOwnersHands_StaysUnderTheMenu_AsASubmenuComesUp() => OnStaThread(() =>
+    {
+        var dialog = MakeDock(topmost: true);
+        var menu = MakeOwned(dialog);
+        using var sheet = new BackdropWindow();
+        nint submenu = 0;
+        try
+        {
+            ShowUnder(sheet, menu, topmost: true);
+            sheet.SetOwner(dialog);
+            Assert.True(GetWindow(sheet.Hwnd, Owner) == dialog);
+            Assert.True(GetWindow(sheet.Hwnd, Above) == menu);
+
+            submenu = MakeOwned(menu);
+            Assert.True(GetWindow(sheet.Hwnd, Above) == menu, "the submenu parted the sheet from its menu");
+
+            // Given back, it is nobody's, and still there.
+            sheet.SetOwner(0);
+            Assert.True(GetWindow(sheet.Hwnd, Owner) == 0);
+            Assert.True(sheet.IsAlive);
+        }
+        finally
+        {
+            DestroyWindow(submenu);
+            DestroyWindow(menu);
+            DestroyWindow(dialog);
+        }
+    });
+
+    /// <summary>A window owned by <paramref name="owner"/>, shown off every display at the top of the topmost band, as a popup is.</summary>
+    /// <remarks>
+    /// Click-through, as the stand-in for the dock is, and well away from it: the click-through
+    /// tests ask Windows which window takes a point at <see cref="OffScreen"/> while these run, and
+    /// a window there that took clicks was found by them now and then (2026-12-05).
+    /// </remarks>
+    private static nint MakeOwned(nint owner)
+    {
+        _ = Registered.Value;
+        var hwnd = CreateWindowEx(
+            ToolWindow | NoActivate | Topmost | Layered | Transparent, "ArtDock.Tests.SheetBand", "", Popup,
+            OwnedAt, OwnedAt, 40, 40, owner, 0, GetModuleHandle(null), 0);
+        Assert.NotEqual(0, hwnd);
+        Assert.True(SetLayeredWindowAttributes(hwnd, 0, 0xFF, 0x2));
+        Assert.True(SetWindowPos(hwnd, HwndTopmost, OwnedAt, OwnedAt, 40, 40, NoActivateFlag | ShowWindowFlag));
+        return hwnd;
+    }
+
+    /// <summary>Where the owned windows go: off every display, and nowhere another test looks.</summary>
+    private const int OwnedAt = -26000;
+
+    private const uint Owner = 4;
+
     /// <summary>Shows the sheet in the band given, directly under the dock, as the dock stacks it.</summary>
     private static void ShowUnder(BackdropWindow sheet, nint dock, bool topmost)
     {

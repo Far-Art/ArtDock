@@ -683,6 +683,11 @@ public sealed class DockItemVisual : FrameworkElement
             {
                 // Under the bin.
             }
+            else if (Item.OpenWithIcons.Count > 0 && !Item.IsGroup && keep <= 0)
+            {
+                // The apps it is set to open with, in the type's place: they say what opens it.
+                DrawOpenWithIcons(drawingContext, Item.OpenWithIcons);
+            }
             else if (Item.TypeIcon is { } mark && !Item.IsGroup && keep <= 0)
             {
                 DrawTypeIcon(drawingContext, mark);
@@ -904,6 +909,31 @@ public sealed class DockItemVisual : FrameworkElement
         }
 
         drawingContext.DrawImage(Shown(mark), placed);
+    }
+
+    /// <summary>
+    /// Draws the icons of the apps a file is set to open with (<see cref="DockItem.OpenWithIcons"/>)
+    /// where its type's icon would hang, in place of it — one there, more in a row leftwards from
+    /// that corner (<see cref="ThumbnailBadge.AppsIn"/>), the first on top — each with its shadow,
+    /// as the type's icon has.
+    /// </summary>
+    private void DrawOpenWithIcons(DrawingContext drawingContext, IReadOnlyList<ImageSource> icons)
+    {
+        var inset = RestingSize * IconInset;
+        var square = new Rect(inset, inset, RestingSize - (inset * 2), RestingSize - (inset * 2));
+        var corner = ThumbnailBadge.In(square, TypeIconPlace ?? ThumbnailBadge.Place.Default);
+        var places = ThumbnailBadge.AppsIn(corner, icons.Count, room: corner.Right - square.Left);
+
+        // The last first, so each lies over the one after it and the first is whole.
+        for (var i = icons.Count - 1; i >= 0; i--)
+        {
+            if (IconShadow.For(icons[i]) is { } shadow)
+            {
+                drawingContext.DrawImage(shadow.Image, shadow.Around(places[i]));
+            }
+
+            drawingContext.DrawImage(Shown(icons[i]), places[i]);
+        }
     }
 
     /// <summary>The file-type label's height, as a share of the item's square.</summary>

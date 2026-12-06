@@ -231,6 +231,9 @@ public static class MenuMaterial
             border, sheet, source.Handle, display, target.TransformToDevice.M11, ThemesShadows(border));
         sheet.Material = MaterialFor(themes.Color);
 
+        // The menu's owner's, as the menu is, so the two are moved together and never apart: a
+        // submenu coming up lifts the menu's owner and all it has (BackdropWindow.SetOwner).
+        sheet.SetOwner(WindowsApi.GetWindow(source.Handle, WindowsApi.GW_OWNER));
         sheet.Cover(display.Left, display.Top, display.Right - display.Left, display.Bottom - display.Top, source.Handle);
         Follow(covered);
 
@@ -238,6 +241,7 @@ public static class MenuMaterial
         {
             // This compositor will not build the material: the theme's ground, and no sheet.
             sheet.Hide();
+            sheet.SetOwner(0);
             Spare.Push(sheet);
             border.ClearValue(Border.BackgroundProperty);
             return true;
@@ -276,8 +280,18 @@ public static class MenuMaterial
             return;
         }
 
+        // Nobody's again before it is kept: Windows destroys what a window owns with it, and the
+        // dialog the menu was from may close next.
         covered.Sheet.Hide();
-        Spare.Push(covered.Sheet);
+        covered.Sheet.SetOwner(0);
+        if (covered.Sheet.IsAlive)
+        {
+            Spare.Push(covered.Sheet);
+        }
+        else
+        {
+            covered.Sheet.Dispose();
+        }
 
         // The menu as the theme made it, for the next time it opens: it may not be on the
         // material then.
@@ -328,6 +342,10 @@ public static class MenuMaterial
             return;
         }
 
+        // Still straight under its menu: a menu is restacked with the window it belongs to, and
+        // the sheet is not (BackdropWindow.KeepUnder). Asked every frame; a call only when moved.
+        covered.Sheet.KeepUnder(covered.Window);
+
         covered.Sheet.DrawSheet(
             shown.Left - covered.Display.Left, shown.Top - covered.Display.Top, shown.Width, shown.Height,
             border.CornerRadius.TopLeft * covered.Scale, covered.Scale, Shown(border));
@@ -354,9 +372,15 @@ public static class MenuMaterial
     /// <summary>A sheet for a menu: a spare one, or a new one; null where none can be made.</summary>
     private static BackdropWindow? Sheet()
     {
-        if (Spare.TryPop(out var spare))
+        // Not one gone with an owner it was lent to, should one ever be.
+        while (Spare.TryPop(out var spare))
         {
-            return spare;
+            if (spare.IsAlive)
+            {
+                return spare;
+            }
+
+            spare.Dispose();
         }
 
         try

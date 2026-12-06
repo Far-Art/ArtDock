@@ -150,6 +150,28 @@ public sealed class PinnedAppSetting
     public bool RunAsAdministrator { get; set; }
 
     /// <summary>
+    /// For a file: the apps it opens with, in order, at most <see cref="MostOpenWith"/> — or null,
+    /// as most are, for the one Windows opens it with. One opens it; two or more are offered on a
+    /// click, to choose from. Left out of the file while null.
+    /// </summary>
+    /// <remarks>
+    /// Tidied as it is set, however it arrives — the item editor, or a file edited by hand: an app
+    /// with nothing to start is left out, so is one already there, and the rest are cut to
+    /// <see cref="MostOpenWith"/>. None left is null.
+    /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<OpenWithApp>? OpenWith
+    {
+        get => _openWith;
+        set => _openWith = OpenWithApp.Tidy(value);
+    }
+
+    private List<OpenWithApp>? _openWith;
+
+    /// <summary>The most apps a file can be set to open with.</summary>
+    public const int MostOpenWith = 4;
+
+    /// <summary>
     /// The label's typeface, as files written before the lettering was the dock's carry it.
     /// </summary>
     /// <remarks>
@@ -207,6 +229,7 @@ public sealed class PinnedAppSetting
         FolderText = FolderText,
         FolderSymbolTone = FolderSymbolTone,
         RunAsAdministrator = RunAsAdministrator,
+        OpenWith = OpenWith?.Select(app => app.Clone()).ToList(),
 
         // Not the pin's lettering, which is only ever read from an older file and is moved
         // to the dock's as it is read — see AdoptPinLettering.
@@ -239,6 +262,85 @@ public sealed class PinnedAppSetting
         && AddedAt is { } added
         && added <= now + TimeSpan.FromMinutes(1)
         && now - added < RecentFor;
+}
+
+/// <summary>
+/// An app a file pin is set to open with (<see cref="PinnedAppSetting.OpenWith"/>): one of the
+/// apps Windows offers for the file's type, or a program picked from disk.
+/// </summary>
+public sealed class OpenWithApp
+{
+    /// <summary>The app's name, as Windows' <em>Open with</em> list shows it; empty for <see cref="Default"/>.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// What Windows' <em>Open with</em> list knows the app by: the program's full path, or, for a
+    /// Store app with no program of its own, its name — <c>Photo Viewer</c>. See
+    /// <c>Interop.OpenWithApps</c>. Empty for <see cref="Default"/>.
+    /// </summary>
+    public string Program { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Not an app but whichever one Windows opens the file's type with, as it is set in Windows
+    /// at the time: its name and icon are read from Windows when they are shown, and choosing it
+    /// opens the file as Windows would. Left out of the file while off.
+    /// </summary>
+    /// <remarks>
+    /// Asked for on 2026-12-05: the list started with the default app by name, and Windows set to
+    /// another left that app on the dock, with only the <em>Windows default</em> tag moving.
+    /// </remarks>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Default { get; set; }
+
+    /// <summary>The entry that stands for the app Windows opens the type with (<see cref="Default"/>).</summary>
+    public static OpenWithApp WindowsDefault() => new() { Default = true };
+
+    /// <summary>A copy, never shared, as <see cref="PinnedAppSetting.Clone"/> needs.</summary>
+    public OpenWithApp Clone() => new() { Name = Name, Program = Program, Default = Default };
+
+    /// <summary>
+    /// <paramref name="apps"/> as a pin keeps them: none with no program but the default, none
+    /// twice — the same program, whatever the case, or a second default — and no more than
+    /// <see cref="PinnedAppSetting.MostOpenWith"/>; null when none is left.
+    /// </summary>
+    public static List<OpenWithApp>? Tidy(IEnumerable<OpenWithApp?>? apps)
+    {
+        if (apps is null)
+        {
+            return null;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var kept = new List<OpenWithApp>();
+        foreach (var app in apps)
+        {
+            if (app is { Default: true })
+            {
+                if (seen.Add(DefaultKey))
+                {
+                    kept.Add(WindowsDefault());
+                }
+            }
+            else if (app?.Program?.Trim() is { Length: > 0 } program && seen.Add(program))
+            {
+                kept.Add(new OpenWithApp { Name = app.Name?.Trim() ?? string.Empty, Program = program });
+            }
+
+            if (kept.Count == PinnedAppSetting.MostOpenWith)
+            {
+                break;
+            }
+        }
+
+        return kept.Count > 0 ? kept : null;
+    }
+
+    /// <summary>What the default is known by among the programs, where none can be called so.</summary>
+    private const string DefaultKey = "\u0001default";
+
+    /// <summary>The apps as one string, for telling whether two pins open with the same; null for none.</summary>
+    public static string? KeyOf(IEnumerable<OpenWithApp>? apps) =>
+        apps is null ? null : string.Join('\u001d', apps.Select(app => app.Default ? DefaultKey : app.Name + '\u001c' + app.Program));
 }
 
 /// <summary>

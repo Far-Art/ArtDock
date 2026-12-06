@@ -79,6 +79,27 @@ public sealed class DockItem
     /// </summary>
     public bool RunAsAdministrator { get; init; }
 
+    /// <summary>
+    /// The apps a file is set to open with, in order — empty, as for most, for the one Windows
+    /// opens it with. Means nothing unless <see cref="OpensDocument"/>.
+    /// </summary>
+    public IReadOnlyList<Services.OpenWithApp> OpenWith { get; init; } = [];
+
+    /// <summary>
+    /// The file this pin opens as a document — itself, or what its shortcut points at — or null
+    /// for a pin that opens no file: a program, a folder, a command, a web address, a file not
+    /// there. What <see cref="OpenWith"/> opens.
+    /// </summary>
+    public string? OpensDocument { get; init; }
+
+    /// <summary>
+    /// The icons of the apps the file is set to open with (<see cref="OpenWith"/>), in their order,
+    /// drawn on the item where its type's mark would be, in place of it — saying what opens it, as
+    /// the mark does; empty for a file opening as Windows opens it, and for anything else. Set with
+    /// <see cref="Icon"/>, by <c>PinnedAppsService.LoadIcon</c>.
+    /// </summary>
+    public IReadOnlyList<ImageSource> OpenWithIcons { get; set; } = [];
+
     /// <summary>The resolved icon — custom if one is set, otherwise the shell's.</summary>
     public ImageSource? Icon { get; set; }
 
@@ -92,9 +113,10 @@ public sealed class DockItem
     public System.Windows.Size? LiveWindowSize { get; set; }
 
     /// <summary>
-    /// The file's type icon, drawn by the item over its thumbnail where
-    /// <see cref="Services.ThumbnailBadge"/> puts it; null unless <see cref="Icon"/> is
-    /// the file's thumbnail. Set with it, by <c>PinnedAppsService.LoadIcon</c>.
+    /// What opens the file, drawn by the item where <see cref="Services.ThumbnailBadge"/> puts it:
+    /// the icon of the app Windows opens its type with, or the type's own icon where Windows has
+    /// none — for a file with no apps chosen (<see cref="OpenWithIcons"/> has theirs). Null for
+    /// anything else. Set with <see cref="Icon"/>, by <c>PinnedAppsService.LoadIcon</c>.
     /// </summary>
     public ImageSource? TypeIcon { get; set; }
 

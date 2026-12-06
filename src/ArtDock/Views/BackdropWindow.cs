@@ -420,12 +420,66 @@ public sealed class BackdropWindow : IDisposable
         }
 
         Show();
-        if (NativeMethods.GetWindow(_hwnd, NativeMethods.GW_HWNDPREV) != under)
+        KeepUnder(under);
+    }
+
+    /// <summary>
+    /// Makes the sheet one of <paramref name="owner"/>'s windows, or nobody's for 0 — for a sheet
+    /// under a window that owner has, so the two stay together (see <see cref="KeepUnder"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Windows moves a window's owner and everything the owner has as one: a menu's submenu
+    /// coming up lifts the dialog the menu belongs to, and the menu, over everything else — a
+    /// sheet that was nobody's too. Measured 2026-12-05 with windows off every display: the
+    /// order went from menu, sheet, dialog to submenu, menu, dialog, sheet, the dialog now over
+    /// the sheet, and the menu over it showing the dialog, for the frame it took to be put back
+    /// — a blink. The dialog's own, the sheet goes up with the rest and stays under the menu.
+    /// </para>
+    /// <para>
+    /// Given back before the owner can go (<c>MenuMaterial</c> does, as the menu closes): Windows
+    /// destroys a window's owned windows with it, and this one is kept for the next menu.
+    /// </para>
+    /// </remarks>
+    public void SetOwner(nint owner)
+    {
+        if (_disposed || WindowsApi.GetWindow(_hwnd, WindowsApi.GW_OWNER) == owner)
         {
-            NativeMethods.SetWindowPos(
-                _hwnd, under, 0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+            return;
         }
+
+        NativeMethods.SetWindowLongPtr(_hwnd, GwlpHwndParent, owner);
+    }
+
+    /// <summary>GWLP_HWNDPARENT: for a window with no parent, its owner.</summary>
+    private const int GwlpHwndParent = -8;
+
+    /// <summary>Whether the sheet's window is still there: not destroyed with an owner it was left with.</summary>
+    public bool IsAlive => !_disposed && WindowsApi.IsWindow(_hwnd);
+
+    /// <summary>
+    /// Puts a shown sheet back straight under <paramref name="under"/> if anything has come between
+    /// them; nothing when it is there already, as every window operation here (see <see cref="SetTopmost"/>).
+    /// </summary>
+    /// <remarks>
+    /// For a sheet under a window that can be restacked without it. A menu opened from a dialog
+    /// that stays on top is that dialog's, and goes up with the dialog when the dialog is raised —
+    /// as it was when a submenu opened from it (reported 2026-12-05): the dialog came up over the
+    /// sheet, under the menu still on it, and the menu, its ground all but clear for the sheet to
+    /// show through, showed the dialog instead. Put back a frame later, it still blinked; a sheet
+    /// in the same owner's hands (<see cref="SetOwner"/>) is not parted from its menu at all, and
+    /// this stays as the net under that.
+    /// </remarks>
+    public void KeepUnder(nint under)
+    {
+        if (_disposed || !_visible || under == 0 || NativeMethods.GetWindow(_hwnd, NativeMethods.GW_HWNDPREV) == under)
+        {
+            return;
+        }
+
+        NativeMethods.SetWindowPos(
+            _hwnd, under, 0, 0, 0, 0,
+            NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
     }
 
     /// <summary>
