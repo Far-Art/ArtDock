@@ -263,7 +263,7 @@ public sealed partial class SettingsWindow : Window
         _pages =
         [
             SizePage, AppearancePage, BehaviourPage, ItemsPage, ExclusionsPage, PositionPage,
-            SystemPage, AboutPage, IconsPage, HotkeysPage
+            SystemPage, AboutPage, IconsPage, HotkeysPage, AutomationsPage
         ];
 
         _store = store;
@@ -275,6 +275,8 @@ public sealed partial class SettingsWindow : Window
         ShowAbout();
 
         FillThemeBox();
+        FillThemeScheduleBox();
+        FillTimeBoxes();
         FillCornersBox();
         BuildSwatches();
         BuildAddMenu();
@@ -328,6 +330,17 @@ public sealed partial class SettingsWindow : Window
         // chance to arrive, so that is when the pickers look again.
         Activated += (_, _) => RefreshPacks();
 
+        // The sun's card shows today's times once Windows says where the machine is — asked
+        // again on coming back here, which is when the location may have just been turned on.
+        ThemeScheduler.SunChanged += OnSunChanged;
+        Activated += (_, _) =>
+        {
+            if (SelectedThemeSchedule == ThemeScheduleKind.Sun && ThemeScheduler.Today is null)
+            {
+                ThemeScheduler.FindPlace();
+            }
+        };
+
         Loaded += (_, _) =>
         {
             // The dock never takes the foreground, and neither does the tray icon, so this
@@ -359,6 +372,9 @@ public sealed partial class SettingsWindow : Window
     /// since Windows activates no window that is disabled, and one of those disables it. Through
     /// <see cref="AppLauncher.Activate"/>, for the reason the dialog opens through it.
     /// </remarks>
+    /// <summary>Opens the Automations page — for the light and dark switch's menu.</summary>
+    public void ShowAutomations() => Tabs.SelectedItem = AutomationsPage;
+
     public void BringToFront()
     {
         var handle = new WindowInteropHelper(this).Handle;
@@ -432,6 +448,7 @@ public sealed partial class SettingsWindow : Window
         SelectScreen(settings.ScreenDeviceName, settings.ScreenDevicePath);
         Tabs.SelectedItem = _pages[Math.Clamp(settings.SettingsPage, 0, _pages.Length - 1)];
         ThemeBox.SelectedIndex = AppTheme.IndexOf(settings.Theme);
+        ShowThemeSchedule(settings);
         BuildLanguageList(settings.Language);
 
         // Read the registry rather than the stored flag: the user may have turned the dock off
@@ -543,6 +560,31 @@ public sealed partial class SettingsWindow : Window
             ApplyMica();
             Preview();
         };
+
+        ThemeScheduleBox.SelectionChanged += (_, _) =>
+        {
+            // Relabelling passes through no selection on the way, as the theme picker's does.
+            if (_relabelling)
+            {
+                return;
+            }
+
+            UpdateThemeScheduleControls();
+            Preview();
+        };
+        LightFromBox.SelectionChanged += (_, _) => Preview();
+        DarkFromBox.SelectionChanged += (_, _) => Preview();
+        SunriseOffsetSlider.ValueChanged += (_, _) =>
+        {
+            ShowSunTimes();
+            Preview();
+        };
+        SunsetOffsetSlider.ValueChanged += (_, _) =>
+        {
+            ShowSunTimes();
+            Preview();
+        };
+        LocationSettingsButton.Click += (_, _) => OpenLocationSettings();
 
         LanguageBox.SelectionChanged += (_, _) => Preview();
         // The item list draws its icons from the chosen set, as the dock does — followed while
@@ -690,6 +732,7 @@ public sealed partial class SettingsWindow : Window
         RevealOnWinCtrlCheck.Checked += (_, _) => Preview();
         RevealOnWinCtrlCheck.Unchecked += (_, _) => Preview();
         ResetSystemButton.Click += (_, _) => ResetSystemPage();
+        ResetAutomationsButton.Click += (_, _) => ResetAutomationsPage();
         ResetButton.Click += (_, _) => ResetToDefaults();
         ImportButton.Click += (_, _) => ImportSettings();
         ExportButton.Click += (_, _) => ExportSettings();
@@ -897,6 +940,11 @@ public sealed partial class SettingsWindow : Window
             RevealOnWinCtrl = RevealOnWinCtrlCheck.IsChecked == true,
             RunAtLogin = RunAtLoginCheck.IsChecked == true,
             Theme = SelectedTheme,
+            ThemeSchedule = SelectedThemeSchedule.ToString(),
+            LightFromMinutes = MinutesIn(LightFromBox),
+            DarkFromMinutes = MinutesIn(DarkFromBox),
+            SunriseOffsetMinutes = (int)Math.Round(SunriseOffsetSlider.Value),
+            SunsetOffsetMinutes = (int)Math.Round(SunsetOffsetSlider.Value),
             Language = SelectedLanguage,
             ReduceMotion = IsMinimal,
             Performance = _keptPerformance,
@@ -2920,6 +2968,140 @@ public sealed partial class SettingsWindow : Window
         ThemeBox.SelectedIndex = selected;
     }
 
+    // ---- light and dark by the clock -----------------------------------------
+
+    /// <summary>The schedule's kinds, in the order the picker offers them.</summary>
+    private static readonly ThemeScheduleKind[] ThemeScheduleKinds =
+        [ThemeScheduleKind.Off, ThemeScheduleKind.Times, ThemeScheduleKind.Sun];
+
+    /// <summary>How far apart the times the time pickers offer are, in minutes.</summary>
+    private const int TimeStep = 15;
+
+    private ThemeScheduleKind SelectedThemeSchedule =>
+        ThemeScheduleKinds[Math.Clamp(ThemeScheduleBox.SelectedIndex, 0, ThemeScheduleKinds.Length - 1)];
+
+    /// <summary>Fills the schedule's picker in the language in force, keeping its choice.</summary>
+    private void FillThemeScheduleBox()
+    {
+        var selected = Math.Max(0, ThemeScheduleBox.SelectedIndex);
+
+        ThemeScheduleBox.Items.Clear();
+        foreach (var kind in ThemeScheduleKinds)
+        {
+            ThemeScheduleBox.Items.Add(Localizer.Get(kind switch
+            {
+                ThemeScheduleKind.Times => "Settings.Mode.Schedule.Times",
+                ThemeScheduleKind.Sun => "Settings.Mode.Schedule.Sun",
+                _ => "Settings.Mode.Schedule.Off"
+            }));
+        }
+
+        ThemeScheduleBox.SelectedIndex = selected;
+    }
+
+    /// <summary>Fills both time pickers with the day's times, as the language writes them, keeping their choices.</summary>
+    private void FillTimeBoxes()
+    {
+        foreach (var box in new[] { LightFromBox, DarkFromBox })
+        {
+            var selected = Math.Max(0, box.SelectedIndex);
+
+            box.Items.Clear();
+            for (var minutes = 0; minutes < ThemeSchedule.Day; minutes += TimeStep)
+            {
+                box.Items.Add(DateTime.Today.AddMinutes(minutes).ToString("t", Localizer.Culture));
+            }
+
+            box.SelectedIndex = selected;
+        }
+    }
+
+    /// <summary>The time a time picker is on, in minutes after midnight.</summary>
+    private static int MinutesIn(ComboBox box) => Math.Max(0, box.SelectedIndex) * TimeStep;
+
+    /// <summary>Puts a time picker on the time nearest <paramref name="minutes"/> after midnight.</summary>
+    private static void ShowMinutes(ComboBox box, int minutes)
+    {
+        var steps = ThemeSchedule.Day / TimeStep;
+        box.SelectedIndex = ((int)Math.Round(minutes / (double)TimeStep) % steps + steps) % steps;
+    }
+
+    private void ResetAutomationsPage()
+    {
+        _loading = true;
+        ShowThemeSchedule(new DockSettings());
+        _loading = false;
+
+        Preview();
+    }
+
+    /// <summary>Puts the schedule's controls on what <paramref name="settings"/> say.</summary>
+    private void ShowThemeSchedule(DockSettings settings)
+    {
+        ThemeScheduleBox.SelectedIndex = Math.Max(0, Array.IndexOf(ThemeScheduleKinds, settings.ThemeScheduleKind));
+        ShowMinutes(LightFromBox, settings.LightFromMinutes);
+        ShowMinutes(DarkFromBox, settings.DarkFromMinutes);
+        SunriseOffsetSlider.Value = settings.SunriseOffsetMinutes;
+        SunsetOffsetSlider.Value = settings.SunsetOffsetMinutes;
+        UpdateThemeScheduleControls();
+    }
+
+    /// <summary>Shows the card for the schedule's kind, and for the sun, asks where the machine is.</summary>
+    private void UpdateThemeScheduleControls()
+    {
+        var kind = SelectedThemeSchedule;
+        ThemeTimesCard.Visibility = kind == ThemeScheduleKind.Times ? Visibility.Visible : Visibility.Collapsed;
+        ThemeSunCard.Visibility = kind == ThemeScheduleKind.Sun ? Visibility.Visible : Visibility.Collapsed;
+        if (kind == ThemeScheduleKind.Sun && ThemeScheduler.Today is null)
+        {
+            ThemeScheduler.FindPlace();
+        }
+
+        ShowSunTimes();
+    }
+
+    private void OnSunChanged(object? sender, EventArgs e) => ShowSunTimes();
+
+    /// <summary>
+    /// Says when today's switches fall, with the offsets as the sliders stand — or that the sun
+    /// stays up or down today, that the place is still being found, or that Windows' location is off.
+    /// </summary>
+    private void ShowSunTimes()
+    {
+        var denied = ThemeScheduler.LocationDenied && ThemeScheduler.Today is null;
+        LocationOffPanel.Visibility = denied ? Visibility.Visible : Visibility.Collapsed;
+        SunTimesText.Visibility = denied ? Visibility.Collapsed : Visibility.Visible;
+
+        var culture = Localizer.Culture;
+        SunTimesText.Text = ThemeScheduler.Today switch
+        {
+            null => Localizer.Get("Settings.Mode.SunTimes.Finding"),
+            { Path: SunPath.AlwaysUp } => Localizer.Get("Settings.Mode.SunTimes.AlwaysUp"),
+            { Path: SunPath.AlwaysDown } => Localizer.Get("Settings.Mode.SunTimes.AlwaysDown"),
+            { Sunrise: { } rise, Sunset: { } set } => Localizer.Format(
+                "Settings.Mode.SunTimes",
+                rise.AddMinutes(Math.Round(SunriseOffsetSlider.Value)).ToString("t", culture),
+                set.AddMinutes(Math.Round(SunsetOffsetSlider.Value)).ToString("t", culture)),
+            _ => ""
+        };
+    }
+
+    /// <summary>Opens Windows' location settings, where desktop apps are let have it.</summary>
+    private void OpenLocationSettings()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-location")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Nothing to open it with; the line above the button still says what to do.
+        }
+    }
+
     /// <summary>The corners' shape the picker is on, in the order <see cref="BarCorners"/> lists them.</summary>
     private BarCorners SelectedCorners =>
         Enum.IsDefined((BarCorners)CornersBox.SelectedIndex) ? (BarCorners)CornersBox.SelectedIndex : BarCorners.Round;
@@ -3196,6 +3378,8 @@ public sealed partial class SettingsWindow : Window
             _relabelling = true;
 
             FillThemeBox();
+            FillThemeScheduleBox();
+            FillTimeBoxes();
             FillCornersBox();
             FillGradientShapeBox();
             FillRunningAppsShownBox();
@@ -3213,6 +3397,7 @@ public sealed partial class SettingsWindow : Window
             ShowAbout();
             BuildUpdateNotes();
             ShowEdgeOffset();
+            ShowSunTimes();
             UpdateItemLocks();
             RelabelItemRows();
 
@@ -3251,6 +3436,7 @@ public sealed partial class SettingsWindow : Window
         _autostartWatch = null;
         _store.Changed -= OnStoreChanged;
         Localizer.LanguageChanged -= OnLanguageChanged;
+        ThemeScheduler.SunChanged -= OnSunChanged;
         RenderCapability.TierChanged -= OnRenderTierChanged;
         TransparencyEffects.Changed -= OnRenderTierChanged;
         _updateDownload?.Cancel();

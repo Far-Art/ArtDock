@@ -3371,8 +3371,7 @@ public sealed class DockBar : Canvas
             return null;
         }
 
-        var dragged = _items[_dragIndex].Item;
-        if (dragged.IsGroup || dragged.IsSeparator || dragged.IsOverflow || dragged.IsUnpinned)
+        if (!Services.PinnedAppsService.CanGoInGroup(_items[_dragIndex].Item))
         {
             return null;
         }

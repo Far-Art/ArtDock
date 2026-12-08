@@ -331,6 +331,28 @@
         </DrawingImage.Drawing>
     </DrawingImage>
 
+    <!-- Automations: a lightning bolt, for what the dock does by itself, whatever the page comes to hold. -->
+    <DrawingImage x:Key="PageIcon.Automations">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0H20V20H0Z" />
+                <GeometryDrawing Geometry="M18.7,10 A8.7,8.7 0 1 1 1.3,10 A8.7,8.7 0 1 1 18.7,10 Z">
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Offset="0" Color="#B98AFF" />
+                            <GradientStop Offset="1" Color="#6A2BD9" />
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="White" Geometry="M11.4,3.4 L5.7,11.1 H9.5 L8.5,16.6 L14.3,8.8 H10.5 Z">
+                    <GeometryDrawing.Pen>
+                        <Pen Brush="White" LineJoin="Round" Thickness="0.5" />
+                    </GeometryDrawing.Pen>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
     <!-- About: the information mark. -->
     <DrawingImage x:Key="PageIcon.About">
         <DrawingImage.Drawing>

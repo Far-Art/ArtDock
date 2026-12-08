@@ -53,6 +53,8 @@
 
     "EditItem.Folder.Colour": "Colour",
     "EditItem.Folder.Hex": "The colour in hex, #RRGGBB",
-    "EditItem.Symbol.Favourites": "Favourites"
+    "EditItem.Symbol.Favourites": "Favourites",
+
+    "Menu.ColorSettings": "Colour settings"
   }
 }

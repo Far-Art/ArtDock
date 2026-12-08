@@ -1334,6 +1334,34 @@ public sealed class DockSettings
     public string Theme { get; set; } = AppTheme.System;
 
     /// <summary>
+    /// How Windows' light and dark mode is switched by the clock, by
+    /// <see cref="Services.ThemeScheduleKind"/>'s name: not at all, at <see cref="LightFromMinutes"/>
+    /// and <see cref="DarkFromMinutes"/>, or at sunrise and sunset. Read through
+    /// <see cref="ThemeScheduleKind"/>; see <see cref="ThemeScheduler"/>.
+    /// </summary>
+    /// <remarks>Asked for on 2026-12-05.</remarks>
+    public string ThemeSchedule { get; set; } = nameof(Services.ThemeScheduleKind.Off);
+
+    /// <summary>The schedule's kind, read from <see cref="ThemeSchedule"/>; off for anything unknown.</summary>
+    [JsonIgnore]
+    public ThemeScheduleKind ThemeScheduleKind =>
+        Enum.TryParse<ThemeScheduleKind>(ThemeSchedule, ignoreCase: true, out var kind) && Enum.IsDefined(kind)
+            ? kind
+            : ThemeScheduleKind.Off;
+
+    /// <summary>When the schedule's light mode starts, in minutes after midnight.</summary>
+    public int LightFromMinutes { get; set; } = 7 * 60;
+
+    /// <summary>When the schedule's dark mode starts, in minutes after midnight.</summary>
+    public int DarkFromMinutes { get; set; } = 19 * 60;
+
+    /// <summary>By the sun: light mode starts this many minutes after sunrise, or before it when negative.</summary>
+    public int SunriseOffsetMinutes { get; set; }
+
+    /// <summary>By the sun: dark mode starts this many minutes after sunset, or before it when negative.</summary>
+    public int SunsetOffsetMinutes { get; set; }
+
+    /// <summary>
     /// The language the dock's own text is shown in, as a language tag (<c>ru</c>,
     /// <c>pt-BR</c>), or null to follow Windows' display language.
     /// </summary>
@@ -1637,6 +1665,40 @@ public sealed class DockSettings
         return changed;
     }
 
+    /// <summary>
+    /// Takes out of its group, onto the dock just after it, any pin a group may not hold but the
+    /// dock may — the light and dark switch or the weather, put in a group before groups refused
+    /// them — so it
+    /// stays on the dock rather than vanishing from it. Returns true when it moved any.
+    /// </summary>
+    /// <remarks>A separator or a group inside a group is left where it is, and passed over as before.</remarks>
+    public bool LiftOutOfGroups()
+    {
+        var changed = false;
+        for (var i = 0; i < PinnedApps.Count; i++)
+        {
+            if (PinnedApps[i] is not { IsGroup: true, Items: { } held })
+            {
+                continue;
+            }
+
+            var lifted = held
+                .Where(pin => !pin.IsSeparator && !pin.IsGroup && !PinnedAppsService.CanGoInGroup(pin))
+                .ToList();
+            if (lifted.Count == 0)
+            {
+                continue;
+            }
+
+            held.RemoveAll(lifted.Contains);
+            PinnedApps.InsertRange(i + 1, lifted);
+            i += lifted.Count;
+            changed = true;
+        }
+
+        return changed;
+    }
+
     /// <summary>Every pin: each on the dock, and after a group what it holds.</summary>
     public IEnumerable<PinnedAppSetting> EveryPin()
     {
@@ -1835,6 +1897,11 @@ public sealed class DockSettings
         RevealOnWinCtrl = RevealOnWinCtrl,
         RunAtLogin = RunAtLogin,
         Theme = Theme,
+        ThemeSchedule = ThemeSchedule,
+        LightFromMinutes = LightFromMinutes,
+        DarkFromMinutes = DarkFromMinutes,
+        SunriseOffsetMinutes = SunriseOffsetMinutes,
+        SunsetOffsetMinutes = SunsetOffsetMinutes,
         Language = Language,
         SettingsPage = SettingsPage,
         SettingsWidth = SettingsWidth,

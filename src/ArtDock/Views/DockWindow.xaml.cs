@@ -365,6 +365,9 @@ public sealed partial class DockWindow : Window
     /// <summary>Raised when the user asks for the settings dialog from the dock's own menu, or by its hotkey.</summary>
     public event EventHandler? SettingsRequested;
 
+    /// <summary>Raised when the user asks, from the light and dark switch's menu, for the settings dialog's Automations page.</summary>
+    public event EventHandler? AutomationsRequested;
+
     /// <summary>
     /// Raised when the Recycle Bin's icon has changed by itself — emptied, or given something —
     /// after the dock has redrawn it, so the settings dialog's list can follow.
@@ -2333,6 +2336,23 @@ public sealed partial class DockWindow : Window
             acts = true;
         }
 
+        // The light and dark switch's ways to its schedule on the Automations page and to Windows'
+        // own setting for the mode, and asking for the weather again: using the item, not editing the dock, so the lock leaves them too.
+        if (item is not null && DockCommands.IsThemeSwitch(item.ShellTarget))
+        {
+            menu.Items.Add(MenuHost.Item(
+                Localizer.Get("Menu.SwitchAutomatically"),
+                MenuGlyph.Schedule,
+                () => AutomationsRequested?.Invoke(this, EventArgs.Empty)));
+            menu.Items.Add(MenuHost.Item(Localizer.Get("Menu.ColorSettings"), MenuGlyph.Settings, OpenColorSettings));
+            acts = true;
+        }
+        else if (item is not null && DockCommands.IsWeather(item.ShellTarget))
+        {
+            menu.Items.Add(MenuHost.Item(Localizer.Get("Menu.RefreshWeather"), MenuGlyph.Refresh, WeatherService.AskNow));
+            acts = true;
+        }
+
         if (acts)
         {
             menu.Items.Add(new Separator());
@@ -2418,6 +2438,13 @@ public sealed partial class DockWindow : Window
         else if (menu.Items.Count > 0 && menu.Items[^1] is Separator)
         {
             menu.Items.RemoveAt(menu.Items.Count - 1);
+        }
+
+        // An item with nothing to offer would open an empty box: it gets the dock's own menu, as
+        // the overflow item does.
+        if (item is not null && menu.Items.Count == 0)
+        {
+            return ShowMenuFor(null, at, closed, onGroup);
         }
 
         // Hold the icon the menu belongs to: magnified, label showing, so it is obvious
@@ -5312,10 +5339,26 @@ public sealed partial class DockWindow : Window
     private DockItem? GroupHolding(DockItem item) =>
         _pins.FirstOrDefault(pin => pin.IsGroup && pin.Children.Any(child => child.Id == item.Id));
 
+    /// <summary>Opens Windows' Colors settings, where its light and dark mode is chosen.</summary>
+    private static void OpenColorSettings()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:colors")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            // Nothing to open it with; the switch itself still works.
+        }
+    }
+
     /// <summary>
     /// The item's menu's entries for groups: into one of the dock's groups, or into a new one
     /// in its place, for an item on the dock; out onto the dock beside its group, for one in a
-    /// group. Nothing for what a group cannot hold — a group, a separator.
+    /// group. Nothing for what a group cannot hold — a group, a separator, the light and dark switch, the weather.
     /// </summary>
     private IEnumerable<MenuItem> GroupEntries(DockItem item, DockItem? holder)
     {
@@ -5327,7 +5370,7 @@ public sealed partial class DockWindow : Window
             yield break;
         }
 
-        if (item.IsGroup || item.IsSeparator || item.IsOverflow)
+        if (!PinnedAppsService.CanGoInGroup(item))
         {
             yield break;
         }

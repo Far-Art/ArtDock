@@ -100,7 +100,13 @@ public enum MenuGlyph
     Shortcut,
 
     /// <summary>The symbol font's <em>Cancel</em>, the cross the taskbar's <em>Close window</em> draws.</summary>
-    Close
+    Close,
+
+    /// <summary>The symbol font's <em>Refresh</em>, for asking again.</summary>
+    Refresh,
+
+    /// <summary>The symbol font's <em>Recent</em>, a clock, for what happens at set times.</summary>
+    Schedule
 }
 
 /// <summary>
@@ -230,6 +236,8 @@ public static class MenuIcons
         MenuGlyph.Open => "",
         MenuGlyph.Shortcut => "",
         MenuGlyph.Close => "",
+        MenuGlyph.Refresh => "",
+        MenuGlyph.Schedule => "",
         _ => throw new ArgumentOutOfRangeException(nameof(glyph), glyph, null)
     };
 

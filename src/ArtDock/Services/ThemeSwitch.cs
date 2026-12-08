@@ -76,9 +76,21 @@ public static class ThemeSwitch
     /// Switches Windows to the other mode, apps and system both, and sets the picture on its way.
     /// </summary>
     /// <returns>False when the mode could not be written.</returns>
-    public static bool Toggle()
+    public static bool Toggle() => Write(!IsDark);
+
+    /// <summary>
+    /// Switches Windows to dark mode or light, apps and system both, unless it is in it already —
+    /// as <see cref="ThemeScheduler"/> does at the times it is set to.
+    /// </summary>
+    /// <returns>False when the mode could not be written.</returns>
+    public static bool Set(bool dark)
     {
-        var dark = !IsDark;
+        Refresh();
+        return dark == IsDark || Write(dark);
+    }
+
+    private static bool Write(bool dark)
+    {
         try
         {
             using var key = Registry.CurrentUser.CreateSubKey(PersonalizeKey, writable: true);

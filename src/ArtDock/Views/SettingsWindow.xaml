@@ -2808,6 +2808,160 @@
                 </ScrollViewer>
             </TabItem>
 
+            <!-- ==================== AUTOMATIONS ==================== -->
+            <!-- What the dock does by itself: for now, Windows' light and dark mode by the clock
+                 (Services/ThemeScheduler). A page of its own, asked for on 2026-12-08; on the System
+                 page before that. -->
+            <TabItem x:Name="AutomationsPage" Header="{DynamicResource Settings.Page.Automations}" views:PageIcon.Source="{StaticResource PageIcon.Automations}">
+                <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Automations.Title}" />
+
+                        <!-- Saved rather than previewed: it switches Windows, which Cancel could not
+                             put back. The cards under it show only for the kind chosen. -->
+                        <Border Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Settings.Mode.Schedule}" />
+                                    <TextBlock
+                                        Style="{StaticResource CardHint}"
+                                        Text="{DynamicResource Settings.Mode.Schedule.Hint}" />
+                                </StackPanel>
+                                <ComboBox
+                                    x:Name="ThemeScheduleBox"
+                                    AutomationProperties.Name="{DynamicResource Settings.Mode.Schedule}"
+                                    AutomationProperties.HelpText="{DynamicResource Settings.Mode.Schedule.Hint}"
+                                    Grid.Column="1"
+                                    MinWidth="180"
+                                    VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="ThemeTimesCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Mode.LightFrom}" />
+                                    <ComboBox
+                                        x:Name="LightFromBox"
+                                        AutomationProperties.Name="{DynamicResource Settings.Mode.LightFrom}"
+                                        Grid.Column="1"
+                                        MinWidth="180"
+                                        MaxDropDownHeight="320"
+                                        VerticalAlignment="Center" />
+                                </Grid>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource RowLabel}" Text="{DynamicResource Settings.Mode.DarkFrom}" />
+                                    <ComboBox
+                                        x:Name="DarkFromBox"
+                                        AutomationProperties.Name="{DynamicResource Settings.Mode.DarkFrom}"
+                                        Grid.Column="1"
+                                        MinWidth="180"
+                                        MaxDropDownHeight="320"
+                                        VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- The line under the sliders says when today's switches fall, with the
+                             offsets as the sliders stand; or, without Windows' location, why
+                             nothing can be switched, and the way to Windows' setting for it. -->
+                        <Border x:Name="ThemeSunCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource Settings.Mode.SunriseOffset}" />
+                                        <TextBlock
+                                            Style="{StaticResource CardHint}"
+                                            Text="{DynamicResource Settings.Mode.SunriseOffset.Hint}" />
+                                    </StackPanel>
+                                    <Slider
+                                        x:Name="SunriseOffsetSlider"
+                                        AutomationProperties.Name="{DynamicResource Settings.Mode.SunriseOffset}"
+                                        AutomationProperties.HelpText="{DynamicResource Settings.Mode.SunriseOffset.Hint}"
+                                        Grid.Column="1"
+                                        Style="{StaticResource RowSlider}"
+                                        Maximum="180"
+                                        Minimum="-180"
+                                        TickFrequency="5" />
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        Style="{StaticResource RowValue}"
+                                        loc:Localized.Key="Settings.Mode.SunOffset.Value"
+                                        loc:Localized.Value="{Binding ElementName=SunriseOffsetSlider, Path=Value}" />
+                                </Grid>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="{StaticResource ReadoutWidth}" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource Settings.Mode.SunsetOffset}" />
+                                        <TextBlock
+                                            Style="{StaticResource CardHint}"
+                                            Text="{DynamicResource Settings.Mode.SunsetOffset.Hint}" />
+                                    </StackPanel>
+                                    <Slider
+                                        x:Name="SunsetOffsetSlider"
+                                        AutomationProperties.Name="{DynamicResource Settings.Mode.SunsetOffset}"
+                                        AutomationProperties.HelpText="{DynamicResource Settings.Mode.SunsetOffset.Hint}"
+                                        Grid.Column="1"
+                                        Style="{StaticResource RowSlider}"
+                                        Maximum="180"
+                                        Minimum="-180"
+                                        TickFrequency="5" />
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        Style="{StaticResource RowValue}"
+                                        loc:Localized.Key="Settings.Mode.SunOffset.Value"
+                                        loc:Localized.Value="{Binding ElementName=SunsetOffsetSlider, Path=Value}" />
+                                </Grid>
+                                <TextBlock x:Name="SunTimesText" Margin="0,12,0,0" Style="{StaticResource CardHint}" />
+                                <Grid x:Name="LocationOffPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Margin="0,0,16,0"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource CardHint}"
+                                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                        Text="{DynamicResource Settings.Mode.LocationOff}" />
+                                    <Button
+                                        x:Name="LocationSettingsButton"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Content="{DynamicResource Settings.Mode.LocationSettings}" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Button
+                            x:Name="ResetAutomationsButton"
+                            Style="{StaticResource PageReset}"
+                            Content="{DynamicResource Settings.Automations.Reset}" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ==================== SYSTEM ==================== -->
             <TabItem x:Name="SystemPage" Header="{DynamicResource Settings.Page.System}" views:PageIcon.Source="{StaticResource PageIcon.System}">
                 <ScrollViewer Padding="0,0,12,0" VerticalScrollBarVisibility="Auto">

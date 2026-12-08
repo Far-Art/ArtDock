@@ -78,6 +78,7 @@ public sealed class SettingsStore
                     // the format, which until then is brought up to date again at each start.
                     BringUpToDate(loaded, json);
                     loaded.RepairPinIds();
+                    loaded.LiftOutOfGroups();
                     loaded.AdoptPinLettering();
                     loaded.JoinMinimal();
                     _current = loaded;
@@ -208,6 +209,7 @@ public sealed class SettingsStore
 
         BringUpToDate(loaded, json);
         loaded.RepairPinIds();
+        loaded.LiftOutOfGroups();
         loaded.AdoptPinLettering();
         loaded.JoinMinimal();
         return loaded;

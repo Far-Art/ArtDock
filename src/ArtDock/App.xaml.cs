@@ -116,6 +116,7 @@ public partial class App : Application
 
         _dockWindow = new DockWindow(_settings, _menus);
         _dockWindow.SettingsRequested += (_, _) => ShowSettings();
+        _dockWindow.AutomationsRequested += (_, _) => ShowSettings(dialog => dialog.ShowAutomations());
 
         // The hotkey that hides or shows the dock does what the tray's entry does.
         _dockWindow.ShowHideRequested += (_, _) => ToggleDock();
@@ -178,6 +179,10 @@ public partial class App : Application
             }
         };
 
+        // Light and dark by the clock, from now and whenever the schedule is saved.
+        ThemeScheduler.Apply(settings);
+        _settings.Changed += (_, updated) => Dispatcher.Invoke(() => ThemeScheduler.Apply(updated));
+
         // Nor on the weather, which the weather item's row shows.
         WeatherService.Changed += (_, _) =>
         {
@@ -204,7 +209,7 @@ public partial class App : Application
 
         // Now that there is a dock to ask about, a later launch has somewhere to be sent — and
         // the uninstaller somewhere to ask for the dock to go, which it does the way Exit does.
-        SingleInstance.Listen(OnRelaunched, ShowSettings, Quit, ToggleDock, () => _dockWindow?.ToggleKeyboard());
+        SingleInstance.Listen(OnRelaunched, () => ShowSettings(), Quit, ToggleDock, () => _dockWindow?.ToggleKeyboard());
 
         _tray = new TrayIcon(_menus);
         _tray.SettingsRequested += (_, _) => ShowSettings();
@@ -484,7 +489,8 @@ public partial class App : Application
         }
     }
 
-    private void ShowSettings()
+    /// <param name="turnTo">What to do to the dialog before it comes forward, such as open one of its pages.</param>
+    private void ShowSettings(Action<SettingsWindow>? turnTo = null)
     {
         if (_settings is null)
         {
@@ -493,6 +499,7 @@ public partial class App : Application
 
         if (_settingsWindow is { IsLoaded: true })
         {
+            turnTo?.Invoke(_settingsWindow);
             _settingsWindow.BringToFront();
             return;
         }
@@ -584,6 +591,7 @@ public partial class App : Application
             _dockWindow?.HoldRevealed(false);
         };
 
+        turnTo?.Invoke(_settingsWindow);
         _settingsWindow.Show();
 
         // Explicitly, because this is not always a foreground process asking: a second

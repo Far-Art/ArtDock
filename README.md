@@ -270,8 +270,8 @@ cover, are in [docs/downloads.md](docs/downloads.md).
   the first of them stood) and **Ungroup** (a group's items back on the dock in its place),
   the one button reading as whichever the selection calls for. **Rows drag together**: between
   the rows of an open group to put them in it, above or below it to take them out, and onto a
-  closed group's row, which lights in the accent, to drop them into it. Separators and groups
-  stay out of groups, and whatever would put more on the dock than its display has room for is
+  closed group's row, which lights in the accent, to drop them into it. Separators, groups, the
+  light and dark switch and the weather stay out of groups, and whatever would put more on the dock than its display has room for is
   turned down, as on the dock. **A right-click on the rows** offers the same, with *Move to
   group* listing every group by its picture, *Move out of group*, *Sort by name* and *Add*; the
   keys are Delete, F2 or Enter to edit (Enter there never saves the dialog), Alt+Up and
@@ -505,8 +505,12 @@ lands; bring it back into the
   announcement. Its icon is a switch showing the mode Windows is in — its knob at the left with a
   small sun in light mode, at the right with a crescent moon in dark — and a click slides the knob
   across as the track darkens or lightens, so it is not taken for the weather. Its name is the
-  mode too, *Light mode* or *Dark mode*, and it has nothing to edit. It follows a change made
+  mode too, *Light mode* or *Dark mode*, and it has nothing to edit and cannot go in a group; its menu opens the settings' *Automations* page, to switch by the clock, or Windows' *Colors* settings. It follows a change made
   anywhere else as well. In the Add menu it shows both, a sun and a moon at the two ends.
+  The settings' *Automations* page can also switch the mode by itself, the switch on the dock or not: at two times
+  of day, or at sunrise and sunset — each moved earlier or later by up to three hours — worked out
+  for where Windows' location puts the machine, which desktop apps must be let have. A mode
+  switched by hand stays until the next time due.
   **Weather shows the weather now**, the weather Windows' own Widgets show, and a click opens the
   Widgets board and, with it open, closes it, as the taskbar's button does. It asks Microsoft's
   weather service, the one the Widgets read, every twenty minutes and on a wake, only while the
@@ -519,7 +523,7 @@ lands; bring it back into the
   the settings folder, never shipped; until then the dock draws its own sky. The service is not a
   published one, and could change or stop: a reading is kept through a failed ask for three hours,
   and then the item shows a red mark and *Weather not available*. It needs nothing of the taskbar
-  but the Widgets button, to close the board. It has nothing to edit.
+  but the Widgets button, to close the board. It has nothing to edit and cannot go in a group; its menu's *Refresh* asks again at once.
 - **Run as administrator**: right-click a program — an `.exe`, a shortcut to one, a `.bat`,
   `.cmd` or `.msc`, whatever Windows' own associations give the `runas` verb — and the entry
   is at the top, above the ones that act on the pin. It is greyed while the program is open,
@@ -613,7 +617,7 @@ lands; bring it back into the
   dragging still work. The group stays open while one of its icons is
   dragged out, the icon's place faded in it. Its picture is always what it holds: the item
   editor names it but offers no other icon. One level deep: a group holds no group and no
-  separator. Its dot is lit while anything in it runs. Removing a group that holds anything,
+  separator, nor the light and dark switch or the weather. Its dot is lit while anything in it runs. Removing a group that holds anything,
   by dragging it off the dock, asks whether its items go too (*Remove all*) or
   stay on the dock where it was (*Keep items*).
 - **Starts with a usable dock, once**: a first run — meaning no settings file at all — gives
@@ -1642,7 +1646,7 @@ dock as a Mac shows them, pinned or not.
 dotnet test tests/ArtDock.Tests
 ```
 
-One thousand six hundred and ninety-nine tests cover the cosine falloff (peak, range boundary,
+One thousand seven hundred and twenty-three tests cover the cosine falloff (peak, range boundary,
 monotonicity, zero range), the layout (prefix sums, bar width, non-overlap across a full pointer
 sweep, empty and single-icon docks, the room the window keeps for the widest bar and its
 shadow, and the hover span, which covers the bar wherever the wave is without moving when the
@@ -2062,14 +2066,21 @@ outranks both. Keeping a dock the pointer has brought up is not tested here: whi
 hides for a window, that is auto-hide's own keeping of a revealed dock under the pointer,
 reused whole.
 
+Twenty-two cover light and dark by the clock (`ThemeScheduleTests`): sunrise and sunset within
+three minutes of the almanac's in London, New York and Sydney, the sun staying down and up in the
+far north; the set times, either way round midnight; each switch moved by its offset, offsets
+that meet leaving the day dark; nothing due when off, with both times the same or the sun not
+known; and the settings read safely and kept through a copy.
+
 Fourteen cover the Items page's *New* mark (`RecentPinTests`): a pin is new for a day after it
 was added and not a minute longer, never with no stamp, nor one stamped ahead of the clock,
 nor a separator; the stamp survives a clone, the file and its absence from an older one, and
 the set a new dock starts with carries none.
 
-Twenty cover the Items page's edits (`ItemEditsTests`): removing, moving, grouping, ungrouping,
+Twenty-two cover the Items page's edits (`ItemEditsTests`): removing, moving, grouping, ungrouping,
 sorting and adding, on the dock and in groups; that none changes a pin, and only the group it
-changed is copied; that a group takes no separator or group, and the dock no more than its room;
+changed is copied; that a group takes no separator, group, light and dark switch or weather, and
+the last two already in a group are lifted out onto the dock after it, and the dock no more than its room;
 items from a file given new ids, less what the dock has; the problems found; and undo and redo.
 Five cover how the page lists them (`ItemRowsTests`) — a group's items under it while it is
 open, the last of them where its guide stops, the search, and each item keeping its row — one

@@ -153,7 +153,9 @@ public static class WeatherService
 
             var fahrenheit = Fahrenheit;
             var locale = Localization.Localizer.Culture.Name is { Length: > 0 } name ? name : "en-US";
-            var place = await WindowsLocationAsync(stop).ConfigureAwait(false);
+            // From Windows' location where desktop apps may have it, a position up to an hour old;
+            // without one, the service finds the machine by its address.
+            var place = (await WindowsLocation.AskAsync(TimeSpan.FromHours(1), stop).ConfigureAwait(false)).Place;
             var json = await GetAsync(MsnWeather.UriFor(fahrenheit, locale, place), stop).ConfigureAwait(false);
             var reading = json is null ? null : MsnWeather.Parse(json, fahrenheit);
             if (stop.IsCancellationRequested)
@@ -230,33 +232,6 @@ public static class WeatherService
         if (_dispatcher is { HasShutdownStarted: false } dispatcher)
         {
             dispatcher.BeginInvoke(action);
-        }
-    }
-
-    /// <summary>
-    /// Where Windows says the machine is, when the user lets desktop apps have their location — a
-    /// position up to an hour old will do — or null, and the service finds the machine by its address.
-    /// Windows asks nothing of the user for this.
-    /// </summary>
-    private static async Task<(double, double)?> WindowsLocationAsync(CancellationToken stop)
-    {
-        try
-        {
-            var access = await global::Windows.Devices.Geolocation.Geolocator.RequestAccessAsync().AsTask(stop).ConfigureAwait(false);
-            if (access != global::Windows.Devices.Geolocation.GeolocationAccessStatus.Allowed)
-            {
-                return null;
-            }
-
-            var position = await new global::Windows.Devices.Geolocation.Geolocator()
-                .GetGeopositionAsync(TimeSpan.FromHours(1), TimeSpan.FromSeconds(10))
-                .AsTask(stop).ConfigureAwait(false);
-            var point = position.Coordinate.Point.Position;
-            return (point.Latitude, point.Longitude);
-        }
-        catch (Exception e) when (e is OperationCanceledException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
-        {
-            return null;
         }
     }
 

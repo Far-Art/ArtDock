@@ -421,8 +421,19 @@ public sealed class PinnedAppsService
     public static IEnumerable<PinnedAppSetting> GroupContents(PinnedAppSetting group) =>
         (group.Items ?? []).Where(CanGoInGroup);
 
-    /// <summary>Whether a pin can be put in a group: anything but a group or a separator.</summary>
-    public static bool CanGoInGroup(PinnedAppSetting pin) => !pin.IsSeparator && !pin.IsGroup;
+    /// <summary>
+    /// Whether a pin can be put in a group: anything but a group, a separator, or an item the dock
+    /// keeps up to show something — the light and dark switch and the weather
+    /// (<see cref="DockCommands.IsLive"/>), which are there to be seen on the dock, not opened from a
+    /// group (asked for on 2026-12-08).
+    /// </summary>
+    public static bool CanGoInGroup(PinnedAppSetting pin) =>
+        !pin.IsSeparator && !pin.IsGroup && !DockCommands.IsLive(pin.TargetPath);
+
+    /// <summary>Whether a dock item can be put in a group, by the rule <see cref="CanGoInGroup(PinnedAppSetting)"/> keeps.</summary>
+    public static bool CanGoInGroup(DockItem item) =>
+        !item.IsSeparator && !item.IsGroup && !item.IsOverflow && !item.IsUnpinned
+        && !DockCommands.IsLive(item.ShellTarget);
 
     /// <summary>
     /// The program a launcher starts, when the pin's program is a launcher named after it:

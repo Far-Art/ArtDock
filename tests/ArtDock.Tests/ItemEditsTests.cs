@@ -32,6 +32,40 @@ public sealed class ItemEditsTests
     private static List<PinnedAppSetting> Dock() =>
         [Pin("a"), Pin("b"), Separator("s"), Group("g", Pin("x"), Pin("y")), Pin("c")];
 
+    private static PinnedAppSetting Switch(string id) => new() { Id = id, Label = id, TargetPath = DockCommands.ThemeTarget };
+
+    private static PinnedAppSetting Weather(string id) => new() { Id = id, Label = id, TargetPath = DockCommands.WeatherTarget };
+
+    [Fact]
+    public void TheLightAndDarkSwitch_AndTheWeather_CannotGoInAGroup_ByAnyEdit()
+    {
+        List<PinnedAppSetting> dock = [Pin("a"), Switch("t"), Weather("w"), Group("g", Pin("x"))];
+
+        Assert.False(PinnedAppsService.CanGoInGroup(Switch("t")));
+        Assert.False(PinnedAppsService.CanGoInGroup(Weather("w")));
+        Assert.NotNull(ItemEdits.MoveTo(dock, ["t"], "g", null, null).Refusal);
+        Assert.NotNull(ItemEdits.MoveTo(dock, ["w"], "g", null, null).Refusal);
+        Assert.NotNull(ItemEdits.Group(dock, ["a", "t"], null).Refusal);
+        Assert.NotNull(ItemEdits.Group(dock, ["a", "w"], null).Refusal);
+
+        // Added after an item in a group, it goes on the dock after the group instead.
+        Assert.Equal("a t w g[x] n", Shape(ItemEdits.Insert(dock, [Switch("n")], "x", null).Pins));
+        Assert.Equal("a t w g[x] n", Shape(ItemEdits.Insert(dock, [Weather("n")], "x", null).Pins));
+    }
+
+    [Fact]
+    public void ASwitchOrWeatherAlreadyInAGroup_IsLiftedOntoTheDock_JustAfterIt()
+    {
+        var settings = new DockSettings
+        {
+            PinnedApps = [Pin("a"), Group("g", Pin("x"), Switch("t"), Separator("s"), Weather("w")), Pin("c")]
+        };
+
+        Assert.True(settings.LiftOutOfGroups());
+        Assert.Equal("a g[x s] t w c", Shape(settings.PinnedApps));
+        Assert.False(settings.LiftOutOfGroups());
+    }
+
     [Fact]
     public void Remove_TakesItems_FromTheDockAndFromGroups_AndSelectsTheNextOne()
     {
